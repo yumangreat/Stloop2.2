@@ -1,4 +1,4 @@
-const CACHE_NAME = 'studyloop-v2.4.0';
+const CACHE_NAME = 'studyloop-v3.0.1';
 const APP_ASSETS = [
   './',
   './index.html',
@@ -13,6 +13,7 @@ const APP_ASSETS = [
   './css/study.css',
   './css/stats.css',
   './css/cloud.css',
+  './css/social.css',
   './js/main.js',
   './js/icons.js',
   './js/store.js',
@@ -24,13 +25,17 @@ const APP_ASSETS = [
   './js/backup.js',
   './js/share-service.js',
   './js/firebase-sync.js',
+  './js/ai-photo.js',
+  './js/social-service.js',
   './js/views/modal.js',
   './js/views/home-view.js',
   './js/views/deck-view.js',
   './js/views/study-view.js',
   './js/views/stats-view.js',
   './js/views/share-view.js',
-  './js/views/sync-view.js'
+  './js/views/sync-view.js',
+  './js/views/ai-photo-view.js',
+  './js/views/social-view.js'
 ];
 
 const CDN_CACHE_PREFIXES = [

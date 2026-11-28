@@ -13,23 +13,180 @@ const $ = (id) => document.getElementById(id);
 
 export function createHomeView(ctx) {
   let movingDeckId = null;
+  let draggingDeckId = null;
+  let suppressCardClickUntil = 0;
+
+  // Touch drag state
+  let touchDrag = null;
 
   function getFolderById(folderId) {
     if (!folderId) return null;
     return (ctx.appData.folders || []).find((f) => f.id === folderId) || null;
   }
 
-  function createDeckCardElement(deck) {
+  function moveDeckToFolder(deckId, targetFolderId) {
+    const deck = ctx.appData.decks.find((d) => d.id === deckId);
+    if (!deck) return false;
+    const normalizedTarget = targetFolderId && getFolderById(targetFolderId) ? targetFolderId : '';
+    const currentFid = deck.folderId && getFolderById(deck.folderId) ? deck.folderId : '';
+    if (currentFid === normalizedTarget) return false;
+
+    deck.folderId = normalizedTarget;
+    ctx.save();
+    ctx.haptic(14);
+    render();
+    if (normalizedTarget) {
+      const folder = getFolderById(normalizedTarget);
+      showToast(`「${deck.title}」を「${folder?.name || 'フォルダ'}」へ移動しました`);
+    } else {
+      showToast(`「${deck.title}」をマイ単語帳トップへ移動しました`);
+    }
+    return true;
+  }
+
+  function clearAllDropHighlights() {
+    document.querySelectorAll('.drop-target-hover').forEach((el) => el.classList.remove('drop-target-hover'));
+    $('view-home')?.classList.remove('drag-active');
+    document.querySelectorAll('.deck-card.is-dragging').forEach((el) => el.classList.remove('is-dragging'));
+  }
+
+  function cleanupTouchDrag() {
+    if (!touchDrag) return;
+    clearTimeout(touchDrag.timer);
+    if (touchDrag.ghost && touchDrag.ghost.parentNode) {
+      touchDrag.ghost.parentNode.removeChild(touchDrag.ghost);
+    }
+    clearAllDropHighlights();
+    touchDrag = null;
+  }
+
+  function findDropTargetAtPoint(x, y) {
+    const el = document.elementFromPoint(x, y);
+    if (!el) return null;
+    const folderEl = el.closest('.folder-card[data-folder-id]');
+    if (folderEl) {
+      return { el: folderEl, folderId: folderEl.dataset.folderId };
+    }
+    const navBar = el.closest('#folder-nav-bar');
+    if (navBar && !navBar.classList.contains('hidden')) {
+      return { el: navBar, folderId: '' };
+    }
+    return null;
+  }
+
+  function startTouchDrag(cardEl, deck, clientX, clientY) {
+    if (!touchDrag) return;
+    touchDrag.active = true;
+    draggingDeckId = deck.id;
+    ctx.haptic(18);
+
+    cardEl.classList.add('is-dragging');
+    $('view-home')?.classList.add('drag-active');
+
+    const ghost = document.createElement('div');
+    ghost.className = 'drag-ghost';
+    ghost.textContent = deck.title;
+    ghost.style.left = `${clientX}px`;
+    ghost.style.top = `${clientY}px`;
+    document.body.appendChild(ghost);
+    touchDrag.ghost = ghost;
+  }
+
+  function bindTouchDragEvents(cardEl, deck) {
+    const handle = cardEl.querySelector('.deck-drag-handle');
+
+    const onStart = (e, immediate) => {
+      if (e.touches.length !== 1) return;
+      if (!immediate && e.target.closest('button')) return;
+      const t = e.touches[0];
+      cleanupTouchDrag();
+      touchDrag = {
+        deck,
+        cardEl,
+        startX: t.clientX,
+        startY: t.clientY,
+        active: false,
+        ghost: null,
+        timer: null,
+        lastTarget: null
+      };
+
+      if (immediate) {
+        startTouchDrag(cardEl, deck, t.clientX, t.clientY);
+      } else {
+        touchDrag.timer = setTimeout(() => {
+          if (touchDrag && !touchDrag.active) {
+            startTouchDrag(cardEl, deck, touchDrag.startX, touchDrag.startY);
+          }
+        }, 350);
+      }
+    };
+
+    handle?.addEventListener('touchstart', (e) => {
+      e.stopPropagation();
+      onStart(e, true);
+    }, { passive: true });
+
+    cardEl.addEventListener('touchstart', (e) => {
+      if (e.target.closest('.deck-drag-handle')) return;
+      onStart(e, false);
+    }, { passive: true });
+
+    cardEl.addEventListener('touchmove', (e) => {
+      if (!touchDrag || e.touches.length !== 1) return;
+      const t = e.touches[0];
+      if (!touchDrag.active) {
+        if (Math.hypot(t.clientX - touchDrag.startX, t.clientY - touchDrag.startY) > 10) {
+          cleanupTouchDrag();
+        }
+        return;
+      }
+      e.preventDefault();
+      if (touchDrag.ghost) {
+        touchDrag.ghost.style.left = `${t.clientX}px`;
+        touchDrag.ghost.style.top = `${t.clientY}px`;
+      }
+      document.querySelectorAll('.drop-target-hover').forEach((el) => el.classList.remove('drop-target-hover'));
+      const hit = findDropTargetAtPoint(t.clientX, t.clientY);
+      touchDrag.lastTarget = hit;
+      if (hit) hit.el.classList.add('drop-target-hover');
+    }, { passive: false });
+
+    const onEnd = () => {
+      if (!touchDrag) return;
+      const wasActive = touchDrag.active;
+      const target = touchDrag.lastTarget;
+      const did = touchDrag.deck.id;
+      cleanupTouchDrag();
+      draggingDeckId = null;
+      if (wasActive) {
+        suppressCardClickUntil = Date.now() + 350;
+        if (target) {
+          moveDeckToFolder(did, target.folderId);
+        }
+      }
+    };
+
+    cardEl.addEventListener('touchend', onEnd);
+    cardEl.addEventListener('touchcancel', onEnd);
+  }
+
+  function createDeckCardElement(deck, canDrag = false) {
     const total = deck.cards.length;
     const mastered = deck.cards.filter((c) => c.correctCount > 0 && c.correctCount >= c.wrongCount).length;
     const weak = deck.cards.filter((c) => c.wrongCount > c.correctCount || c.pinned).length;
     const pct = total > 0 ? Math.round((mastered / total) * 100) : 0;
 
     const cardEl = document.createElement('div');
-    cardEl.className = 'deck-card';
+    cardEl.className = 'deck-card' + (canDrag ? ' draggable-enabled' : '');
+    cardEl.setAttribute('draggable', canDrag ? 'true' : 'false');
+    cardEl.dataset.deckId = deck.id;
     cardEl.innerHTML = `
       <div class="deck-card-top">
-        <div class="deck-card-title">${escapeHtml(deck.title)}</div>
+        <div class="deck-card-title-wrap">
+          ${canDrag ? '<span class="deck-drag-handle" title="ドラッグしてフォルダ移動" aria-hidden="true">⋮⋮</span>' : ''}
+          <div class="deck-card-title">${escapeHtml(deck.title)}</div>
+        </div>
         <div class="deck-card-right-tools">
           <span class="deck-card-count">${total}問</span>
           <button type="button" class="deck-tool-btn deck-move-btn" title="フォルダ移動" aria-label="フォルダ移動">${ICONS.folder}</button>
@@ -44,6 +201,34 @@ export function createHomeView(ctx) {
         <span>苦手・★ ${weak}</span>
       </div>
     `;
+
+    if (canDrag) {
+      // Desktop HTML5 Drag & Drop
+      cardEl.addEventListener('dragstart', (e) => {
+        draggingDeckId = deck.id;
+        cardEl.classList.add('is-dragging');
+        $('view-home')?.classList.add('drag-active');
+        if (e.dataTransfer) {
+          e.dataTransfer.effectAllowed = 'move';
+          e.dataTransfer.setData('text/plain', deck.id);
+        }
+      });
+
+      cardEl.addEventListener('dragend', () => {
+        draggingDeckId = null;
+        clearAllDropHighlights();
+        suppressCardClickUntil = Date.now() + 200;
+      });
+
+      cardEl.addEventListener('contextmenu', (e) => {
+        if (touchDrag && (touchDrag.active || touchDrag.timer)) {
+          e.preventDefault();
+        }
+      });
+
+      // Touch Drag & Drop (handle immediate or card long-press)
+      bindTouchDragEvents(cardEl, deck);
+    }
 
     cardEl.querySelector('.deck-move-btn')?.addEventListener('click', (e) => {
       e.stopPropagation();
@@ -63,6 +248,7 @@ export function createHomeView(ctx) {
     });
 
     cardEl.addEventListener('click', () => {
+      if (Date.now() < suppressCardClickUntil) return;
       ctx.haptic(8);
       ctx.openDeckView(deck.id);
     });
@@ -110,7 +296,7 @@ export function createHomeView(ctx) {
         empty.textContent = 'このフォルダにはまだ単語帳がありません';
         deckList.appendChild(empty);
       } else {
-        decksInFolder.forEach((deck) => deckList.appendChild(createDeckCardElement(deck)));
+        decksInFolder.forEach((deck) => deckList.appendChild(createDeckCardElement(deck, true)));
       }
     } else {
       heroEl?.classList.remove('hidden');
@@ -127,6 +313,7 @@ export function createHomeView(ctx) {
 
           const fEl = document.createElement('div');
           fEl.className = 'folder-card';
+          fEl.dataset.folderId = folder.id;
           fEl.innerHTML = `
             <div class="folder-card-left">
               <div class="folder-icon-box">${ICONS.folder}</div>
@@ -140,6 +327,27 @@ export function createHomeView(ctx) {
               ${ICONS.chevronRight}
             </div>
           `;
+
+          // Drop target for PC Drag & Drop
+          fEl.addEventListener('dragover', (e) => {
+            if (!draggingDeckId) return;
+            e.preventDefault();
+            if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
+            fEl.classList.add('drop-target-hover');
+          });
+          fEl.addEventListener('dragleave', (e) => {
+            if (!fEl.contains(e.relatedTarget)) {
+              fEl.classList.remove('drop-target-hover');
+            }
+          });
+          fEl.addEventListener('drop', (e) => {
+            e.preventDefault();
+            const did = draggingDeckId || e.dataTransfer?.getData('text/plain');
+            clearAllDropHighlights();
+            draggingDeckId = null;
+            if (did) moveDeckToFolder(did, folder.id);
+          });
+
           fEl.addEventListener('click', () => {
             ctx.haptic(8);
             show(folder.id);
@@ -151,7 +359,7 @@ export function createHomeView(ctx) {
       }
 
       const rootDecks = ctx.appData.decks.filter((d) => !d.folderId || !getFolderById(d.folderId));
-      rootDecks.forEach((deck) => deckList.appendChild(createDeckCardElement(deck)));
+      rootDecks.forEach((deck) => deckList.appendChild(createDeckCardElement(deck, folders.length > 0)));
     }
   }
 
@@ -207,6 +415,29 @@ export function createHomeView(ctx) {
   }
 
   function bindEvents() {
+    // Allow dropping onto #folder-nav-bar to move deck out of current folder
+    const folderNav = $('folder-nav-bar');
+    if (folderNav) {
+      folderNav.addEventListener('dragover', (e) => {
+        if (!draggingDeckId || !ctx.state.currentFolderId) return;
+        e.preventDefault();
+        if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
+        folderNav.classList.add('drop-target-hover');
+      });
+      folderNav.addEventListener('dragleave', (e) => {
+        if (!folderNav.contains(e.relatedTarget)) {
+          folderNav.classList.remove('drop-target-hover');
+        }
+      });
+      folderNav.addEventListener('drop', (e) => {
+        e.preventDefault();
+        const did = draggingDeckId || e.dataTransfer?.getData('text/plain');
+        clearAllDropHighlights();
+        draggingDeckId = null;
+        if (did) moveDeckToFolder(did, '');
+      });
+    }
+
     $('btn-new-deck')?.addEventListener('click', async () => {
       const title = await showPrompt('新しい単語帳の名前', '', { placeholder: '例：英単語・数学公式', confirmLabel: '作成' });
       if (!title || !title.trim()) return;

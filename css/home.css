@@ -338,3 +338,85 @@
   color: var(--brand);
   font-weight: 700;
 }
+
+/* ==================== Drag & Drop Folder Organization ==================== */
+.deck-card-title-wrap {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  flex: 1;
+}
+
+.deck-drag-handle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 26px;
+  color: var(--muted);
+  font-size: 0.92rem;
+  letter-spacing: -2px;
+  cursor: grab;
+  user-select: none;
+  touch-action: none;
+  flex-shrink: 0;
+  opacity: 0.65;
+  transition: opacity 0.14s, color 0.14s;
+}
+
+.deck-card:hover .deck-drag-handle {
+  opacity: 1;
+  color: var(--brand);
+}
+
+.deck-card.is-dragging {
+  opacity: 0.45;
+  transform: scale(0.985);
+}
+
+#view-home.drag-active .folder-card {
+  border-style: dashed;
+  border-color: var(--brand);
+  background: var(--brand-soft);
+}
+
+#view-home.drag-active #folder-nav-bar {
+  border-radius: var(--radius-md);
+  border: 1.5px dashed var(--brand);
+  background: var(--brand-soft);
+  padding: 6px 10px;
+}
+
+.folder-card.drop-target-hover,
+#folder-nav-bar.drop-target-hover {
+  border-style: solid !important;
+  border-color: var(--brand) !important;
+  background: rgba(37, 99, 235, 0.16) !important;
+  transform: scale(1.015);
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.2);
+}
+
+.drag-ghost {
+  position: fixed;
+  z-index: 950;
+  pointer-events: none;
+  transform: translate(-50%, -115%);
+  padding: 8px 14px;
+  border-radius: 12px;
+  background: var(--brand);
+  color: #ffffff;
+  font-size: 0.86rem;
+  font-weight: 800;
+  box-shadow: 0 10px 24px rgba(15, 23, 42, 0.25);
+  max-width: 240px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.deck-card.draggable-enabled {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}

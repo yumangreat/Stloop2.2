@@ -1,5 +1,21 @@
 import { uid, normalizeCard, normalizeStructure } from './store.js';
 
+function isHeaderOrDividerRow(category, front, back) {
+  const joined = `${category}${front}${back}`;
+  // Markdown table separator like | --- | --- | --- |
+  if (/^[-:\s]+$/.test(joined)) return true;
+
+  const normCat = category.replace(/[\s　]/g, '').toLowerCase();
+  const normFront = front.replace(/[\s　]/g, '').toLowerCase();
+  const normBack = back.replace(/[\s　]/g, '').toLowerCase();
+
+  const looksLikeFrontHeader = /^(問題|問題文|表面|q|question|front)(\(|（|$)/.test(normFront);
+  const looksLikeBackHeader = /^(答え|解答|裏面|a|answer|back|【重要語句)(\(|（|$)/.test(normBack);
+  const looksLikeCatHeader = /^(カテゴリ|カテゴリ名|単元|単元名|category)(\(|（|$)/.test(normCat);
+
+  return (looksLikeFrontHeader && looksLikeBackHeader) || (looksLikeCatHeader && looksLikeFrontHeader);
+}
+
 export function parseImportText(rawText) {
   const lines = String(rawText || '')
     .split(/\r?\n/)
@@ -7,7 +23,9 @@ export function parseImportText(rawText) {
     .filter((l) => l && !l.startsWith('```'));
 
   const cards = [];
-  for (const line of lines) {
+  for (const rawLine of lines) {
+    // Support both `A | B | C` and Markdown tables `| A | B | C |`
+    const line = rawLine.replace(/^\|/, '').replace(/\|$/, '').trim();
     const parts = line.split('|').map((p) => p.trim());
     if (parts.length < 2) continue;
     let category = '一般';
@@ -23,6 +41,7 @@ export function parseImportText(rawText) {
       back = parts[2] || '';
       hint = parts.slice(3).join(' | ');
     }
+    if (isHeaderOrDividerRow(category, front, back)) continue;
     if (front && back) {
       cards.push(normalizeCard({ category, front, back, hint }));
     }

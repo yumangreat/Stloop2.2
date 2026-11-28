@@ -686,27 +686,12 @@ export function createDeckView(ctx) {
       e.target.value = '';
     });
 
-    // AI prompt copy & bulk text import
-    $('btn-copy-prompt')?.addEventListener('click', async () => {
-      const unorderedEnabled = ctx.appData.unorderedEnabled !== false;
-      const rawDelims = typeof ctx.appData.unorderedDelimiters === 'string' && ctx.appData.unorderedDelimiters.trim()
-        ? ctx.appData.unorderedDelimiters.trim()
-        : DEFAULT_UNORDERED_DELIMITERS;
-      const delimTokens = rawDelims.split(/[\s　]+/).filter(Boolean);
-      const sampleDelim = delimTokens[0] || '・';
-
-      const unorderedRule = unorderedEnabled && delimTokens.length > 0
-        ? `\n順不同（入れ替え可）にしたい並列語句は、【語句A】${sampleDelim}【語句B】のように区切り（${delimTokens.join(' ')}）だけでつないでください。`
-        : '';
-
-      const promptText = `この内容からテスト対策用の単語カードを作成してください。\n赤シートで隠す重要語句や公式は【 】で囲んでください。${unorderedRule}\n数式や化学式はLaTeX形式（インラインは $...$ 、ディスプレイは $$...$$ ）で記述してください。\n出力は以下の形式で、1行1問のコードブロックのみ出力してください（前後の説明不要）。\n\nカテゴリ名 | 問題文（表面） | 【重要語句や数式】を含む答え（裏面） | ヒント`;
-
-      try {
-        await navigator.clipboard.writeText(promptText);
-        showToast('AI用プロンプトをコピーしました');
-      } catch (_) {
-        await showPrompt('以下をコピーしてください', promptText, { confirmLabel: '閉じる' });
-      }
+    // AI prompt copy (CSV & Text 2-slot) & bulk text import
+    $('btn-copy-prompt-csv')?.addEventListener('click', () => {
+      ctx.copyExternalAiPrompt('csv');
+    });
+    $('btn-copy-prompt-text')?.addEventListener('click', () => {
+      ctx.copyExternalAiPrompt('text');
     });
 
     $('btn-import')?.addEventListener('click', async () => {

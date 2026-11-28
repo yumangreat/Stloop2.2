@@ -19,6 +19,7 @@
   <link rel="stylesheet" href="./css/study.css">
   <link rel="stylesheet" href="./css/stats.css">
   <link rel="stylesheet" href="./css/cloud.css">
+  <link rel="stylesheet" href="./css/social.css">
   <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js"></script>
 </head>
@@ -38,6 +39,10 @@
         </button>
         <button type="button" id="btn-open-share" class="icon-btn" aria-label="URL共有" title="URL共有">
           <svg class="ic sm" viewBox="0 0 24 24"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg>
+        </button>
+        <button type="button" id="btn-open-social" class="icon-btn has-badge" aria-label="フレンド・チャット" title="フレンド・チャット">
+          <svg class="ic sm" viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+          <span id="social-badge-dot" class="social-badge-dot hidden"></span>
         </button>
         <button type="button" id="btn-open-sync" class="icon-btn has-badge" aria-label="クラウド同期" title="クラウド同期">
           <svg class="ic sm" viewBox="0 0 24 24"><path d="M18 10h-1.26A8 8 0 1 0 9 20h9a5 5 0 0 0 0-10z"/></svg>
@@ -300,6 +305,13 @@
     <!-- タブ4: 追加・CSV管理 -->
     <section id="panel-manage" class="tab-panel">
       <div class="group-block">
+        <div class="group-heading">写真・AIから単語帳を作成</div>
+        <button type="button" id="btn-open-ai-photo" class="solid-action-btn primary" style="width: 100%;">
+          写真からAI自動作成 / 外部AIプロンプト
+        </button>
+      </div>
+
+      <div class="group-block">
         <div class="row-between">
           <div class="group-heading" style="margin: 0;">インポート・書き出し</div>
           <button type="button" id="btn-download-sample-csv" class="mini-link-btn">見本CSV</button>
@@ -348,7 +360,10 @@
       <div class="group-block">
         <div class="row-between">
           <div class="group-heading" style="margin: 0;">テキスト一括追加</div>
-          <button type="button" id="btn-copy-prompt" class="mini-link-btn">AI用プロンプト</button>
+          <div class="prompt-btn-pair">
+            <button type="button" id="btn-copy-prompt-csv" class="mini-link-btn">AI(CSV用)</button>
+            <button type="button" id="btn-copy-prompt-text" class="mini-link-btn">AI(テキスト用)</button>
+          </div>
         </div>
         <textarea id="import-text" class="clean-textarea" rows="4" placeholder="カテゴリ | 問題(Q) | 【重要語句】を含む答え(A) | ヒント"></textarea>
         <button type="button" id="btn-import" class="solid-action-btn primary" style="width: 100%;">一括追加</button>
@@ -791,6 +806,214 @@
 
           <div class="danger-zone">
             <button type="button" id="btn-sync-disconnect" class="text-danger-btn">ログアウト</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== 写真からAI作成モーダル（ハイブリッド） ==================== -->
+  <div id="ai-photo-modal" class="modal-backdrop hidden">
+    <div class="modal-card wide">
+      <div class="modal-header-row">
+        <div class="modal-title">写真・AIから単語帳を作成</div>
+        <button type="button" id="btn-ai-photo-close" class="modal-close-btn" aria-label="閉じる">
+          <svg class="ic sm" viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
+
+      <div class="modal-tabs">
+        <button type="button" id="btn-ai-tab-direct" class="modal-tab-btn active">サイト内で自動作成</button>
+        <button type="button" id="btn-ai-tab-external" class="modal-tab-btn">外部AIで作成（キー不要）</button>
+      </div>
+
+      <!-- 作成スタイル（共通） -->
+      <div class="group-block" style="margin-bottom: 10px;">
+        <div class="group-heading">作成スタイル</div>
+        <div class="format-segment">
+          <button type="button" class="fmt-seg-btn ai-style-btn active" data-ai-style="cloze">赤シート重視</button>
+          <button type="button" class="fmt-seg-btn ai-style-btn" data-ai-style="qa">一問一答</button>
+          <button type="button" class="fmt-seg-btn ai-style-btn" data-ai-style="vocab">単語・意味</button>
+        </div>
+      </div>
+
+      <!-- タブ1: サイト内で自動作成（各自のGemini APIキー） -->
+      <div id="ai-panel-direct" class="modal-scroll-body">
+        <div class="ai-key-box">
+          <div class="row-between">
+            <span class="muted-small" style="font-weight: 700;">Gemini APIキー（無料枠・この端末のみ保存）</span>
+            <button type="button" id="btn-ai-clear-key" class="mini-link-btn danger-link hidden">削除</button>
+          </div>
+          <div class="ai-key-row">
+            <input type="password" id="ai-gemini-key-input" class="clean-input" placeholder="AIza...">
+            <button type="button" id="btn-ai-save-key" class="solid-action-btn" style="white-space: nowrap;">保存</button>
+          </div>
+          <div id="ai-key-status" class="ai-key-status">未設定</div>
+        </div>
+
+        <div class="form-stack">
+          <label class="outline-full-btn file-trigger" style="text-align: center;">
+            写真を選択 / カメラで撮影（最大6枚）
+            <input type="file" id="ai-photo-file-input" accept="image/*" multiple hidden>
+          </label>
+          <div id="ai-photo-preview-list" class="ai-photo-preview-list hidden"></div>
+          <input type="text" id="ai-extra-note" class="clean-input" placeholder="追加の指示（任意：例「太字の用語だけ問題にして」）">
+          <button type="button" id="btn-ai-generate" class="solid-action-btn primary" style="width: 100%;">AIで問題を生成</button>
+        </div>
+
+        <div id="ai-draft-section" class="ai-draft-section hidden">
+          <div class="select-toolbar">
+            <span id="ai-draft-summary" class="muted-small">0 / 0 問を選択中</span>
+            <div class="select-toolbar-btns">
+              <button type="button" id="btn-ai-select-all" class="mini-link-btn">全選択</button>
+              <button type="button" id="btn-ai-clear-all" class="mini-link-btn">解除</button>
+            </div>
+          </div>
+          <div id="ai-draft-list" class="ai-draft-list"></div>
+          <button type="button" id="btn-ai-add-selected" class="solid-action-btn primary" style="width: 100%;">選択した問題を単語帳に追加</button>
+        </div>
+      </div>
+
+      <!-- タブ2: 外部AIで作成（APIキー不要・2枠プロンプト） -->
+      <div id="ai-panel-external" class="modal-scroll-body hidden">
+        <div class="ai-ext-card">
+          <div class="ai-ext-card-title">① CSVファイル作成用（おすすめ・大量作成向け）</div>
+          <p class="ai-ext-card-desc">ファイル出力できるAI（Gemini / ChatGPT など）に写真と一緒に貼ると、そのまま読み込める .csv ファイルを作れます。ファイル非対応AI向けの保険指示も含みます。</p>
+          <button type="button" id="btn-ai-copy-csv-prompt" class="solid-action-btn primary" style="width: 100%;">CSV作成用プロンプトをコピー</button>
+        </div>
+
+        <div class="ai-ext-card">
+          <div class="ai-ext-card-title">② テキスト作成用（全AI対応・コピペ向け）</div>
+          <p class="ai-ext-card-desc">文字出力のみのAIやスマホで数問だけ作りたいときに使えます。出力結果をそのまま「テキスト一括追加」に貼り付けて追加できます。</p>
+          <button type="button" id="btn-ai-copy-text-prompt" class="solid-action-btn" style="width: 100%;">テキスト作成用プロンプトをコピー</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== フレンド＆チャットモーダル ==================== -->
+  <div id="social-modal" class="modal-backdrop hidden">
+    <div class="modal-card wide">
+      <div class="modal-header-row">
+        <div class="modal-title">フレンド・チャット</div>
+        <button type="button" id="btn-social-close" class="modal-close-btn" aria-label="閉じる">
+          <svg class="ic sm" viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
+
+      <!-- 未ログイン -->
+      <div id="social-login-section" class="form-stack">
+        <p class="sync-setup-desc">フレンド機能と個人・グループチャットを使うには、Googleアカウントでログインしてください。</p>
+        <button type="button" id="btn-social-google-login" class="google-signin-btn">
+          <svg class="google-g-icon" viewBox="0 0 24 24" aria-hidden="true"><path fill="#4285F4" d="M23.49 12.27c0-.79-.07-1.54-.19-2.27H12v4.51h6.47c-.29 1.48-1.14 2.73-2.4 3.58v3h3.86c2.26-2.09 3.56-5.17 3.56-8.82z"/><path fill="#34A853" d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.86-3c-1.08.72-2.45 1.16-4.07 1.16-3.13 0-5.78-2.11-6.73-4.96H1.29v3.09C3.26 21.3 7.31 24 12 24z"/><path fill="#FBBC05" d="M5.27 14.29c-.25-.72-.38-1.49-.38-2.29s.14-1.57.38-2.29V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.98-3.09z"/><path fill="#EA4335" d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.98 3.09c.95-2.85 3.6-4.96 6.73-4.96z"/></svg>
+          <span>Google でログイン</span>
+        </button>
+      </div>
+
+      <!-- Firestoreルール未更新時の案内 -->
+      <div id="social-rules-warning" class="social-rules-box hidden">
+        <div><strong>Firestore ルールの更新が必要です</strong></div>
+        <div>フレンド・チャットを使うには、Firebase コンソール → Firestore Database →「ルール」タブに v3.0 用のルールを貼り付けて「公開」してください。</div>
+        <div class="grid-2">
+          <button type="button" id="btn-social-copy-rules" class="solid-action-btn primary">ルールをコピー</button>
+          <button type="button" id="btn-social-retry-rules" class="solid-action-btn">公開後に再読込</button>
+        </div>
+      </div>
+
+      <!-- ログイン済みメイン -->
+      <div id="social-main-section" class="hidden">
+        <!-- ホーム（チャット一覧 / フレンド一覧） -->
+        <div id="social-home-panels">
+          <div class="social-profile-bar">
+            <div class="social-profile-left">
+              <div class="social-my-name-row">
+                <span id="social-my-name">ユーザー</span>
+                <button type="button" id="btn-social-edit-name" class="mini-link-btn">名前変更</button>
+              </div>
+              <div class="social-code-row">
+                <span>自分のID:</span>
+                <span id="social-my-code" class="social-code-pill">---</span>
+              </div>
+            </div>
+            <button type="button" id="btn-social-copy-code" class="mini-link-btn">IDコピー</button>
+          </div>
+
+          <div class="modal-tabs">
+            <button type="button" id="btn-social-tab-chats" class="modal-tab-btn active">チャット</button>
+            <button type="button" id="btn-social-tab-friends" class="modal-tab-btn">フレンド<span id="social-req-badge" class="social-req-badge hidden">0</span></button>
+          </div>
+
+          <!-- チャット一覧 -->
+          <div id="social-panel-chats" class="modal-scroll-body">
+            <button type="button" id="btn-social-new-group" class="outline-full-btn" style="margin-bottom: 8px;">＋ グループチャットを作成</button>
+            <div id="social-chats-list" class="social-chat-list"></div>
+          </div>
+
+          <!-- フレンド一覧＆申請 -->
+          <div id="social-panel-friends" class="modal-scroll-body hidden">
+            <div class="social-add-row">
+              <input type="text" id="social-add-code-input" class="clean-input" placeholder="フレンドIDを入力（例: SL-4829）">
+              <button type="button" id="btn-social-send-req" class="solid-action-btn primary" style="white-space: nowrap;">申請</button>
+            </div>
+
+            <div id="social-incoming-box" class="hidden">
+              <div class="social-section-label">届いたフレンド申請</div>
+              <div id="social-incoming-list" class="social-person-list"></div>
+            </div>
+
+            <div id="social-outgoing-box" class="hidden">
+              <div class="social-section-label">送信中の申請</div>
+              <div id="social-outgoing-list" class="social-person-list"></div>
+            </div>
+
+            <div class="social-section-label">フレンド一覧</div>
+            <div id="social-friends-list" class="social-person-list"></div>
+          </div>
+        </div>
+
+        <!-- グループ作成・メンバー追加パネル -->
+        <div id="social-group-panel" class="form-stack hidden">
+          <div class="row-between">
+            <button type="button" id="btn-social-group-back" class="mini-link-btn">← 戻る</button>
+            <strong id="social-group-panel-title" style="font-size: 0.9rem;">新しいグループチャット</strong>
+            <span></span>
+          </div>
+          <div id="social-group-name-wrap">
+            <input type="text" id="social-group-name-input" class="clean-input" placeholder="グループ名（例：期末テスト対策）">
+          </div>
+          <div class="social-section-label" style="margin-top: 2px;">メンバーを選択</div>
+          <div id="social-group-friend-picker" class="social-pick-list"></div>
+          <button type="button" id="btn-social-group-submit" class="solid-action-btn primary" style="width: 100%;">グループを作成</button>
+        </div>
+
+        <!-- チャットルーム -->
+        <div id="social-room-panel" class="social-room-panel hidden">
+          <div class="social-room-head">
+            <button type="button" id="btn-room-back" class="mini-link-btn">← 戻る</button>
+            <div class="social-room-title-wrap">
+              <div id="social-room-title" class="social-room-title">チャット</div>
+              <div id="social-room-sub" class="social-room-sub hidden"></div>
+            </div>
+            <div class="social-room-tools">
+              <button type="button" id="btn-room-add-member" class="mini-link-btn hidden">＋追加</button>
+              <button type="button" id="btn-room-leave-group" class="mini-link-btn danger-link hidden">退出</button>
+            </div>
+          </div>
+
+          <div id="social-messages-list" class="social-messages-list"></div>
+
+          <div id="social-deck-picker" class="social-deck-picker hidden">
+            <div class="row-between">
+              <span class="muted-small" style="font-weight: 700;">送る単語帳を選択</span>
+              <button type="button" id="btn-close-deck-picker" class="mini-link-btn">閉じる</button>
+            </div>
+            <div id="social-deck-picker-list" class="social-deck-picker-list"></div>
+          </div>
+
+          <div class="social-composer">
+            <button type="button" id="btn-chat-share-deck" class="mini-link-btn" title="単語帳を送信" style="white-space: nowrap;">単語帳</button>
+            <input type="text" id="social-chat-input" class="clean-input" placeholder="メッセージを入力...">
+            <button type="button" id="btn-chat-send" class="solid-action-btn primary" style="white-space: nowrap; padding: 9px 14px;">送信</button>
           </div>
         </div>
       </div>

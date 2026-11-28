@@ -1,0 +1,511 @@
+import {
+  doc,
+  getDoc,
+  setDoc,
+  updateDoc,
+  deleteDoc,
+  addDoc,
+  collection,
+  query,
+  where,
+  orderBy,
+  limitToLast,
+  onSnapshot
+} from 'https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js';
+import { db, formatFirebaseError } from './firebase-sync.js';
+
+const MAX_CHAT_DECK_BYTES = 260 * 1024;
+
+export const RECOMMENDED_FIRESTORE_RULES = `rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /users/{userId}/{document=**} {
+      allow read, write: if request.auth != null && request.auth.uid == userId;
+    }
+
+    match /profiles/{uid} {
+      allow read: if request.auth != null;
+      allow write: if request.auth != null && request.auth.uid == uid;
+    }
+
+    match /friendCodes/{code} {
+      allow read: if request.auth != null;
+      allow create: if request.auth != null && request.resource.data.uid == request.auth.uid;
+      allow update, delete: if request.auth != null && resource.data.uid == request.auth.uid;
+    }
+
+    match /friendRequests/{reqId} {
+      allow get: if request.auth != null && (
+        resource == null ||
+        resource.data.fromUid == request.auth.uid ||
+        resource.data.toUid == request.auth.uid
+      );
+      allow list: if request.auth != null && (
+        resource.data.fromUid == request.auth.uid ||
+        resource.data.toUid == request.auth.uid
+      );
+      allow create: if request.auth != null && request.resource.data.fromUid == request.auth.uid;
+      allow update, delete: if request.auth != null && (
+        resource.data.fromUid == request.auth.uid ||
+        resource.data.toUid == request.auth.uid
+      );
+    }
+
+    match /friendships/{pairId} {
+      allow get: if request.auth != null && (
+        (resource == null && pairId.matches('.*' + request.auth.uid + '.*')) ||
+        (resource != null && request.auth.uid in resource.data.members)
+      );
+      allow list: if request.auth != null && request.auth.uid in resource.data.members;
+      allow create: if request.auth != null && request.auth.uid in request.resource.data.members;
+      allow update, delete: if request.auth != null && request.auth.uid in resource.data.members;
+    }
+
+    match /chats/{chatId} {
+      allow get: if request.auth != null && (
+        (resource == null && chatId.matches('^dm_.*' + request.auth.uid + '.*$')) ||
+        (resource != null && request.auth.uid in resource.data.members)
+      );
+      allow list: if request.auth != null && request.auth.uid in resource.data.members;
+      allow create: if request.auth != null && request.auth.uid in request.resource.data.members;
+      allow update, delete: if request.auth != null && request.auth.uid in resource.data.members;
+
+      match /messages/{msgId} {
+        allow read, create: if request.auth != null &&
+          request.auth.uid in get(/databases/$(database)/documents/chats/$(chatId)).data.members;
+      }
+    }
+  }
+}`;
+
+export function isPermissionError(err) {
+  const code = String(err?.code || '');
+  const msg = String(err?.message || err || '');
+  return code === 'permission-denied' || msg.includes('Missing or insufficient permissions');
+}
+
+function makePairId(uidA, uidB) {
+  return [uidA, uidB].sort().join('_');
+}
+
+function generateFriendCode() {
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  let out = 'SL-';
+  for (let i = 0; i < 4; i++) {
+    out += chars[Math.floor(Math.random() * chars.length)];
+  }
+  return out;
+}
+
+export function normalizeFriendCodeInput(raw) {
+  const cleaned = String(raw || '').trim().toUpperCase().replace(/[^A-Z0-9-]/g, '');
+  if (!cleaned) return '';
+  if (cleaned.startsWith('SL-')) return cleaned;
+  if (cleaned.startsWith('SL') && cleaned.length === 6) return `SL-${cleaned.slice(2)}`;
+  if (cleaned.length === 4) return `SL-${cleaned}`;
+  return cleaned;
+}
+
+export async function ensureUserProfile(user) {
+  if (!user) return null;
+  const profRef = doc(db, 'profiles', user.uid);
+  const snap = await getDoc(profRef);
+  if (snap.exists()) {
+    const data = snap.data();
+    return {
+      uid: user.uid,
+      friendCode: data.friendCode || '',
+      displayName: data.displayName || user.displayName || 'ユーザー',
+      updatedAt: Number(data.updatedAt || Date.now())
+    };
+  }
+
+  let chosenCode = '';
+  for (let attempt = 0; attempt < 8; attempt++) {
+    const candidate = generateFriendCode();
+    const codeRef = doc(db, 'friendCodes', candidate);
+    const codeSnap = await getDoc(codeRef);
+    if (!codeSnap.exists()) {
+      await setDoc(codeRef, { uid: user.uid, createdAt: Date.now() });
+      chosenCode = candidate;
+      break;
+    }
+  }
+  if (!chosenCode) {
+    chosenCode = `SL-${user.uid.slice(0, 4).toUpperCase()}`;
+    await setDoc(doc(db, 'friendCodes', chosenCode), { uid: user.uid, createdAt: Date.now() });
+  }
+
+  const profile = {
+    uid: user.uid,
+    friendCode: chosenCode,
+    displayName: user.displayName || (user.email ? user.email.split('@')[0] : 'ユーザー'),
+    updatedAt: Date.now()
+  };
+  await setDoc(profRef, profile);
+  return profile;
+}
+
+export async function updateMyDisplayName(uid, newName, existingFriends = [], existingChats = []) {
+  const trimmed = String(newName || '').trim().slice(0, 24);
+  if (!trimmed) throw new Error('表示名を入力してください。');
+  await updateDoc(doc(db, 'profiles', uid), {
+    displayName: trimmed,
+    updatedAt: Date.now()
+  });
+
+  // Propagate updated name to existing friendships and chats
+  const jobs = [];
+  (existingFriends || []).forEach((f) => {
+    if (f && f.pairId) {
+      jobs.push(
+        updateDoc(doc(db, 'friendships', f.pairId), {
+          [`memberInfo.${uid}.name`]: trimmed
+        })
+      );
+    }
+  });
+  (existingChats || []).forEach((c) => {
+    if (c && c.id) {
+      jobs.push(
+        updateDoc(doc(db, 'chats', c.id), {
+          [`memberNames.${uid}`]: trimmed
+        })
+      );
+    }
+  });
+  if (jobs.length > 0) {
+    await Promise.allSettled(jobs);
+  }
+  return trimmed;
+}
+
+export async function sendFriendRequestByCode(myProfile, rawCode, existingFriends = [], existingIncoming = []) {
+  const code = normalizeFriendCodeInput(rawCode);
+  if (!code || code.length < 6) {
+    throw new Error('フレンドIDを正しく入力してください（例: SL-4829）');
+  }
+  if (code === myProfile.friendCode) {
+    throw new Error('自分自身のフレンドIDは追加できません。');
+  }
+
+  const codeSnap = await getDoc(doc(db, 'friendCodes', code));
+  if (!codeSnap.exists()) {
+    throw new Error(`フレンドID「${code}」が見つかりませんでした。`);
+  }
+
+  const targetUid = codeSnap.data().uid;
+  if (!targetUid || targetUid === myProfile.uid) {
+    throw new Error('対象のユーザーが見つかりませんでした。');
+  }
+
+  if ((existingFriends || []).some((f) => f.uid === targetUid)) {
+    throw new Error('すでにフレンド登録されています。');
+  }
+
+  if ((existingIncoming || []).some((r) => r.fromUid === targetUid)) {
+    throw new Error('相手からすでにフレンド申請が届いています。「届いたフレンド申請」から承認してください。');
+  }
+
+  // Server-side duplicate check (safe with updated get rule)
+  const pairId = makePairId(myProfile.uid, targetUid);
+  const friendSnap = await getDoc(doc(db, 'friendships', pairId));
+  if (friendSnap.exists()) {
+    throw new Error('すでにフレンド登録されています。');
+  }
+
+  const targetProfSnap = await getDoc(doc(db, 'profiles', targetUid));
+  const targetData = targetProfSnap.exists() ? targetProfSnap.data() : {};
+  const targetName = targetData.displayName || 'ユーザー';
+
+  const reqId = `${myProfile.uid}_${targetUid}`;
+  await setDoc(doc(db, 'friendRequests', reqId), {
+    fromUid: myProfile.uid,
+    fromName: myProfile.displayName,
+    fromCode: myProfile.friendCode,
+    toUid: targetUid,
+    toName: targetName,
+    toCode: code,
+    status: 'pending',
+    createdAt: Date.now(),
+    updatedAt: Date.now()
+  });
+
+  return { targetName, targetCode: code };
+}
+
+export function subscribeIncomingRequests(uid, onUpdate, onError) {
+  const q = query(
+    collection(db, 'friendRequests'),
+    where('toUid', '==', uid)
+  );
+  return onSnapshot(q, (snap) => {
+    const list = [];
+    snap.forEach((d) => {
+      const data = d.data();
+      if (data.status === 'pending') {
+        list.push({ id: d.id, ...data });
+      }
+    });
+    list.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+    onUpdate(list);
+  }, (err) => {
+    if (onError) onError(err);
+  });
+}
+
+export function subscribeOutgoingRequests(uid, onUpdate, onError) {
+  const q = query(
+    collection(db, 'friendRequests'),
+    where('fromUid', '==', uid)
+  );
+  return onSnapshot(q, (snap) => {
+    const list = [];
+    snap.forEach((d) => {
+      const data = d.data();
+      if (data.status === 'pending') {
+        list.push({ id: d.id, ...data });
+      }
+    });
+    list.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+    onUpdate(list);
+  }, (err) => {
+    if (onError) onError(err);
+  });
+}
+
+export async function acceptFriendRequest(myProfile, req) {
+  const pairId = makePairId(myProfile.uid, req.fromUid);
+  await setDoc(doc(db, 'friendships', pairId), {
+    members: [myProfile.uid, req.fromUid].sort(),
+    memberInfo: {
+      [myProfile.uid]: { name: myProfile.displayName, code: myProfile.friendCode },
+      [req.fromUid]: { name: req.fromName || 'ユーザー', code: req.fromCode || '' }
+    },
+    createdAt: Date.now()
+  });
+  await deleteDoc(doc(db, 'friendRequests', req.id));
+}
+
+export async function deleteFriendRequest(reqId) {
+  await deleteDoc(doc(db, 'friendRequests', reqId));
+}
+
+export function subscribeFriends(uid, onUpdate, onError) {
+  const q = query(
+    collection(db, 'friendships'),
+    where('members', 'array-contains', uid)
+  );
+  return onSnapshot(q, (snap) => {
+    const friends = [];
+    snap.forEach((d) => {
+      const data = d.data();
+      const otherUid = (data.members || []).find((m) => m !== uid);
+      if (!otherUid) return;
+      const info = (data.memberInfo && data.memberInfo[otherUid]) || {};
+      friends.push({
+        pairId: d.id,
+        uid: otherUid,
+        name: info.name || 'ユーザー',
+        code: info.code || '',
+        createdAt: Number(data.createdAt || 0)
+      });
+    });
+    friends.sort((a, b) => a.name.localeCompare(b.name, 'ja'));
+    onUpdate(friends);
+  }, (err) => {
+    if (onError) onError(err);
+  });
+}
+
+export async function removeFriend(pairId) {
+  await deleteDoc(doc(db, 'friendships', pairId));
+}
+
+export async function openOrCreateDmChat(myProfile, friend, existingChats = []) {
+  const chatId = `dm_${makePairId(myProfile.uid, friend.uid)}`;
+  const cached = (existingChats || []).find((c) => c.id === chatId);
+  if (cached) return cached;
+
+  const chatRef = doc(db, 'chats', chatId);
+  const snap = await getDoc(chatRef);
+  if (snap.exists()) {
+    return { id: chatId, ...snap.data() };
+  }
+
+  const now = Date.now();
+  const payload = {
+    type: 'dm',
+    name: '',
+    members: [myProfile.uid, friend.uid].sort(),
+    memberNames: {
+      [myProfile.uid]: myProfile.displayName,
+      [friend.uid]: friend.name || 'ユーザー'
+    },
+    lastMessage: '',
+    lastMessageAt: now,
+    createdBy: myProfile.uid,
+    createdAt: now
+  };
+  await setDoc(chatRef, payload);
+  return { id: chatId, ...payload };
+}
+
+export async function createGroupChat(myProfile, groupName, selectedFriends) {
+  const title = String(groupName || '').trim().slice(0, 32);
+  if (!title) throw new Error('グループ名を入力してください。');
+  if (!Array.isArray(selectedFriends) || selectedFriends.length === 0) {
+    throw new Error('メンバーを1人以上選択してください。');
+  }
+
+  const members = [myProfile.uid];
+  const memberNames = { [myProfile.uid]: myProfile.displayName };
+  selectedFriends.forEach((f) => {
+    if (!members.includes(f.uid)) {
+      members.push(f.uid);
+      memberNames[f.uid] = f.name || 'ユーザー';
+    }
+  });
+
+  const now = Date.now();
+  const chatId = `grp_${now.toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
+  const payload = {
+    type: 'group',
+    name: title,
+    members,
+    memberNames,
+    lastMessage: `${myProfile.displayName} がグループを作成しました`,
+    lastMessageAt: now,
+    createdBy: myProfile.uid,
+    createdAt: now
+  };
+  await setDoc(doc(db, 'chats', chatId), payload);
+  return { id: chatId, ...payload };
+}
+
+export async function addMembersToGroup(chat, friendsToAdd) {
+  const nextMembers = [...(chat.members || [])];
+  const nextNames = { ...(chat.memberNames || {}) };
+  let added = 0;
+  friendsToAdd.forEach((f) => {
+    if (!nextMembers.includes(f.uid)) {
+      nextMembers.push(f.uid);
+      nextNames[f.uid] = f.name || 'ユーザー';
+      added += 1;
+    }
+  });
+  if (added === 0) return;
+  await updateDoc(doc(db, 'chats', chat.id), {
+    members: nextMembers,
+    memberNames: nextNames,
+    lastMessage: `${added}人がグループに追加されました`,
+    lastMessageAt: Date.now()
+  });
+}
+
+export async function leaveGroupChat(chat, myUid, myName) {
+  const nextMembers = (chat.members || []).filter((m) => m !== myUid);
+  if (nextMembers.length === 0) {
+    await deleteDoc(doc(db, 'chats', chat.id));
+    return;
+  }
+  const nextNames = { ...(chat.memberNames || {}) };
+  delete nextNames[myUid];
+  await updateDoc(doc(db, 'chats', chat.id), {
+    members: nextMembers,
+    memberNames: nextNames,
+    lastMessage: `${myName} が退出しました`,
+    lastMessageAt: Date.now()
+  });
+}
+
+export function subscribeMyChats(uid, onUpdate, onError) {
+  const q = query(
+    collection(db, 'chats'),
+    where('members', 'array-contains', uid)
+  );
+  return onSnapshot(q, (snap) => {
+    const chats = [];
+    snap.forEach((d) => {
+      chats.push({ id: d.id, ...d.data() });
+    });
+    chats.sort((a, b) => (b.lastMessageAt || b.createdAt || 0) - (a.lastMessageAt || a.createdAt || 0));
+    onUpdate(chats);
+  }, (err) => {
+    if (onError) onError(err);
+  });
+}
+
+export function subscribeChatMessages(chatId, onUpdate, onError) {
+  const q = query(
+    collection(db, 'chats', chatId, 'messages'),
+    orderBy('createdAt', 'asc'),
+    limitToLast(80)
+  );
+  return onSnapshot(q, (snap) => {
+    const msgs = [];
+    snap.forEach((d) => {
+      msgs.push({ id: d.id, ...d.data() });
+    });
+    onUpdate(msgs);
+  }, (err) => {
+    if (onError) onError(err);
+  });
+}
+
+export async function sendTextMessage(chatId, myProfile, rawText) {
+  const text = String(rawText || '').trim();
+  if (!text) return;
+  const now = Date.now();
+  await addDoc(collection(db, 'chats', chatId, 'messages'), {
+    senderUid: myProfile.uid,
+    senderName: myProfile.displayName,
+    type: 'text',
+    text: text.slice(0, 1000),
+    createdAt: now
+  });
+  await updateDoc(doc(db, 'chats', chatId), {
+    lastMessage: text.slice(0, 60),
+    lastMessageAt: now
+  });
+}
+
+export async function sendDeckMessage(chatId, myProfile, deck) {
+  const cleanDeck = {
+    title: deck.title || '共有単語帳',
+    cards: (deck.cards || []).map((c) => ({
+      category: c.category || '一般',
+      front: c.front || '',
+      back: c.back || '',
+      hint: c.hint || ''
+    }))
+  };
+  const payloadJson = JSON.stringify(cleanDeck);
+  const byteSize = new Blob([payloadJson]).size;
+  if (byteSize > MAX_CHAT_DECK_BYTES) {
+    throw new Error('単語帳のサイズが大きすぎます（上限 約250KB）。問題数が多い場合は「URL共有」をご利用ください。');
+  }
+
+  const now = Date.now();
+  await addDoc(collection(db, 'chats', chatId, 'messages'), {
+    senderUid: myProfile.uid,
+    senderName: myProfile.displayName,
+    type: 'deck',
+    text: `単語帳「${cleanDeck.title}」（${cleanDeck.cards.length}問）を共有しました`,
+    deckTitle: cleanDeck.title,
+    deckCardCount: cleanDeck.cards.length,
+    deckPayloadJson: payloadJson,
+    createdAt: now
+  });
+  await updateDoc(doc(db, 'chats', chatId), {
+    lastMessage: `📘 単語帳: ${cleanDeck.title} (${cleanDeck.cards.length}問)`,
+    lastMessageAt: now
+  });
+}
+
+export function formatSocialError(err) {
+  if (isPermissionError(err)) {
+    return 'Firestoreのルールがフレンド・チャット機能に対応していません。Firebaseコンソールで最新のルールを公開してください。';
+  }
+  return formatFirebaseError(err);
+}

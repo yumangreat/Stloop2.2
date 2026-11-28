@@ -28,9 +28,9 @@ const FIREBASE_CONFIG = {
 const SYNC_META_KEY = 'studyloop_firebase_sync_meta_v1';
 const MAX_DOC_BYTES = 950 * 1024; // Safety margin under Firestore 1 MiB limit
 
-const app = initializeApp(FIREBASE_CONFIG);
-const auth = getAuth(app);
-const db = getFirestore(app);
+export const app = initializeApp(FIREBASE_CONFIG);
+export const auth = getAuth(app);
+export const db = getFirestore(app);
 const provider = new GoogleAuthProvider();
 provider.setCustomParameters({ prompt: 'select_account' });
 

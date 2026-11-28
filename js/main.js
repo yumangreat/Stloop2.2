@@ -8,6 +8,8 @@ import { createDeckView } from './views/deck-view.js';
 import { createStudyView } from './views/study-view.js';
 import { createShareView } from './views/share-view.js';
 import { createSyncView } from './views/sync-view.js';
+import { createAiPhotoView } from './views/ai-photo-view.js';
+import { createSocialView } from './views/social-view.js';
 import {
   showAlert,
   showChoiceDialog,
@@ -33,6 +35,8 @@ document.addEventListener('DOMContentLoaded', () => {
   let studyView;
   let shareView;
   let syncView;
+  let aiPhotoView;
+  let socialView;
 
   function saveRaw(preserveTimestamp = false) {
     saveData(appData, () => {
@@ -266,6 +270,14 @@ document.addEventListener('DOMContentLoaded', () => {
       savePreferences();
       studyView.startMemorize(false);
     },
+    copyExternalAiPrompt: (mode) => aiPhotoView.copyExternalPrompt(mode),
+    refreshDeckAfterAiImport: () => {
+      deckView.refreshHeaderAndFilters();
+      deckView.renderManageTab();
+    },
+    refreshHomeView: () => {
+      if (!$('view-home')?.classList.contains('hidden')) homeView.render();
+    },
     onExitStudy: () => {
       deckView.syncControlsFromSettings();
       deckView.refreshHeaderAndFilters();
@@ -277,6 +289,8 @@ document.addEventListener('DOMContentLoaded', () => {
   studyView = createStudyView(ctx);
   shareView = createShareView(ctx);
   syncView = createSyncView(ctx);
+  aiPhotoView = createAiPhotoView(ctx);
+  socialView = createSocialView(ctx);
 
   $('btn-theme')?.addEventListener('click', () => {
     appData.theme = appData.theme === 'dark' ? 'light' : 'dark';
@@ -289,6 +303,8 @@ document.addEventListener('DOMContentLoaded', () => {
   studyView.bindEvents();
   shareView.bindEvents();
   syncView.bindEvents();
+  aiPhotoView.bindEvents();
+  socialView.bindEvents();
 
   initModalListeners(() => {
     deckView.closeEditModal();
@@ -297,6 +313,8 @@ document.addEventListener('DOMContentLoaded', () => {
     shareView.closeSearchModal();
     shareView.closeImportShareModal();
     syncView.closeSyncModal();
+    aiPhotoView.close();
+    socialView.close();
   });
 
   applyThemeAndRedsheet();
