@@ -75,6 +75,9 @@ service cloud.firestore {
       match /messages/{msgId} {
         allow read, create: if request.auth != null &&
           request.auth.uid in get(/databases/$(database)/documents/chats/$(chatId)).data.members;
+        allow update, delete: if request.auth != null &&
+          resource.data.senderUid == request.auth.uid &&
+          request.auth.uid in get(/databases/$(database)/documents/chats/$(chatId)).data.members;
       }
 
       match /collabDecks/{deckId} {
@@ -356,6 +359,9 @@ export async function openOrCreateDmChat(myProfile, friend, existingChats = []) 
     },
     lastMessage: '',
     lastMessageAt: now,
+    lastMessageSenderUid: myProfile.uid,
+    lastMessageSenderName: myProfile.displayName,
+    lastReadAt: { [myProfile.uid]: now },
     createdBy: myProfile.uid,
     createdAt: now
   };
@@ -388,6 +394,9 @@ export async function createGroupChat(myProfile, groupName, selectedFriends) {
     memberNames,
     lastMessage: `${myProfile.displayName} がグループを作成しました`,
     lastMessageAt: now,
+    lastMessageSenderUid: myProfile.uid,
+    lastMessageSenderName: myProfile.displayName,
+    lastReadAt: { [myProfile.uid]: now },
     createdBy: myProfile.uid,
     createdAt: now
   };
@@ -469,16 +478,20 @@ export async function sendTextMessage(chatId, myProfile, rawText) {
   const text = String(rawText || '').trim();
   if (!text) return;
   const now = Date.now();
+  const clipped = text.slice(0, 1000);
   await addDoc(collection(db, 'chats', chatId, 'messages'), {
     senderUid: myProfile.uid,
     senderName: myProfile.displayName,
     type: 'text',
-    text: text.slice(0, 1000),
+    text: clipped,
     createdAt: now
   });
   await updateDoc(doc(db, 'chats', chatId), {
-    lastMessage: text.slice(0, 60),
-    lastMessageAt: now
+    lastMessage: clipped.slice(0, 60),
+    lastMessageAt: now,
+    lastMessageSenderUid: myProfile.uid,
+    lastMessageSenderName: myProfile.displayName,
+    [`lastReadAt.${myProfile.uid}`]: now
   });
 }
 
@@ -511,8 +524,44 @@ export async function sendDeckMessage(chatId, myProfile, deck) {
   });
   await updateDoc(doc(db, 'chats', chatId), {
     lastMessage: `📘 単語帳: ${cleanDeck.title} (${cleanDeck.cards.length}問)`,
-    lastMessageAt: now
+    lastMessageAt: now,
+    lastMessageSenderUid: myProfile.uid,
+    lastMessageSenderName: myProfile.displayName,
+    [`lastReadAt.${myProfile.uid}`]: now
   });
+}
+
+export async function markChatAsRead(chatId, uid, timestamp = Date.now()) {
+  if (!chatId || !uid) return;
+  const ts = Math.max(1, Number(timestamp) || Date.now());
+  await updateDoc(doc(db, 'chats', chatId), {
+    [`lastReadAt.${uid}`]: ts
+  });
+}
+
+export async function editChatMessage(chatId, msgId, rawText, isLatest = false) {
+  const text = String(rawText || '').trim();
+  if (!text) throw new Error('メッセージを入力してください。');
+  const clipped = text.slice(0, 1000);
+  const now = Date.now();
+  await updateDoc(doc(db, 'chats', chatId, 'messages', msgId), {
+    text: clipped,
+    editedAt: now
+  });
+  if (isLatest) {
+    await updateDoc(doc(db, 'chats', chatId), {
+      lastMessage: clipped.slice(0, 60)
+    });
+  }
+}
+
+export async function deleteChatMessage(chatId, msgId, fallbackLastMessage = null, isLatest = false) {
+  await deleteDoc(doc(db, 'chats', chatId, 'messages', msgId));
+  if (isLatest && fallbackLastMessage !== null) {
+    await updateDoc(doc(db, 'chats', chatId), {
+      lastMessage: String(fallbackLastMessage).slice(0, 60)
+    });
+  }
 }
 
 export function formatSocialError(err) {

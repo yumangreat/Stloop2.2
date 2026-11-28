@@ -503,3 +503,112 @@
 .collab-card-q { font-size: 0.84rem; font-weight: 700; word-break: break-word; }
 .collab-card-a { font-size: 0.78rem; color: var(--text-sub); word-break: break-word; margin-top: 2px; }
 .collab-card-btns { display: flex; flex-direction: column; gap: 4px; flex-shrink: 0; }
+
+/* Notifications, Unread, Read Receipts & Message Edit/Delete */
+.social-profile-actions {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+}
+
+.social-chat-bottom {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 2px;
+}
+
+.social-chat-bottom .social-chat-last {
+  margin-top: 0;
+  flex: 1;
+  min-width: 0;
+}
+
+.social-chat-row.is-unread {
+  border-color: rgba(37, 99, 235, 0.35);
+  background: var(--brand-soft);
+}
+
+.social-chat-row.is-unread .social-chat-last {
+  color: var(--text);
+  font-weight: 700;
+}
+
+.social-unread-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--brand);
+  flex-shrink: 0;
+}
+
+.chat-msg-wrap.mine .chat-msg-body {
+  cursor: pointer;
+}
+
+.chat-msg-wrap.is-selected .chat-bubble {
+  box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--brand);
+}
+
+.chat-msg-meta {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 0.66rem;
+  color: var(--muted);
+  margin-top: 2px;
+  padding: 0 4px;
+}
+
+.chat-read-label {
+  color: var(--brand);
+  font-weight: 800;
+}
+
+.chat-edited-label {
+  color: var(--muted);
+  font-style: italic;
+}
+
+.chat-msg-actions {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin-top: 4px;
+}
+
+.chat-msg-act-btn {
+  padding: 3px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text-sub);
+  font-size: 0.72rem;
+  font-weight: 700;
+}
+
+.chat-msg-act-btn.danger {
+  color: var(--wrong);
+  border-color: rgba(225, 29, 72, 0.25);
+  background: var(--wrong-soft);
+}
+
+.social-edit-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 10px;
+  margin-bottom: 6px;
+  border-radius: 9px;
+  background: var(--brand-soft);
+  border: 1px solid rgba(37, 99, 235, 0.25);
+}
+
+.social-edit-label {
+  font-size: 0.76rem;
+  font-weight: 800;
+  color: var(--brand);
+}

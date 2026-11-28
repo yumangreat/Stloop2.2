@@ -276,6 +276,10 @@
               <button type="button" class="fmt-seg-btn qtimer-seg-btn" data-qtimer="10">10秒</button>
               <button type="button" class="fmt-seg-btn qtimer-seg-btn" data-qtimer="15">15秒</button>
             </div>
+            <div class="test-count-custom-row">
+              <span class="test-custom-label">自由入力（秒）</span>
+              <input type="text" id="input-qtimer-custom" class="test-custom-input" inputmode="numeric" pattern="[0-9]*" placeholder="例: 3, 8, 30" aria-label="1問タイマーの秒数を入力">
+            </div>
           </div>
 
           <div class="switch-list">
@@ -1014,11 +1018,14 @@
                 <span id="social-my-code" class="social-code-pill">---</span>
               </div>
             </div>
-            <button type="button" id="btn-social-copy-code" class="mini-link-btn">IDコピー</button>
+            <div class="social-profile-actions">
+              <button type="button" id="btn-social-notif" class="mini-link-btn" title="チャット通知のON/OFF">通知ON</button>
+              <button type="button" id="btn-social-copy-code" class="mini-link-btn">IDコピー</button>
+            </div>
           </div>
 
           <div class="modal-tabs">
-            <button type="button" id="btn-social-tab-chats" class="modal-tab-btn active">チャット</button>
+            <button type="button" id="btn-social-tab-chats" class="modal-tab-btn active">チャット<span id="social-chats-badge" class="social-req-badge hidden">0</span></button>
             <button type="button" id="btn-social-tab-friends" class="modal-tab-btn">フレンド<span id="social-req-badge" class="social-req-badge hidden">0</span></button>
           </div>
 
@@ -1088,6 +1095,11 @@
               <button type="button" id="btn-close-deck-picker" class="mini-link-btn">閉じる</button>
             </div>
             <div id="social-deck-picker-list" class="social-deck-picker-list"></div>
+          </div>
+
+          <div id="social-edit-banner" class="social-edit-banner hidden">
+            <span class="social-edit-label">メッセージを編集中</span>
+            <button type="button" id="btn-chat-cancel-edit" class="mini-link-btn">キャンセル</button>
           </div>
 
           <div class="social-composer">

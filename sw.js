@@ -1,4 +1,4 @@
-const CACHE_NAME = 'studyloop-v3.2.0';
+const CACHE_NAME = 'studyloop-v3.2.2';
 const APP_ASSETS = [
   './',
   './index.html',
@@ -100,5 +100,25 @@ self.addEventListener('fetch', (event) => {
         return res;
       })
       .catch(() => caches.match(req).then((cached) => cached || caches.match('./index.html')))
+  );
+});
+
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  const chatId = event.notification?.data?.chatId || '';
+  event.waitUntil(
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clientsList) => {
+      for (const client of clientsList) {
+        if ('focus' in client) {
+          client.focus();
+          client.postMessage({ type: 'OPEN_CHAT', chatId });
+          return;
+        }
+      }
+      if (self.clients.openWindow) {
+        return self.clients.openWindow('./');
+      }
+      return undefined;
+    })
   );
 });

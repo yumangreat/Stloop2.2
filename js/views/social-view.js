@@ -24,6 +24,9 @@ import {
   subscribeChatMessages,
   sendTextMessage,
   sendDeckMessage,
+  markChatAsRead,
+  editChatMessage,
+  deleteChatMessage,
   subscribeCollabDecks,
   createCollabDeck,
   deleteCollabDeck,
@@ -37,6 +40,22 @@ import {
 import { showAlert, showConfirm, showPrompt, showToast } from './modal.js';
 
 const $ = (id) => document.getElementById(id);
+const CHAT_NOTIF_PREF_KEY = 'studyloop_chat_notif_v1';
+
+function loadChatNotifEnabled() {
+  try {
+    const val = localStorage.getItem(CHAT_NOTIF_PREF_KEY);
+    return val === null ? true : val === '1';
+  } catch (_) {
+    return true;
+  }
+}
+
+function saveChatNotifEnabled(flag) {
+  try {
+    localStorage.setItem(CHAT_NOTIF_PREF_KEY, flag ? '1' : '0');
+  } catch (_) {}
+}
 
 function formatChatTime(ts) {
   if (!ts) return '';
@@ -83,6 +102,166 @@ export function createSocialView(ctx) {
   let collabDecks = [];
   let collabCards = [];
   let editingCollabCardId = null;
+  let selectedMessageId = null;
+  let editingMessageId = null;
+  let notifEnabled = loadChatNotifEnabled();
+  let chatsInitialized = false;
+  let reqsInitialized = false;
+  const knownChatTimestamps = new Map();
+  const knownReqIds = new Set();
+  const localReadGuard = new Map();
+
+  function isSocialModalOpen() {
+    const modal = $('social-modal');
+    return Boolean(modal && !modal.classList.contains('hidden'));
+  }
+
+  function isChatUnread(chat) {
+    if (!myProfile || !chat) return false;
+    const lastAt = Number(chat.lastMessageAt || 0);
+    if (!lastAt || !chat.lastMessage) return false;
+    if (!chat.lastMessageSenderUid || chat.lastMessageSenderUid === myProfile.uid) return false;
+    const myRead = Math.max(
+      Number(chat.lastReadAt?.[myProfile.uid] || 0),
+      Number(localReadGuard.get(chat.id) || 0)
+    );
+    return lastAt > myRead;
+  }
+
+  function renderNotifButton() {
+    const btn = $('btn-social-notif');
+    if (!btn) return;
+    btn.textContent = notifEnabled ? '通知ON' : '通知OFF';
+    btn.classList.toggle('primary-pill', notifEnabled);
+  }
+
+  function sendBrowserNotification(title, body, chatId = '') {
+    if (!notifEnabled) return;
+    if (typeof Notification === 'undefined' || Notification.permission !== 'granted') return;
+    const opts = {
+      body,
+      icon: './icons/icon-192.png',
+      badge: './icons/icon-192.png',
+      tag: chatId ? `studyloop_chat_${chatId}` : 'studyloop_social',
+      data: { chatId }
+    };
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.getRegistration()
+        .then((reg) => {
+          if (reg && typeof reg.showNotification === 'function') {
+            return reg.showNotification(title, opts);
+          }
+          const n = new Notification(title, opts);
+          n.onclick = () => {
+            window.focus();
+            open();
+            if (chatId) openChatRoom(chatId);
+          };
+          return null;
+        })
+        .catch(() => {
+          try {
+            const n = new Notification(title, opts);
+            n.onclick = () => {
+              window.focus();
+              open();
+              if (chatId) openChatRoom(chatId);
+            };
+          } catch (_) {}
+        });
+    } else {
+      try {
+        const n = new Notification(title, opts);
+        n.onclick = () => {
+          window.focus();
+          open();
+          if (chatId) openChatRoom(chatId);
+        };
+      } catch (_) {}
+    }
+  }
+
+  function notifyIncomingMessage(chat) {
+    if (!notifEnabled || !chat) return;
+    const roomVisible =
+      isSocialModalOpen() &&
+      !collabMode &&
+      activeChatId === chat.id &&
+      document.visibilityState === 'visible';
+    if (roomVisible) return;
+
+    const chatTitle = getChatTitle(chat);
+    const sender = chat.lastMessageSenderName || chatTitle;
+    const title = chat.type === 'group' ? `${chatTitle}（${sender}）` : sender;
+    const body = String(chat.lastMessage || '新しいメッセージ');
+
+    if (document.visibilityState === 'visible') {
+      ctx.haptic(18);
+      showToast(`${title}: ${body.slice(0, 36)}`, {
+        actionLabel: '開く',
+        duration: 4200,
+        onAction: () => {
+          open();
+          openChatRoom(chat.id);
+        }
+      });
+    }
+    if (document.visibilityState !== 'visible' || !isSocialModalOpen()) {
+      sendBrowserNotification(title, body, chat.id);
+    }
+  }
+
+  function maybeMarkActiveChatRead() {
+    if (!isSocialModalOpen() || !activeChatId || collabMode || !myProfile) return;
+    if (document.visibilityState === 'hidden') return;
+    const chat = chats.find((c) => c.id === activeChatId);
+    if (!chat) return;
+
+    const latestMsgTs = messages.length > 0 ? Number(messages[messages.length - 1].createdAt || 0) : 0;
+    const targetTs = Math.max(Number(chat.lastMessageAt || 0), latestMsgTs);
+    if (targetTs <= 0) return;
+
+    const currentRead = Math.max(
+      Number(chat.lastReadAt?.[myProfile.uid] || 0),
+      Number(localReadGuard.get(activeChatId) || 0)
+    );
+    if (targetTs <= currentRead) return;
+
+    localReadGuard.set(activeChatId, targetTs);
+    updateHeaderBadge();
+    markChatAsRead(activeChatId, myProfile.uid, targetTs).catch(() => {});
+  }
+
+  function cancelMessageEdit() {
+    editingMessageId = null;
+    $('social-edit-banner')?.classList.add('hidden');
+    const sendBtn = $('btn-chat-send');
+    if (sendBtn) sendBtn.textContent = '送信';
+    const inp = $('social-chat-input');
+    if (inp) {
+      inp.value = '';
+      inp.placeholder = 'メッセージを入力...';
+    }
+  }
+
+  function startMessageEdit(msg) {
+    if (!msg || msg.type !== 'text') return;
+    editingMessageId = msg.id;
+    selectedMessageId = null;
+    $('social-edit-banner')?.classList.remove('hidden');
+    const sendBtn = $('btn-chat-send');
+    if (sendBtn) sendBtn.textContent = '保存';
+    const inp = $('social-chat-input');
+    if (inp) {
+      inp.value = msg.text || '';
+      inp.placeholder = '編集後のメッセージを入力...';
+      inp.focus();
+      try {
+        inp.setSelectionRange(inp.value.length, inp.value.length);
+      } catch (_) {}
+    }
+    renderMessages(false);
+  }
 
   function clearSubscriptions() {
     if (unsubIncoming) { unsubIncoming(); unsubIncoming = null; }
@@ -102,15 +281,29 @@ export function createSocialView(ctx) {
     collabMode = false;
     activeCollabDeckId = null;
     editingCollabCardId = null;
+    selectedMessageId = null;
+    editingMessageId = null;
+    chatsInitialized = false;
+    reqsInitialized = false;
+    knownChatTimestamps.clear();
+    knownReqIds.clear();
+    localReadGuard.clear();
     pendingChats.clear();
     activeChatId = null;
   }
 
   function updateHeaderBadge() {
+    const unreadChats = activeUser && myProfile ? chats.filter((c) => isChatUnread(c)).length : 0;
     const dot = $('social-badge-dot');
-    if (!dot) return;
-    const hasNotif = Boolean(activeUser && incomingReqs.length > 0);
-    dot.classList.toggle('hidden', !hasNotif);
+    if (dot) {
+      const hasNotif = Boolean(activeUser && (incomingReqs.length > 0 || unreadChats > 0));
+      dot.classList.toggle('hidden', !hasNotif);
+    }
+    const chatsBadge = $('social-chats-badge');
+    if (chatsBadge) {
+      chatsBadge.textContent = String(unreadChats);
+      chatsBadge.classList.toggle('hidden', unreadChats === 0);
+    }
     const reqBadge = $('social-req-badge');
     if (reqBadge) {
       reqBadge.textContent = String(incomingReqs.length);
@@ -147,6 +340,31 @@ export function createSocialView(ctx) {
     }
 
     unsubIncoming = subscribeIncomingRequests(activeUser.uid, (list) => {
+      if (reqsInitialized && notifEnabled) {
+        list.forEach((req) => {
+          if (!knownReqIds.has(req.id)) {
+            const label = `${req.fromName || 'ユーザー'} さんからフレンド申請が届きました`;
+            if (document.visibilityState === 'visible') {
+              showToast(label, {
+                actionLabel: '見る',
+                duration: 4200,
+                onAction: () => {
+                  activeTab = 'friends';
+                  closeChatRoom();
+                  open();
+                }
+              });
+            }
+            if (document.visibilityState !== 'visible' || !isSocialModalOpen()) {
+              sendBrowserNotification('StudyLoop フレンド申請', label, '');
+            }
+          }
+        });
+      }
+      knownReqIds.clear();
+      list.forEach((req) => knownReqIds.add(req.id));
+      reqsInitialized = true;
+
       incomingReqs = list;
       updateHeaderBadge();
       renderFriendsPanel();
@@ -172,13 +390,37 @@ export function createSocialView(ctx) {
         if (!serverIds.has(pChat.id)) merged.push(pChat);
       }
       merged.sort((a, b) => (b.lastMessageAt || b.createdAt || 0) - (a.lastMessageAt || a.createdAt || 0));
-      chats = merged;
 
+      if (chatsInitialized && myProfile) {
+        merged.forEach((chat) => {
+          const prevTs = knownChatTimestamps.get(chat.id) || 0;
+          const nextTs = Number(chat.lastMessageAt || 0);
+          if (
+            nextTs > prevTs &&
+            chat.lastMessage &&
+            chat.lastMessageSenderUid &&
+            chat.lastMessageSenderUid !== myProfile.uid
+          ) {
+            notifyIncomingMessage(chat);
+          }
+        });
+      }
+      merged.forEach((chat) => {
+        knownChatTimestamps.set(chat.id, Number(chat.lastMessageAt || chat.createdAt || 0));
+      });
+      chatsInitialized = true;
+
+      chats = merged;
+      updateHeaderBadge();
       renderChatsList();
       if (activeChatId && !chats.some((c) => c.id === activeChatId) && !pendingChats.has(activeChatId)) {
         closeChatRoom();
       } else if (activeChatId) {
         renderChatRoomHeader();
+        if (!collabMode) {
+          renderMessages(false);
+          maybeMarkActiveChatRead();
+        }
       }
     }, handleSubError);
 
@@ -210,6 +452,7 @@ export function createSocialView(ctx) {
       if (nameEl) nameEl.textContent = myProfile.displayName || 'ユーザー';
       if (codeEl) codeEl.textContent = myProfile.friendCode || '---';
     }
+    renderNotifButton();
 
     const inRoom = Boolean(activeChatId);
     const inCollabList = inRoom && collabMode && !activeCollabDeckId;
@@ -252,9 +495,10 @@ export function createSocialView(ctx) {
       const title = getChatTitle(chat);
       const isGroup = chat.type === 'group';
       const memberCount = (chat.members || []).length;
+      const unread = isChatUnread(chat);
       const item = document.createElement('button');
       item.type = 'button';
-      item.className = 'social-chat-row';
+      item.className = 'social-chat-row' + (unread ? ' is-unread' : '');
       item.innerHTML = `
         <div class="social-avatar ${isGroup ? 'group' : ''}">${isGroup ? 'G' : escapeHtml(title.slice(0, 1).toUpperCase())}</div>
         <div class="social-chat-info">
@@ -262,7 +506,10 @@ export function createSocialView(ctx) {
             <span class="social-chat-name">${escapeHtml(title)}${isGroup ? ` <small>(${memberCount})</small>` : ''}</span>
             <span class="social-chat-time">${escapeHtml(formatChatTime(chat.lastMessageAt || chat.createdAt))}</span>
           </div>
-          <div class="social-chat-last">${escapeHtml(chat.lastMessage || 'メッセージはまだありません')}</div>
+          <div class="social-chat-bottom">
+            <div class="social-chat-last">${escapeHtml(chat.lastMessage || 'メッセージはまだありません')}</div>
+            ${unread ? '<span class="social-unread-dot" aria-label="未読"></span>' : ''}
+          </div>
         </div>
       `;
       item.addEventListener('click', () => openChatRoom(chat.id));
@@ -391,14 +638,25 @@ export function createSocialView(ctx) {
 
   function openChatRoom(chatId) {
     if (unsubMessages) { unsubMessages(); unsubMessages = null; }
+    closeCollabMode();
+    cancelMessageEdit();
+    selectedMessageId = null;
     activeChatId = chatId;
     messages = [];
     $('social-deck-picker')?.classList.add('hidden');
     renderModalView();
+    maybeMarkActiveChatRead();
 
+    let prevCount = 0;
     unsubMessages = subscribeChatMessages(chatId, (list) => {
+      const grew = list.length > prevCount;
+      prevCount = list.length;
       messages = list;
-      renderMessages();
+      if (editingMessageId && !messages.some((m) => m.id === editingMessageId)) {
+        cancelMessageEdit();
+      }
+      renderMessages(grew);
+      maybeMarkActiveChatRead();
     }, handleSubError);
   }
 
@@ -417,6 +675,8 @@ export function createSocialView(ctx) {
   function closeChatRoom() {
     if (unsubMessages) { unsubMessages(); unsubMessages = null; }
     closeCollabMode();
+    cancelMessageEdit();
+    selectedMessageId = null;
     activeChatId = null;
     messages = [];
     $('social-deck-picker')?.classList.add('hidden');
@@ -468,9 +728,45 @@ export function createSocialView(ctx) {
     }
   }
 
-  function renderMessages() {
+  function getMessagePreviewText(msg) {
+    if (!msg) return '';
+    if (msg.type === 'deck') {
+      return `📘 単語帳: ${msg.deckTitle || '単語帳'} (${Number(msg.deckCardCount || 0)}問)`;
+    }
+    return String(msg.text || '').slice(0, 60);
+  }
+
+  async function handleDeleteMessage(msg) {
+    if (!activeChatId || !msg) return;
+    const preview = getMessagePreviewText(msg);
+    const ok = await showConfirm('メッセージを削除しますか？', preview, {
+      confirmLabel: '削除',
+      danger: true
+    });
+    if (!ok) return;
+
+    const isLatest = messages.length > 0 && messages[messages.length - 1].id === msg.id;
+    const prevMsg = isLatest && messages.length >= 2 ? messages[messages.length - 2] : null;
+    const fallbackLast = isLatest ? (prevMsg ? getMessagePreviewText(prevMsg) : '') : null;
+
+    try {
+      await deleteChatMessage(activeChatId, msg.id, fallbackLast, isLatest);
+      if (editingMessageId === msg.id) cancelMessageEdit();
+      if (selectedMessageId === msg.id) selectedMessageId = null;
+      ctx.haptic(10);
+      showToast('メッセージを削除しました');
+    } catch (err) {
+      await showAlert('削除エラー', formatSocialError(err));
+    }
+  }
+
+  function renderMessages(forceScrollBottom = true) {
     const list = $('social-messages-list');
     if (!list) return;
+
+    const prevScrollTop = list.scrollTop;
+    const wasNearBottom = list.scrollHeight - list.scrollTop - list.clientHeight < 64;
+
     list.innerHTML = '';
 
     if (messages.length === 0) {
@@ -480,11 +776,14 @@ export function createSocialView(ctx) {
 
     const chat = chats.find((c) => c.id === activeChatId);
     const isGroup = chat?.type === 'group';
+    const otherMembers = (chat?.members || []).filter((uid) => uid !== myProfile?.uid);
+    const readMap = chat?.lastReadAt || {};
 
     messages.forEach((msg) => {
       const isMine = msg.senderUid === myProfile?.uid;
+      const isSelected = isMine && selectedMessageId === msg.id;
       const wrap = document.createElement('div');
-      wrap.className = 'chat-msg-wrap ' + (isMine ? 'mine' : 'theirs');
+      wrap.className = 'chat-msg-wrap ' + (isMine ? 'mine' : 'theirs') + (isSelected ? ' is-selected' : '');
 
       let bodyHtml = '';
       if (msg.type === 'deck' && msg.deckPayloadJson) {
@@ -499,20 +798,64 @@ export function createSocialView(ctx) {
         bodyHtml = `<div class="chat-bubble">${escapeHtml(msg.text || '')}</div>`;
       }
 
+      let readHtml = '';
+      if (isMine && otherMembers.length > 0) {
+        const msgTs = Number(msg.createdAt || 0);
+        const readCount = otherMembers.filter((uid) => Number(readMap[uid] || 0) >= msgTs).length;
+        if (readCount > 0) {
+          readHtml = `<span class="chat-read-label">${isGroup ? `既読 ${readCount}` : '既読'}</span>`;
+        }
+      }
+      const editedHtml = msg.editedAt ? '<span class="chat-edited-label">編集済み</span>' : '';
+      const timeHtml = `<span>${escapeHtml(formatChatTime(msg.createdAt))}</span>`;
+      const metaHtml = isMine
+        ? `${readHtml}${editedHtml}${timeHtml}`
+        : `${timeHtml}${editedHtml}`;
+
+      const actionsHtml = isSelected
+        ? `<div class="chat-msg-actions">
+            ${msg.type === 'text' ? '<button type="button" class="chat-msg-act-btn btn-msg-edit">編集</button>' : ''}
+            <button type="button" class="chat-msg-act-btn danger btn-msg-del">削除</button>
+          </div>`
+        : '';
+
       wrap.innerHTML = `
         ${!isMine && isGroup ? `<div class="chat-sender-name">${escapeHtml(msg.senderName || 'ユーザー')}</div>` : ''}
-        ${bodyHtml}
-        <div class="chat-msg-time">${escapeHtml(formatChatTime(msg.createdAt))}</div>
+        <div class="chat-msg-body">${bodyHtml}</div>
+        <div class="chat-msg-meta">${metaHtml}</div>
+        ${actionsHtml}
       `;
 
-      wrap.querySelector('.chat-deck-import-btn')?.addEventListener('click', () => {
+      wrap.querySelector('.chat-deck-import-btn')?.addEventListener('click', (e) => {
+        e.stopPropagation();
         importDeckFromMessage(msg);
       });
+
+      if (isMine) {
+        wrap.querySelector('.chat-msg-body')?.addEventListener('click', (e) => {
+          e.stopPropagation();
+          selectedMessageId = selectedMessageId === msg.id ? null : msg.id;
+          ctx.haptic(6);
+          renderMessages(false);
+        });
+        wrap.querySelector('.btn-msg-edit')?.addEventListener('click', (e) => {
+          e.stopPropagation();
+          startMessageEdit(msg);
+        });
+        wrap.querySelector('.btn-msg-del')?.addEventListener('click', (e) => {
+          e.stopPropagation();
+          handleDeleteMessage(msg);
+        });
+      }
 
       list.appendChild(wrap);
     });
 
-    list.scrollTop = list.scrollHeight;
+    if (forceScrollBottom || wasNearBottom) {
+      list.scrollTop = list.scrollHeight;
+    } else {
+      list.scrollTop = prevScrollTop;
+    }
   }
 
   function openGroupPanel(mode) {
@@ -812,6 +1155,7 @@ export function createSocialView(ctx) {
   function open() {
     renderModalView();
     $('social-modal')?.classList.remove('hidden');
+    maybeMarkActiveChatRead();
   }
 
   function close() {
@@ -964,11 +1308,63 @@ export function createSocialView(ctx) {
       $('social-deck-picker')?.classList.add('hidden');
     });
 
+    $('btn-social-notif')?.addEventListener('click', async () => {
+      ctx.haptic(8);
+      if (notifEnabled) {
+        notifEnabled = false;
+        saveChatNotifEnabled(false);
+        renderNotifButton();
+        showToast('チャット通知をOFFにしました');
+        return;
+      }
+      notifEnabled = true;
+      saveChatNotifEnabled(true);
+      renderNotifButton();
+      if (typeof Notification !== 'undefined' && Notification.permission === 'default') {
+        try {
+          const perm = await Notification.requestPermission();
+          if (perm === 'granted') {
+            showToast('チャット通知をONにしました（バックグラウンド通知有効）');
+            return;
+          }
+        } catch (_) {}
+      }
+      if (typeof Notification !== 'undefined' && Notification.permission === 'denied') {
+        showToast('アプリ内通知をONにしました（ブラウザ通知は端末設定でブロック中）');
+      } else {
+        showToast('チャット通知をONにしました');
+      }
+    });
+
+    $('social-messages-list')?.addEventListener('click', () => {
+      if (selectedMessageId) {
+        selectedMessageId = null;
+        renderMessages(false);
+      }
+    });
+
+    $('btn-chat-cancel-edit')?.addEventListener('click', cancelMessageEdit);
+
     const handleSend = async () => {
       if (!activeChatId || !myProfile) return;
       const inp = $('social-chat-input');
       const text = (inp?.value || '').trim();
       if (!text) return;
+
+      if (editingMessageId) {
+        const targetId = editingMessageId;
+        const isLatest = messages.length > 0 && messages[messages.length - 1].id === targetId;
+        try {
+          await editChatMessage(activeChatId, targetId, text, isLatest);
+          cancelMessageEdit();
+          ctx.haptic(10);
+          showToast('メッセージを編集しました');
+        } catch (err) {
+          await showAlert('編集エラー', formatSocialError(err));
+        }
+        return;
+      }
+
       inp.value = '';
       try {
         await sendTextMessage(activeChatId, myProfile, text);
@@ -980,11 +1376,34 @@ export function createSocialView(ctx) {
 
     $('btn-chat-send')?.addEventListener('click', handleSend);
     $('social-chat-input')?.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && editingMessageId) {
+        e.preventDefault();
+        cancelMessageEdit();
+        return;
+      }
       if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
         e.preventDefault();
         handleSend();
       }
     });
+
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') {
+        maybeMarkActiveChatRead();
+      }
+    });
+
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.addEventListener('message', (event) => {
+        const data = event.data;
+        if (data && data.type === 'OPEN_CHAT') {
+          open();
+          if (data.chatId && chats.some((c) => c.id === data.chatId)) {
+            openChatRoom(data.chatId);
+          }
+        }
+      });
+    }
 
     // Group Collaborative Decks events
     $('btn-room-collab')?.addEventListener('click', () => { ctx.haptic(8); openCollabList(); });
