@@ -412,14 +412,117 @@ export function createShareView(ctx) {
     showToast('共有用JSONを保存しました');
   }
 
-  /* ==================== 公開検索モーダル ==================== */
-  function openSearchModal() {
-    $('search-modal')?.classList.remove('hidden');
-    const inp = $('public-search-input');
-    if (inp) {
-      setTimeout(() => inp.focus(), 40);
+  /* ==================== 横断検索モーダル（マイ単語帳 / 公開単語帳） ==================== */
+  let searchTab = 'local';
+  let localSearchLimit = 60;
+
+  function switchSearchTab(tab) {
+    searchTab = tab === 'public' ? 'public' : 'local';
+    $('btn-search-tab-local')?.classList.toggle('active', searchTab === 'local');
+    $('btn-search-tab-public')?.classList.toggle('active', searchTab === 'public');
+    $('search-panel-local')?.classList.toggle('hidden', searchTab !== 'local');
+    $('search-panel-public')?.classList.toggle('hidden', searchTab !== 'public');
+
+    if (searchTab === 'local') {
+      runLocalSearch($('local-search-input')?.value || '');
+      setTimeout(() => $('local-search-input')?.focus(), 40);
+    } else {
+      runPublicSearch($('public-search-input')?.value || '');
+      setTimeout(() => $('public-search-input')?.focus(), 40);
     }
-    runPublicSearch(inp?.value || '');
+  }
+
+  function runLocalSearch(rawQuery = '') {
+    const listEl = $('local-search-list');
+    const metaEl = $('local-search-meta');
+    if (!listEl) return;
+
+    const query = String(rawQuery || '').trim().toLowerCase();
+    const tokens = query.split(/[\s　]+/).filter(Boolean);
+    listEl.innerHTML = '';
+
+    if (tokens.length === 0) {
+      if (metaEl) metaEl.textContent = '';
+      listEl.innerHTML = '<div class="cloud-status-msg">キーワードを入力すると、すべてのマイ単語帳から横断検索できます</div>';
+      return;
+    }
+
+    const hits = [];
+    (ctx.appData.decks || []).forEach((deck) => {
+      const deckTitleLower = (deck.title || '').toLowerCase();
+      (deck.cards || []).forEach((card) => {
+        const hay = `${deckTitleLower}
+${card.category || ''}
+${card.front || ''}
+${card.back || ''}
+${card.hint || ''}`.toLowerCase();
+        if (tokens.every((tk) => hay.includes(tk))) {
+          hits.push({ deck, card });
+        }
+      });
+    });
+
+    if (metaEl) metaEl.textContent = hits.length > 0 ? `${hits.length}件ヒット` : '0件';
+
+    if (hits.length === 0) {
+      listEl.innerHTML = '<div class="cloud-status-msg">一致するカードが見つかりませんでした</div>';
+      return;
+    }
+
+    const slice = hits.slice(0, localSearchLimit);
+    const frag = document.createDocumentFragment();
+    slice.forEach(({ deck, card }) => {
+      const row = document.createElement('div');
+      row.className = 'local-search-item';
+      row.innerHTML = `
+        <div class="local-search-top">
+          <span class="local-search-deck">${escapeHtml(deck.title)}</span>
+          <span class="local-search-cat">${escapeHtml(card.category || '一般')}</span>
+        </div>
+        <div class="local-search-q">${escapeHtml(card.front)}</div>
+        <div class="local-search-a">${escapeHtml(card.back)}</div>
+        <div class="local-search-actions">
+          <button type="button" class="mini-link-btn btn-ls-deck">単語帳を開く</button>
+          <button type="button" class="mini-link-btn btn-ls-edit">カードを編集</button>
+        </div>
+      `;
+      row.querySelector('.btn-ls-deck')?.addEventListener('click', (e) => {
+        e.stopPropagation();
+        closeSearchModal();
+        ctx.openDeckView(deck.id, 'setup');
+      });
+      row.querySelector('.btn-ls-edit')?.addEventListener('click', (e) => {
+        e.stopPropagation();
+        closeSearchModal();
+        ctx.openDeckView(deck.id, 'manage');
+        ctx.openCardEditModal(card);
+      });
+      row.addEventListener('click', () => {
+        closeSearchModal();
+        ctx.openDeckView(deck.id, 'manage');
+        ctx.openCardEditModal(card);
+      });
+      frag.appendChild(row);
+    });
+    listEl.appendChild(frag);
+
+    if (hits.length > localSearchLimit) {
+      const moreBtn = document.createElement('button');
+      moreBtn.type = 'button';
+      moreBtn.className = 'outline-full-btn';
+      moreBtn.textContent = `さらに表示（残り ${hits.length - localSearchLimit}件）`;
+      moreBtn.addEventListener('click', () => {
+        localSearchLimit += 60;
+        runLocalSearch(rawQuery);
+      });
+      listEl.appendChild(moreBtn);
+    }
+  }
+
+  function openSearchModal(initialTab = 'local') {
+    localSearchLimit = 60;
+    $('search-modal')?.classList.remove('hidden');
+    switchSearchTab(initialTab);
   }
 
   function closeSearchModal() {
@@ -688,11 +791,17 @@ export function createShareView(ctx) {
     });
     $('btn-share-export-json')?.addEventListener('click', handleExportSelectedShareJson);
 
-    // Search modal
-    $('btn-open-search')?.addEventListener('click', openSearchModal);
+    // Search modal (Local + Public)
+    $('btn-open-search')?.addEventListener('click', () => openSearchModal('local'));
     $('btn-search-close')?.addEventListener('click', closeSearchModal);
     $('search-modal')?.addEventListener('click', (e) => {
       if (e.target === $('search-modal')) closeSearchModal();
+    });
+    $('btn-search-tab-local')?.addEventListener('click', () => switchSearchTab('local'));
+    $('btn-search-tab-public')?.addEventListener('click', () => switchSearchTab('public'));
+    $('local-search-input')?.addEventListener('input', (e) => {
+      localSearchLimit = 60;
+      runLocalSearch(e.target.value);
     });
 
     $('btn-public-search-go')?.addEventListener('click', () => {

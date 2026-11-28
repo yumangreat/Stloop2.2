@@ -10,7 +10,9 @@ import {
   where,
   orderBy,
   limitToLast,
-  onSnapshot
+  onSnapshot,
+  writeBatch,
+  increment
 } from 'https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js';
 import { db, formatFirebaseError } from './firebase-sync.js';
 
@@ -73,6 +75,16 @@ service cloud.firestore {
       match /messages/{msgId} {
         allow read, create: if request.auth != null &&
           request.auth.uid in get(/databases/$(database)/documents/chats/$(chatId)).data.members;
+      }
+
+      match /collabDecks/{deckId} {
+        allow read, write: if request.auth != null &&
+          request.auth.uid in get(/databases/$(database)/documents/chats/$(chatId)).data.members;
+
+        match /cards/{cardId} {
+          allow read, write: if request.auth != null &&
+            request.auth.uid in get(/databases/$(database)/documents/chats/$(chatId)).data.members;
+        }
       }
     }
   }
@@ -508,4 +520,144 @@ export function formatSocialError(err) {
     return 'Firestoreのルールがフレンド・チャット機能に対応していません。Firebaseコンソールで最新のルールを公開してください。';
   }
   return formatFirebaseError(err);
+}
+
+/* ==================== Group Collaborative Decks ==================== */
+export function subscribeCollabDecks(chatId, onUpdate, onError) {
+  const q = query(
+    collection(db, 'chats', chatId, 'collabDecks'),
+    orderBy('updatedAt', 'desc')
+  );
+  return onSnapshot(q, (snap) => {
+    const list = [];
+    snap.forEach((d) => list.push({ id: d.id, ...d.data() }));
+    onUpdate(list);
+  }, (err) => {
+    if (onError) onError(err);
+  });
+}
+
+export async function createCollabDeck(chatId, myProfile, rawTitle) {
+  const title = String(rawTitle || '').trim().slice(0, 40);
+  if (!title) throw new Error('共同単語帳のタイトルを入力してください。');
+  const now = Date.now();
+  const ref = await addDoc(collection(db, 'chats', chatId, 'collabDecks'), {
+    title,
+    cardCount: 0,
+    createdBy: myProfile.uid,
+    createdByName: myProfile.displayName,
+    createdAt: now,
+    updatedAt: now
+  });
+  return { id: ref.id, title, cardCount: 0, createdAt: now, updatedAt: now };
+}
+
+export async function deleteCollabDeck(chatId, deckId) {
+  await deleteDoc(doc(db, 'chats', chatId, 'collabDecks', deckId));
+}
+
+export function subscribeCollabCards(chatId, deckId, onUpdate, onError) {
+  const q = query(
+    collection(db, 'chats', chatId, 'collabDecks', deckId, 'cards'),
+    orderBy('createdAt', 'asc')
+  );
+  return onSnapshot(q, (snap) => {
+    const list = [];
+    snap.forEach((d) => list.push({ id: d.id, ...d.data() }));
+    onUpdate(list);
+  }, (err) => {
+    if (onError) onError(err);
+  });
+}
+
+export async function addCollabCard(chatId, deckId, myProfile, cardData) {
+  const front = String(cardData.front || '').trim();
+  const back = String(cardData.back || '').trim();
+  if (!front || !back) throw new Error('表面（問題）と裏面（答え）を入力してください。');
+  const now = Date.now();
+  await addDoc(collection(db, 'chats', chatId, 'collabDecks', deckId, 'cards'), {
+    category: String(cardData.category || '一般').trim() || '一般',
+    front,
+    back,
+    hint: String(cardData.hint || '').trim(),
+    authorUid: myProfile.uid,
+    authorName: myProfile.displayName,
+    createdAt: now,
+    updatedAt: now
+  });
+  await updateDoc(doc(db, 'chats', chatId, 'collabDecks', deckId), {
+    cardCount: increment(1),
+    updatedAt: now
+  });
+}
+
+export async function addCollabCardsBatch(chatId, deckId, myProfile, cards, existingCards = []) {
+  const existingKeys = new Set(
+    (existingCards || []).map((c) => `${String(c.front || '').trim()}|||${String(c.back || '').trim()}`)
+  );
+  const toAdd = [];
+  for (const c of (cards || [])) {
+    const front = String(c.front || '').trim();
+    const back = String(c.back || '').trim();
+    if (!front || !back) continue;
+    const key = `${front}|||${back}`;
+    if (existingKeys.has(key)) continue;
+    existingKeys.add(key);
+    toAdd.push({
+      category: String(c.category || '一般').trim() || '一般',
+      front,
+      back,
+      hint: String(c.hint || '').trim()
+    });
+  }
+  if (toAdd.length === 0) return 0;
+
+  const baseNow = Date.now();
+  const CHUNK = 400;
+  for (let i = 0; i < toAdd.length; i += CHUNK) {
+    const batch = writeBatch(db);
+    const slice = toAdd.slice(i, i + CHUNK);
+    slice.forEach((item, offset) => {
+      const ref = doc(collection(db, 'chats', chatId, 'collabDecks', deckId, 'cards'));
+      batch.set(ref, {
+        ...item,
+        authorUid: myProfile.uid,
+        authorName: myProfile.displayName,
+        createdAt: baseNow + i + offset,
+        updatedAt: baseNow + i + offset
+      });
+    });
+    await batch.commit();
+  }
+
+  await updateDoc(doc(db, 'chats', chatId, 'collabDecks', deckId), {
+    cardCount: increment(toAdd.length),
+    updatedAt: Date.now()
+  });
+  return toAdd.length;
+}
+
+export async function updateCollabCard(chatId, deckId, cardId, myProfile, cardData) {
+  const front = String(cardData.front || '').trim();
+  const back = String(cardData.back || '').trim();
+  if (!front || !back) throw new Error('表面（問題）と裏面（答え）を入力してください。');
+  const now = Date.now();
+  await updateDoc(doc(db, 'chats', chatId, 'collabDecks', deckId, 'cards', cardId), {
+    category: String(cardData.category || '一般').trim() || '一般',
+    front,
+    back,
+    hint: String(cardData.hint || '').trim(),
+    authorName: myProfile.displayName,
+    updatedAt: now
+  });
+  await updateDoc(doc(db, 'chats', chatId, 'collabDecks', deckId), { updatedAt: now });
+}
+
+export async function deleteCollabCard(chatId, deckId, cardId) {
+  const now = Date.now();
+  await deleteDoc(doc(db, 'chats', chatId, 'collabDecks', deckId, 'cards', cardId));
+  await updateDoc(doc(db, 'chats', chatId, 'collabDecks', deckId), {
+    cardCount: increment(-1),
+    updatedAt: now
+  });
 }

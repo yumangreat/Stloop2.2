@@ -24,6 +24,14 @@ import {
   subscribeChatMessages,
   sendTextMessage,
   sendDeckMessage,
+  subscribeCollabDecks,
+  createCollabDeck,
+  deleteCollabDeck,
+  subscribeCollabCards,
+  addCollabCard,
+  addCollabCardsBatch,
+  updateCollabCard,
+  deleteCollabCard,
   formatSocialError
 } from '../social-service.js';
 import { showAlert, showConfirm, showPrompt, showToast } from './modal.js';
@@ -66,8 +74,15 @@ export function createSocialView(ctx) {
   let unsubFriends = null;
   let unsubChats = null;
   let unsubMessages = null;
+  let unsubCollabDecks = null;
+  let unsubCollabCards = null;
 
   let groupMode = 'create'; // 'create' | 'add'
+  let collabMode = false;
+  let activeCollabDeckId = null;
+  let collabDecks = [];
+  let collabCards = [];
+  let editingCollabCardId = null;
 
   function clearSubscriptions() {
     if (unsubIncoming) { unsubIncoming(); unsubIncoming = null; }
@@ -75,11 +90,18 @@ export function createSocialView(ctx) {
     if (unsubFriends) { unsubFriends(); unsubFriends = null; }
     if (unsubChats) { unsubChats(); unsubChats = null; }
     if (unsubMessages) { unsubMessages(); unsubMessages = null; }
+    if (unsubCollabDecks) { unsubCollabDecks(); unsubCollabDecks = null; }
+    if (unsubCollabCards) { unsubCollabCards(); unsubCollabCards = null; }
     incomingReqs = [];
     outgoingReqs = [];
     friends = [];
     chats = [];
     messages = [];
+    collabDecks = [];
+    collabCards = [];
+    collabMode = false;
+    activeCollabDeckId = null;
+    editingCollabCardId = null;
     pendingChats.clear();
     activeChatId = null;
   }
@@ -190,9 +212,14 @@ export function createSocialView(ctx) {
     }
 
     const inRoom = Boolean(activeChatId);
+    const inCollabList = inRoom && collabMode && !activeCollabDeckId;
+    const inCollabDetail = inRoom && collabMode && Boolean(activeCollabDeckId);
+
     $('social-home-panels')?.classList.toggle('hidden', inRoom);
-    $('social-room-panel')?.classList.toggle('hidden', !inRoom);
+    $('social-room-panel')?.classList.toggle('hidden', !inRoom || collabMode);
     $('social-group-panel')?.classList.add('hidden');
+    $('social-collab-panel')?.classList.toggle('hidden', !inCollabList);
+    $('social-collab-detail-panel')?.classList.toggle('hidden', !inCollabDetail);
 
     if (!inRoom) {
       $('btn-social-tab-chats')?.classList.toggle('active', activeTab === 'chats');
@@ -201,6 +228,10 @@ export function createSocialView(ctx) {
       $('social-panel-friends')?.classList.toggle('hidden', activeTab !== 'friends');
       renderChatsList();
       renderFriendsPanel();
+    } else if (inCollabDetail) {
+      renderCollabDetail();
+    } else if (inCollabList) {
+      renderCollabList();
     } else {
       renderChatRoomHeader();
       renderMessages();
@@ -371,8 +402,21 @@ export function createSocialView(ctx) {
     }, handleSubError);
   }
 
+  function closeCollabMode() {
+    if (unsubCollabDecks) { unsubCollabDecks(); unsubCollabDecks = null; }
+    if (unsubCollabCards) { unsubCollabCards(); unsubCollabCards = null; }
+    collabMode = false;
+    activeCollabDeckId = null;
+    editingCollabCardId = null;
+    collabDecks = [];
+    collabCards = [];
+    $('collab-add-form')?.classList.add('hidden');
+    $('collab-local-picker')?.classList.add('hidden');
+  }
+
   function closeChatRoom() {
     if (unsubMessages) { unsubMessages(); unsubMessages = null; }
+    closeCollabMode();
     activeChatId = null;
     messages = [];
     $('social-deck-picker')?.classList.add('hidden');
@@ -395,6 +439,7 @@ export function createSocialView(ctx) {
         subEl.classList.add('hidden');
       }
     }
+    $('btn-room-collab')?.classList.toggle('hidden', !isGroup);
     $('btn-room-add-member')?.classList.toggle('hidden', !isGroup);
     $('btn-room-leave-group')?.classList.toggle('hidden', !isGroup);
   }
@@ -535,6 +580,233 @@ export function createSocialView(ctx) {
       list.appendChild(btn);
     });
     picker.classList.toggle('hidden');
+  }
+
+  /* ==================== Group Collaborative Decks ==================== */
+  function openCollabList() {
+    if (!activeChatId) return;
+    if (unsubCollabCards) { unsubCollabCards(); unsubCollabCards = null; }
+    collabMode = true;
+    activeCollabDeckId = null;
+    editingCollabCardId = null;
+    collabCards = [];
+    if (!unsubCollabDecks) {
+      unsubCollabDecks = subscribeCollabDecks(activeChatId, (list) => {
+        collabDecks = list;
+        if (activeCollabDeckId && !collabDecks.some((d) => d.id === activeCollabDeckId)) {
+          activeCollabDeckId = null;
+          if (unsubCollabCards) { unsubCollabCards(); unsubCollabCards = null; }
+        }
+        renderModalView();
+      }, handleSubError);
+    }
+    renderModalView();
+  }
+
+  function openCollabDetail(deckId) {
+    if (!activeChatId || !deckId) return;
+    if (unsubCollabCards) { unsubCollabCards(); unsubCollabCards = null; }
+    activeCollabDeckId = deckId;
+    editingCollabCardId = null;
+    collabCards = [];
+    $('collab-add-form')?.classList.add('hidden');
+    $('collab-local-picker')?.classList.add('hidden');
+    renderModalView();
+
+    unsubCollabCards = subscribeCollabCards(activeChatId, deckId, (list) => {
+      collabCards = list;
+      renderCollabDetail();
+    }, handleSubError);
+  }
+
+  function renderCollabList() {
+    const listEl = $('social-collab-deck-list');
+    if (!listEl) return;
+    listEl.innerHTML = '';
+
+    if (collabDecks.length === 0) {
+      listEl.innerHTML = '<div class="social-empty">まだ共同単語帳がありません。「＋ 新規作成」でグループ共有の単語帳を作れます。</div>';
+      return;
+    }
+
+    collabDecks.forEach((d) => {
+      const row = document.createElement('div');
+      row.className = 'social-person-row collab-deck-row';
+      row.innerHTML = `
+        <div class="social-person-info" style="flex: 1; cursor: pointer;">
+          <div class="social-person-name">${escapeHtml(d.title || '共同単語帳')}</div>
+          <div class="social-person-sub">${Math.max(0, Number(d.cardCount || 0))}問・作成: ${escapeHtml(d.createdByName || 'メンバー')}</div>
+        </div>
+        <div class="social-person-actions">
+          <button type="button" class="mini-link-btn btn-open-collab">開く</button>
+          <button type="button" class="mini-link-btn danger-link btn-del-collab">削除</button>
+        </div>
+      `;
+      row.querySelector('.social-person-info')?.addEventListener('click', () => openCollabDetail(d.id));
+      row.querySelector('.btn-open-collab')?.addEventListener('click', () => openCollabDetail(d.id));
+      row.querySelector('.btn-del-collab')?.addEventListener('click', async () => {
+        const ok = await showConfirm('共同単語帳を削除', `「${d.title}」を削除しますか？`, { confirmLabel: '削除', danger: true });
+        if (!ok) return;
+        try {
+          await deleteCollabDeck(activeChatId, d.id);
+          showToast('共同単語帳を削除しました');
+        } catch (err) {
+          await showAlert('エラー', formatSocialError(err));
+        }
+      });
+      listEl.appendChild(row);
+    });
+  }
+
+  function openCollabCardForm(card = null) {
+    const form = $('collab-add-form');
+    if (!form) return;
+    editingCollabCardId = card ? card.id : null;
+    if ($('collab-card-cat')) $('collab-card-cat').value = card ? (card.category || '') : '';
+    if ($('collab-card-front')) $('collab-card-front').value = card ? (card.front || '') : '';
+    if ($('collab-card-back')) $('collab-card-back').value = card ? (card.back || '') : '';
+    if ($('collab-card-hint')) $('collab-card-hint').value = card ? (card.hint || '') : '';
+    const saveBtn = $('btn-collab-card-save');
+    if (saveBtn) saveBtn.textContent = card ? '更新する' : '追加する';
+    $('collab-local-picker')?.classList.add('hidden');
+    form.classList.remove('hidden');
+  }
+
+  function renderCollabDetail() {
+    const deck = collabDecks.find((d) => d.id === activeCollabDeckId);
+    const titleEl = $('collab-detail-title');
+    const countEl = $('collab-detail-count');
+    const listEl = $('collab-cards-list');
+    if (titleEl) titleEl.textContent = deck?.title || '共同単語帳';
+    if (countEl) countEl.textContent = `${collabCards.length}問`;
+    if (!listEl) return;
+
+    listEl.innerHTML = '';
+    if (collabCards.length === 0) {
+      listEl.innerHTML = '<div class="social-empty">カードがまだありません。「＋ 1問追加」または「マイ単語帳から追加」で問題を集めましょう。</div>';
+      return;
+    }
+
+    collabCards.forEach((card) => {
+      const item = document.createElement('div');
+      item.className = 'collab-card-item';
+      item.innerHTML = `
+        <div class="collab-card-body">
+          <div class="collab-card-meta">
+            <span>[${escapeHtml(card.category || '一般')}]</span>
+            <span>by ${escapeHtml(card.authorName || 'メンバー')}</span>
+          </div>
+          <div class="collab-card-q">${escapeHtml(card.front || '')}</div>
+          <div class="collab-card-a">${escapeHtml(card.back || '')}</div>
+        </div>
+        <div class="collab-card-btns">
+          <button type="button" class="mini-link-btn btn-cc-edit">編集</button>
+          <button type="button" class="mini-link-btn danger-link btn-cc-del">削除</button>
+        </div>
+      `;
+      item.querySelector('.btn-cc-edit')?.addEventListener('click', () => openCollabCardForm(card));
+      item.querySelector('.btn-cc-del')?.addEventListener('click', async () => {
+        const ok = await showConfirm('カードを削除', card.front, { confirmLabel: '削除', danger: true });
+        if (!ok) return;
+        try {
+          await deleteCollabCard(activeChatId, activeCollabDeckId, card.id);
+        } catch (err) {
+          await showAlert('エラー', formatSocialError(err));
+        }
+      });
+      listEl.appendChild(item);
+    });
+  }
+
+  function toggleCollabLocalPicker() {
+    const picker = $('collab-local-picker');
+    const list = $('collab-local-picker-list');
+    if (!picker || !list) return;
+    $('collab-add-form')?.classList.add('hidden');
+    if (!picker.classList.contains('hidden')) {
+      picker.classList.add('hidden');
+      return;
+    }
+    list.innerHTML = '';
+    const decks = ctx.appData.decks || [];
+    if (decks.length === 0) {
+      list.innerHTML = '<div class="social-empty">追加元のマイ単語帳がありません</div>';
+    } else {
+      decks.forEach((d) => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'social-deck-pick-btn';
+        btn.innerHTML = `<span>${escapeHtml(d.title)}</span><span class="muted-small">${d.cards.length}問</span>`;
+        btn.addEventListener('click', async () => {
+          if (!activeChatId || !activeCollabDeckId || !myProfile) return;
+          picker.classList.add('hidden');
+          try {
+            const added = await addCollabCardsBatch(activeChatId, activeCollabDeckId, myProfile, d.cards, collabCards);
+            ctx.haptic(12);
+            showToast(added > 0 ? `${added}問を共同単語帳に追加しました` : '追加できる新しい問題がありませんでした（重複スキップ）');
+          } catch (err) {
+            await showAlert('エラー', formatSocialError(err));
+          }
+        });
+        list.appendChild(btn);
+      });
+    }
+    picker.classList.remove('hidden');
+  }
+
+  function syncCollabDeckToLocal() {
+    const deckMeta = collabDecks.find((d) => d.id === activeCollabDeckId);
+    if (!deckMeta || collabCards.length === 0) {
+      showToast('取り込めるカードがありません');
+      return;
+    }
+    const sourceKey = `${activeChatId}_${activeCollabDeckId}`;
+    const existing = (ctx.appData.decks || []).find((d) => d.collabSourceKey === sourceKey);
+
+    if (existing) {
+      const existingMap = new Map(existing.cards.map((c) => [c.collabCardId || `${c.front}|||${c.back}`, c]));
+      let added = 0;
+      let updated = 0;
+      collabCards.forEach((cc) => {
+        const matched = existingMap.get(cc.id) || existingMap.get(`${cc.front}|||${cc.back}`);
+        if (matched) {
+          matched.category = cc.category || '一般';
+          matched.front = cc.front || '';
+          matched.back = cc.back || '';
+          matched.hint = cc.hint || '';
+          matched.collabCardId = cc.id;
+          updated += 1;
+        } else {
+          const nc = normalizeCard({ category: cc.category, front: cc.front, back: cc.back, hint: cc.hint });
+          nc.collabCardId = cc.id;
+          existing.cards.push(nc);
+          added += 1;
+        }
+      });
+      existing.title = deckMeta.title || existing.title;
+      ctx.save();
+      ctx.refreshHomeView();
+      ctx.haptic(14);
+      showToast(`「${existing.title}」を更新しました（+${added}問 / 同期${updated}問）`);
+      return;
+    }
+
+    const newDeck = {
+      id: uid('deck'),
+      folderId: '',
+      collabSourceKey: sourceKey,
+      title: deckMeta.title || '共同単語帳',
+      cards: collabCards.map((cc) => {
+        const nc = normalizeCard({ category: cc.category, front: cc.front, back: cc.back, hint: cc.hint });
+        nc.collabCardId = cc.id;
+        return nc;
+      })
+    };
+    ctx.appData.decks.push(newDeck);
+    ctx.save();
+    ctx.refreshHomeView();
+    ctx.haptic(14);
+    showToast(`「${newDeck.title}」（${newDeck.cards.length}問）をマイ単語帳に取り込みました`);
   }
 
   function open() {
@@ -713,6 +985,64 @@ export function createSocialView(ctx) {
         handleSend();
       }
     });
+
+    // Group Collaborative Decks events
+    $('btn-room-collab')?.addEventListener('click', () => { ctx.haptic(8); openCollabList(); });
+    $('btn-collab-back-room')?.addEventListener('click', () => {
+      closeCollabMode();
+      renderModalView();
+    });
+    $('btn-collab-new-deck')?.addEventListener('click', async () => {
+      if (!activeChatId || !myProfile) return;
+      const title = await showPrompt('共同単語帳の名前', '', { placeholder: '例：期末テスト英語', confirmLabel: '作成' });
+      if (!title || !title.trim()) return;
+      try {
+        const created = await createCollabDeck(activeChatId, myProfile, title);
+        ctx.haptic(10);
+        openCollabDetail(created.id);
+      } catch (err) {
+        await showAlert('エラー', formatSocialError(err));
+      }
+    });
+    $('btn-collab-detail-back')?.addEventListener('click', () => openCollabList());
+    $('btn-collab-toggle-add')?.addEventListener('click', () => {
+      const form = $('collab-add-form');
+      if (form && !form.classList.contains('hidden') && !editingCollabCardId) {
+        form.classList.add('hidden');
+      } else {
+        openCollabCardForm(null);
+      }
+    });
+    $('btn-collab-card-cancel')?.addEventListener('click', () => {
+      editingCollabCardId = null;
+      $('collab-add-form')?.classList.add('hidden');
+    });
+    $('btn-collab-card-save')?.addEventListener('click', async () => {
+      if (!activeChatId || !activeCollabDeckId || !myProfile) return;
+      const data = {
+        category: $('collab-card-cat')?.value || '一般',
+        front: $('collab-card-front')?.value || '',
+        back: $('collab-card-back')?.value || '',
+        hint: $('collab-card-hint')?.value || ''
+      };
+      try {
+        if (editingCollabCardId) {
+          await updateCollabCard(activeChatId, activeCollabDeckId, editingCollabCardId, myProfile, data);
+          showToast('カードを更新しました');
+        } else {
+          await addCollabCard(activeChatId, activeCollabDeckId, myProfile, data);
+          showToast('カードを追加しました');
+        }
+        editingCollabCardId = null;
+        $('collab-add-form')?.classList.add('hidden');
+        ctx.haptic(10);
+      } catch (err) {
+        await showAlert('エラー', formatSocialError(err));
+      }
+    });
+    $('btn-collab-from-local')?.addEventListener('click', toggleCollabLocalPicker);
+    $('btn-collab-close-picker')?.addEventListener('click', () => $('collab-local-picker')?.classList.add('hidden'));
+    $('btn-collab-sync-local')?.addEventListener('click', syncCollabDeckToLocal);
 
     watchAuthState((user) => {
       initForUser(user);

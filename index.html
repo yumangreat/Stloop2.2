@@ -20,6 +20,7 @@
   <link rel="stylesheet" href="./css/stats.css">
   <link rel="stylesheet" href="./css/cloud.css">
   <link rel="stylesheet" href="./css/social.css">
+  <link rel="stylesheet" href="./css/focus.css">
   <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js"></script>
 </head>
@@ -34,8 +35,12 @@
       </div>
       <div class="header-actions">
         <span id="home-streak-pill" class="streak-pill hidden" title="連続学習日数"></span>
-        <button type="button" id="btn-open-search" class="icon-btn" aria-label="公開単語帳を検索" title="公開検索">
+        <button type="button" id="btn-open-search" class="icon-btn" aria-label="単語帳を検索" title="横断検索">
           <svg class="ic sm" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+        </button>
+        <button type="button" id="btn-open-focus" class="icon-btn has-badge" aria-label="集中タイマー・BGM" title="集中タイマー・BGM">
+          <svg class="ic sm" viewBox="0 0 24 24"><circle cx="12" cy="13" r="8"/><polyline points="12 9 12 13 15 15"/><line x1="9" y1="2" x2="15" y2="2"/></svg>
+          <span id="focus-active-dot" class="focus-active-dot hidden"></span>
         </button>
         <button type="button" id="btn-open-share" class="icon-btn" aria-label="URL共有" title="URL共有">
           <svg class="ic sm" viewBox="0 0 24 24"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg>
@@ -73,6 +78,11 @@
         </button>
       </div>
     </div>
+
+    <button type="button" id="btn-folder-cross-test" class="folder-cross-test-btn hidden">
+      <span>このフォルダを横断テスト</span>
+      <span id="folder-cross-test-count" class="folder-cross-test-badge">0問</span>
+    </button>
 
     <div id="home-folder-list" class="folder-list"></div>
     <div id="home-deck-list" class="deck-list"></div>
@@ -393,7 +403,19 @@
       <div class="group-block">
         <div class="row-between">
           <div class="group-heading" style="margin: 0;">登録カード <span id="manage-card-count" class="muted-small"></span></div>
-          <input type="search" id="manage-search" class="clean-input" placeholder="検索..." style="max-width: 170px; padding: 6px 10px;">
+          <div class="manage-head-right">
+            <button type="button" id="btn-manage-bulk-toggle" class="mini-link-btn">選択</button>
+            <input type="search" id="manage-search" class="clean-input" placeholder="検索..." style="max-width: 145px; padding: 6px 10px;">
+          </div>
+        </div>
+        <div id="manage-bulk-bar" class="manage-bulk-bar hidden">
+          <span id="manage-bulk-selected" class="muted-small" style="font-weight: 700;">0件選択</span>
+          <div class="manage-bulk-actions">
+            <button type="button" id="btn-bulk-select-all" class="mini-link-btn">全選択</button>
+            <button type="button" id="btn-bulk-cat" class="mini-link-btn">カテゴリ変更</button>
+            <button type="button" id="btn-bulk-fav" class="mini-link-btn">★切替</button>
+            <button type="button" id="btn-bulk-del" class="mini-link-btn danger-link">削除</button>
+          </div>
         </div>
         <div id="manage-card-list" class="manage-list"></div>
         <button type="button" id="manage-load-more" class="outline-full-btn hidden">さらに表示</button>
@@ -413,6 +435,9 @@
         <span id="study-timer-pill" class="timer-pill hidden">00:00</span>
 
         <div class="study-tools">
+          <button type="button" id="btn-study-focus" class="study-focus-btn" title="集中タイマー・BGM">
+            <span id="study-focus-label">集中</span>
+          </button>
           <button type="button" id="btn-study-redsheet" class="redsheet-toggle-btn mode-mark" title="赤シート切替（隠す / 赤文字 / 装飾なし）">赤文字</button>
           <button type="button" id="btn-undo" class="study-nav-btn undo-btn" title="1つ戻る" aria-label="1つ戻る">
             <svg class="ic sm" viewBox="0 0 24 24"><polyline points="9 14 4 9 9 4"/><path d="M20 20v-7a4 4 0 0 0-4-4H4"/></svg>
@@ -717,22 +742,34 @@
     </div>
   </div>
 
-  <!-- ==================== 公開単語帳検索モーダル ==================== -->
+  <!-- ==================== 横断検索モーダル（マイ単語帳 / 公開単語帳） ==================== -->
   <div id="search-modal" class="modal-backdrop hidden">
     <div class="modal-card wide">
       <div class="modal-header-row">
-        <div class="modal-title">公開単語帳を検索</div>
+        <div class="modal-title">単語帳を検索</div>
         <button type="button" id="btn-search-close" class="modal-close-btn" aria-label="閉じる">
           <svg class="ic sm" viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
         </button>
       </div>
 
-      <div class="search-bar-row">
-        <input type="search" id="public-search-input" class="clean-input" placeholder="タイトル・単元・問題文で検索...">
-        <button type="button" id="btn-public-search-go" class="solid-action-btn primary" style="white-space: nowrap;">検索</button>
+      <div class="modal-tabs">
+        <button type="button" id="btn-search-tab-local" class="modal-tab-btn active">マイ単語帳</button>
+        <button type="button" id="btn-search-tab-public" class="modal-tab-btn">公開単語帳</button>
       </div>
 
-      <div class="modal-scroll-body">
+      <div id="search-panel-local" class="modal-scroll-body">
+        <div class="search-bar-row">
+          <input type="search" id="local-search-input" class="clean-input" placeholder="全単語帳から用語・公式を検索...">
+          <span id="local-search-meta" class="muted-small" style="white-space: nowrap; align-self: center;"></span>
+        </div>
+        <div id="local-search-list" class="cloud-item-list"></div>
+      </div>
+
+      <div id="search-panel-public" class="modal-scroll-body hidden">
+        <div class="search-bar-row">
+          <input type="search" id="public-search-input" class="clean-input" placeholder="公開タイトル・単元・問題文で検索...">
+          <button type="button" id="btn-public-search-go" class="solid-action-btn primary" style="white-space: nowrap;">検索</button>
+        </div>
         <div id="public-search-list" class="cloud-item-list"></div>
       </div>
     </div>
@@ -1005,6 +1042,7 @@
               <div id="social-room-sub" class="social-room-sub hidden"></div>
             </div>
             <div class="social-room-tools">
+              <button type="button" id="btn-room-collab" class="mini-link-btn primary-pill hidden">共同デッキ</button>
               <button type="button" id="btn-room-add-member" class="mini-link-btn hidden">＋追加</button>
               <button type="button" id="btn-room-leave-group" class="mini-link-btn danger-link hidden">退出</button>
             </div>
@@ -1026,6 +1064,222 @@
             <button type="button" id="btn-chat-send" class="solid-action-btn primary" style="white-space: nowrap; padding: 9px 14px;">送信</button>
           </div>
         </div>
+
+        <!-- グループ共同編集デッキ一覧 -->
+        <div id="social-collab-panel" class="hidden">
+          <div class="social-room-head">
+            <button type="button" id="btn-collab-back-room" class="mini-link-btn">← チャット</button>
+            <strong style="font-size: 0.9rem;">共同編集デッキ</strong>
+            <button type="button" id="btn-collab-new-deck" class="mini-link-btn primary-pill">＋ 新規</button>
+          </div>
+          <div id="social-collab-deck-list" class="modal-scroll-body"></div>
+        </div>
+
+        <!-- グループ共同編集デッキ詳細 -->
+        <div id="social-collab-detail-panel" class="hidden">
+          <div class="social-room-head">
+            <button type="button" id="btn-collab-detail-back" class="mini-link-btn">← 一覧</button>
+            <div class="social-room-title-wrap">
+              <div id="collab-detail-title" class="social-room-title">共同単語帳</div>
+            </div>
+            <span id="collab-detail-count" class="muted-small" style="font-weight: 700;">0問</span>
+          </div>
+
+          <div class="collab-actions-bar">
+            <button type="button" id="btn-collab-toggle-add" class="mini-link-btn">＋ 1問追加</button>
+            <button type="button" id="btn-collab-from-local" class="mini-link-btn">マイ単語帳から追加</button>
+          </div>
+
+          <div id="collab-add-form" class="collab-add-form hidden">
+            <input type="text" id="collab-card-cat" class="clean-input" placeholder="カテゴリ">
+            <textarea id="collab-card-front" class="clean-textarea" rows="2" placeholder="表面（問題）"></textarea>
+            <textarea id="collab-card-back" class="clean-textarea" rows="2" placeholder="裏面（答え・【 】対応）"></textarea>
+            <input type="text" id="collab-card-hint" class="clean-input" placeholder="ヒント（任意）">
+            <div class="grid-2">
+              <button type="button" id="btn-collab-card-cancel" class="solid-action-btn">キャンセル</button>
+              <button type="button" id="btn-collab-card-save" class="solid-action-btn primary">追加する</button>
+            </div>
+          </div>
+
+          <div id="collab-local-picker" class="social-deck-picker hidden">
+            <div class="row-between">
+              <span class="muted-small" style="font-weight: 700;">追加元のマイ単語帳を選択</span>
+              <button type="button" id="btn-collab-close-picker" class="mini-link-btn">閉じる</button>
+            </div>
+            <div id="collab-local-picker-list" class="social-deck-picker-list"></div>
+          </div>
+
+          <div id="collab-cards-list" class="collab-cards-list"></div>
+
+          <button type="button" id="btn-collab-sync-local" class="solid-action-btn primary" style="width: 100%;">マイ単語帳に同期取り込み</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== 集中タイマー・BGMモーダル ==================== -->
+  <div id="focus-modal" class="modal-backdrop hidden">
+    <div class="modal-card wide">
+      <div class="modal-header-row">
+        <div class="modal-title">集中タイマー・BGM</div>
+        <button type="button" id="btn-focus-close" class="modal-close-btn" aria-label="閉じる">
+          <svg class="ic sm" viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
+
+      <div class="modal-tabs">
+        <button type="button" id="btn-focus-tab-timer" class="modal-tab-btn active">タイマー</button>
+        <button type="button" id="btn-focus-tab-audio" class="modal-tab-btn">環境音・音楽</button>
+      </div>
+
+      <!-- タブ1: ポモドーロタイマー -->
+      <div id="focus-panel-timer" class="modal-scroll-body">
+        <div class="focus-clock-card">
+          <div class="focus-clock-top">
+            <span id="focus-phase-pill" class="focus-phase-pill">集中</span>
+            <span id="focus-sets-label" class="muted-small"></span>
+          </div>
+          <div id="focus-clock-display" class="focus-clock-display">25:00</div>
+          <div class="focus-ctrl-row">
+            <button type="button" id="btn-focus-toggle" class="solid-action-btn primary">スタート</button>
+            <button type="button" id="btn-focus-reset" class="solid-action-btn">リセット</button>
+            <button type="button" id="btn-focus-skip" class="solid-action-btn">切替</button>
+          </div>
+        </div>
+
+        <div class="group-block">
+          <div class="group-heading">時間設定（分）</div>
+          <div class="format-segment">
+            <button type="button" class="fmt-seg-btn focus-preset-btn active" data-focus="25" data-break="5">25 / 5</button>
+            <button type="button" class="fmt-seg-btn focus-preset-btn" data-focus="50" data-break="10">50 / 10</button>
+            <button type="button" class="fmt-seg-btn focus-preset-btn" data-focus="15" data-break="3">15 / 3</button>
+          </div>
+          <div class="focus-custom-row">
+            <label class="focus-num-field">
+              <span>集中</span>
+              <input type="number" id="input-focus-min" class="focus-num-input" min="1" max="180" value="25">
+            </label>
+            <label class="focus-num-field">
+              <span>休憩</span>
+              <input type="number" id="input-break-min" class="focus-num-input" min="1" max="60" value="5">
+            </label>
+          </div>
+        </div>
+
+        <div class="option-list">
+          <label class="option-row">
+            <span>自動で次のフェーズを開始</span>
+            <input type="checkbox" id="opt-focus-auto" class="ios-switch" checked>
+          </label>
+          <label class="option-row">
+            <span>休憩中はBGMを自動停止</span>
+            <input type="checkbox" id="opt-focus-sync-audio" class="ios-switch">
+          </label>
+        </div>
+      </div>
+
+      <!-- タブ2: 環境音＋手持ち音楽 -->
+      <div id="focus-panel-audio" class="modal-scroll-body hidden">
+        <div class="group-block">
+          <div class="group-heading">環境音ジェネレーター</div>
+          <div class="ambient-grid">
+            <button type="button" class="ambient-chip-btn active" data-ambient="off">OFF</button>
+            <button type="button" class="ambient-chip-btn" data-ambient="brown">ブラウン</button>
+            <button type="button" class="ambient-chip-btn" data-ambient="pink">ピンク</button>
+            <button type="button" class="ambient-chip-btn" data-ambient="white">ホワイト</button>
+            <button type="button" class="ambient-chip-btn" data-ambient="rain">雨音</button>
+          </div>
+          <div class="focus-vol-row">
+            <span>音量</span>
+            <input type="range" id="input-ambient-vol" class="focus-vol-slider" min="0" max="100" value="40">
+          </div>
+        </div>
+
+        <div class="group-block">
+          <div class="row-between">
+            <div class="group-heading" style="margin: 0;">手持ちの音楽（端末内保存）</div>
+            <label class="mini-link-btn file-trigger">
+              ＋ 曲を追加
+              <input type="file" id="focus-music-file-input" accept="audio/*" multiple hidden>
+            </label>
+          </div>
+          <div class="focus-music-box">
+            <div id="focus-music-now" class="focus-music-now">音楽ファイル未登録</div>
+            <div class="focus-music-controls">
+              <button type="button" id="btn-music-prev" class="solid-action-btn">⏮</button>
+              <button type="button" id="btn-music-play" class="solid-action-btn primary" disabled>再生</button>
+              <button type="button" id="btn-music-next" class="solid-action-btn">⏭</button>
+            </div>
+            <div class="focus-music-modes">
+              <button type="button" id="btn-music-loop" class="focus-mode-pill">全曲リピート</button>
+              <button type="button" id="btn-music-shuffle" class="focus-mode-pill">シャッフル</button>
+            </div>
+            <div class="focus-vol-row">
+              <span>音量</span>
+              <input type="range" id="input-music-vol" class="focus-vol-slider" min="0" max="100" value="65">
+            </div>
+            <div id="focus-track-list" class="focus-track-list"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== フォルダ横断テストモーダル ==================== -->
+  <div id="folder-test-modal" class="modal-backdrop hidden">
+    <div class="modal-card wide">
+      <div class="modal-header-row">
+        <div id="ft-modal-title" class="modal-title">フォルダ横断テスト</div>
+        <button type="button" id="btn-ft-close" class="modal-close-btn" aria-label="閉じる">
+          <svg class="ic sm" viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
+
+      <div class="modal-scroll-body">
+        <div class="group-block">
+          <div class="group-heading">出題数</div>
+          <div class="format-segment four-col">
+            <button type="button" class="fmt-seg-btn ft-count-btn" data-ft-count="10">10問</button>
+            <button type="button" class="fmt-seg-btn ft-count-btn active" data-ft-count="20">20問</button>
+            <button type="button" class="fmt-seg-btn ft-count-btn" data-ft-count="50">50問</button>
+            <button type="button" class="fmt-seg-btn ft-count-btn" data-ft-count="ALL">全問</button>
+          </div>
+          <input type="text" id="input-ft-custom-count" class="clean-input" inputmode="numeric" placeholder="任意の問題数（例：30）">
+        </div>
+
+        <div class="group-block">
+          <div class="group-heading">出題形式</div>
+          <div class="format-segment">
+            <button type="button" class="fmt-seg-btn ft-fmt-btn active" data-ft-fmt="flip">めくり</button>
+            <button type="button" class="fmt-seg-btn ft-fmt-btn" data-ft-fmt="choice">4択</button>
+            <button type="button" class="fmt-seg-btn ft-fmt-btn" data-ft-fmt="input">入力</button>
+          </div>
+        </div>
+
+        <div class="group-block">
+          <div class="group-heading">採点タイミング</div>
+          <div class="format-segment two-col">
+            <button type="button" class="fmt-seg-btn ft-grading-btn active" data-ft-grading="instant">1問ずつ採点</button>
+            <button type="button" class="fmt-seg-btn ft-grading-btn" data-ft-grading="batch">まとめて採点</button>
+          </div>
+        </div>
+
+        <div class="option-list">
+          <label class="option-row">
+            <span>★お気に入りのみ</span>
+            <input type="checkbox" id="opt-ft-fav" class="ios-switch">
+          </label>
+          <label class="option-row">
+            <span>間違えた問題のみ</span>
+            <input type="checkbox" id="opt-ft-wrong" class="ios-switch">
+          </label>
+          <label class="option-row">
+            <span>タイマーを表示</span>
+            <input type="checkbox" id="opt-ft-timer" class="ios-switch">
+          </label>
+        </div>
+
+        <button type="button" id="btn-ft-start" class="solid-action-btn primary" style="width: 100%;">横断テストを開始</button>
       </div>
     </div>
   </div>

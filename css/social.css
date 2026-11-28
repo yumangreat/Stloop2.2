@@ -450,3 +450,56 @@
   font-weight: 700;
   cursor: pointer;
 }
+
+/* Group Collaborative Decks */
+#social-collab-panel,
+#social-collab-detail-panel {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  gap: 8px;
+  height: min(64dvh, 520px);
+}
+
+.collab-actions-bar {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+
+.collab-add-form {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border);
+  background: var(--surface-muted);
+}
+
+.collab-cards-list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.collab-card-item {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 9px 11px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border);
+  background: var(--surface);
+}
+
+.collab-card-body { flex: 1; min-width: 0; }
+.collab-card-meta { display: flex; gap: 8px; font-size: 0.7rem; color: var(--muted); font-weight: 700; margin-bottom: 2px; }
+.collab-card-q { font-size: 0.84rem; font-weight: 700; word-break: break-word; }
+.collab-card-a { font-size: 0.78rem; color: var(--text-sub); word-break: break-word; margin-top: 2px; }
+.collab-card-btns { display: flex; flex-direction: column; gap: 4px; flex-shrink: 0; }

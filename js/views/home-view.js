@@ -1,6 +1,7 @@
 import { ICONS } from '../icons.js';
 import { escapeHtml } from '../math-renderer.js';
 import { uid, getStudyStreak } from '../store.js';
+import { getFilteredCards } from '../study-engine.js';
 import {
   downloadTextFile,
   generateFullBackupCsvText,
@@ -14,6 +15,15 @@ const $ = (id) => document.getElementById(id);
 export function createHomeView(ctx) {
   let movingDeckId = null;
   let draggingDeckId = null;
+  const folderTestCfg = {
+    folderId: null,
+    count: '20',
+    format: 'flip',
+    grading: 'instant',
+    filterFavorites: false,
+    filterWrong: false,
+    timer: false
+  };
   let suppressCardClickUntil = 0;
 
   // Touch drag state
@@ -290,6 +300,13 @@ export function createHomeView(ctx) {
       $('current-folder-title').textContent = activeFolder.name;
 
       const decksInFolder = ctx.appData.decks.filter((d) => d.folderId === activeFolder.id);
+      const totalFolderCards = decksInFolder.reduce((s, d) => s + d.cards.length, 0);
+      const crossBtn = $('btn-folder-cross-test');
+      if (crossBtn) {
+        crossBtn.classList.toggle('hidden', totalFolderCards === 0);
+        const cntSpan = $('folder-cross-test-count');
+        if (cntSpan) cntSpan.textContent = `${totalFolderCards}問`;
+      }
       if (decksInFolder.length === 0) {
         const empty = document.createElement('div');
         empty.className = 'empty-folder-box';
@@ -301,6 +318,7 @@ export function createHomeView(ctx) {
     } else {
       heroEl?.classList.remove('hidden');
       folderNav?.classList.add('hidden');
+      $('btn-folder-cross-test')?.classList.add('hidden');
       newFolderBtn?.classList.remove('hidden');
       createRow?.classList.remove('single');
 
@@ -412,6 +430,77 @@ export function createHomeView(ctx) {
     (ctx.appData.folders || []).forEach((f) => {
       addRow(f.id, f.name, currentFid === f.id);
     });
+  }
+
+  function buildFolderVirtualDeck(folderId) {
+    const folder = getFolderById(folderId);
+    if (!folder) return null;
+    const childDecks = ctx.appData.decks.filter((d) => d.folderId === folder.id);
+    const allCards = [];
+    childDecks.forEach((d) => {
+      (d.cards || []).forEach((c) => allCards.push(c));
+    });
+    return {
+      id: `__folder_${folder.id}`,
+      folderId: folder.id,
+      title: `${folder.name}（横断テスト）`,
+      cards: allCards
+    };
+  }
+
+  function syncFolderTestModalUI() {
+    const vDeck = buildFolderVirtualDeck(folderTestCfg.folderId);
+    const presets = ['10', '20', '50', 'ALL'];
+    const isPreset = presets.includes(String(folderTestCfg.count));
+
+    document.querySelectorAll('.ft-count-btn').forEach((b) => {
+      b.classList.toggle('active', isPreset && b.dataset.ftCount === String(folderTestCfg.count));
+    });
+    const customInp = $('input-ft-custom-count');
+    if (customInp && document.activeElement !== customInp) {
+      customInp.value = isPreset ? '' : String(folderTestCfg.count);
+    }
+    document.querySelectorAll('.ft-fmt-btn').forEach((b) => {
+      b.classList.toggle('active', b.dataset.ftFmt === folderTestCfg.format);
+    });
+    document.querySelectorAll('.ft-grading-btn').forEach((b) => {
+      b.classList.toggle('active', b.dataset.ftGrading === folderTestCfg.grading);
+    });
+    if ($('opt-ft-fav')) $('opt-ft-fav').checked = Boolean(folderTestCfg.filterFavorites);
+    if ($('opt-ft-wrong')) $('opt-ft-wrong').checked = Boolean(folderTestCfg.filterWrong);
+    if ($('opt-ft-timer')) $('opt-ft-timer').checked = Boolean(folderTestCfg.timer);
+
+    const pool = vDeck
+      ? getFilteredCards(vDeck, {
+          category: 'ALL',
+          studyType: 'test',
+          filterFavorites: folderTestCfg.filterFavorites,
+          filterWrong: folderTestCfg.filterWrong
+        })
+      : [];
+    const targetCount = folderTestCfg.count === 'ALL'
+      ? pool.length
+      : Math.min(pool.length, Number(folderTestCfg.count) || 20);
+
+    const startBtn = $('btn-ft-start');
+    if (startBtn) {
+      startBtn.textContent = targetCount > 0 ? `横断テストを開始（${targetCount}問）` : '該当する問題がありません';
+      startBtn.disabled = targetCount === 0;
+    }
+  }
+
+  function openFolderTestModal() {
+    const folder = getFolderById(ctx.state.currentFolderId);
+    if (!folder) return;
+    folderTestCfg.folderId = folder.id;
+    const titleEl = $('ft-modal-title');
+    if (titleEl) titleEl.textContent = `${folder.name}：横断テスト`;
+    syncFolderTestModalUI();
+    $('folder-test-modal')?.classList.remove('hidden');
+  }
+
+  function closeFolderTestModal() {
+    $('folder-test-modal')?.classList.add('hidden');
   }
 
   function bindEvents() {
@@ -543,6 +632,45 @@ export function createHomeView(ctx) {
       await ctx.handleImportFile(file, 'home');
       e.target.value = '';
     });
+    $('btn-folder-cross-test')?.addEventListener('click', () => { ctx.haptic(10); openFolderTestModal(); });
+    $('btn-ft-close')?.addEventListener('click', closeFolderTestModal);
+    $('folder-test-modal')?.addEventListener('click', (e) => { if (e.target === $('folder-test-modal')) closeFolderTestModal(); });
+    document.querySelectorAll('.ft-count-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        ctx.haptic(8);
+        folderTestCfg.count = btn.dataset.ftCount;
+        if ($('input-ft-custom-count')) $('input-ft-custom-count').value = '';
+        syncFolderTestModalUI();
+      });
+    });
+    $('input-ft-custom-count')?.addEventListener('input', (e) => {
+      const raw = e.target.value.replace(/[^0-9]/g, '');
+      if (e.target.value !== raw) e.target.value = raw;
+      folderTestCfg.count = raw ? String(Math.max(1, Math.min(9999, parseInt(raw, 10)))) : 'ALL';
+      syncFolderTestModalUI();
+    });
+    document.querySelectorAll('.ft-fmt-btn').forEach((btn) => {
+      btn.addEventListener('click', () => { ctx.haptic(8); folderTestCfg.format = btn.dataset.ftFmt; syncFolderTestModalUI(); });
+    });
+    document.querySelectorAll('.ft-grading-btn').forEach((btn) => {
+      btn.addEventListener('click', () => { ctx.haptic(8); folderTestCfg.grading = btn.dataset.ftGrading; syncFolderTestModalUI(); });
+    });
+    $('opt-ft-fav')?.addEventListener('change', (e) => { folderTestCfg.filterFavorites = e.target.checked; syncFolderTestModalUI(); });
+    $('opt-ft-wrong')?.addEventListener('change', (e) => { folderTestCfg.filterWrong = e.target.checked; syncFolderTestModalUI(); });
+    $('opt-ft-timer')?.addEventListener('change', (e) => { folderTestCfg.timer = e.target.checked; });
+    $('btn-ft-start')?.addEventListener('click', () => {
+      const vDeck = buildFolderVirtualDeck(folderTestCfg.folderId);
+      if (!vDeck || vDeck.cards.length === 0) return;
+      closeFolderTestModal();
+      ctx.startFolderTest(vDeck, {
+        format: folderTestCfg.format,
+        testCount: folderTestCfg.count,
+        testGrading: folderTestCfg.grading,
+        filterFavorites: folderTestCfg.filterFavorites,
+        filterWrong: folderTestCfg.filterWrong,
+        testTimer: folderTestCfg.timer
+      });
+    });
   }
 
   return {
@@ -550,6 +678,7 @@ export function createHomeView(ctx) {
     render,
     openFolderMoveModal,
     closeFolderMoveModal,
+    closeFolderTestModal,
     bindEvents
   };
 }

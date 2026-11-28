@@ -1,5 +1,10 @@
 let activeSide = null;
 let stateListener = null;
+let duckListener = null;
+
+export function setSpeechDuckHandler(fn) {
+  duckListener = typeof fn === 'function' ? fn : null;
+}
 
 export function initSpeech(onStateChange) {
   stateListener = onStateChange;
@@ -13,6 +18,7 @@ export function initSpeech(onStateChange) {
 
 function notify() {
   if (typeof stateListener === 'function') stateListener(activeSide);
+  if (typeof duckListener === 'function') duckListener(Boolean(activeSide));
 }
 
 export function stopSpeech() {

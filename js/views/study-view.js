@@ -45,6 +45,8 @@ export function createStudyView(ctx) {
     active: false,
     kind: 'memorize',       // 'memorize' | 'test'
     phase: 'main',          // 'main' | 'review'
+    virtualDeck: null,
+    savedSettingsBackup: null,
     mainQueue: [],
     mainIndex: 0,
     mainStepsSinceReview: 0,
@@ -128,8 +130,12 @@ export function createStudyView(ctx) {
     $('study-bottom-area')?.classList.toggle('invisible-behind', !visible);
   }
 
+  function getSessionDeck() {
+    return session.virtualDeck || ctx.getActiveDeck();
+  }
+
   function getCurrentCard() {
-    const deck = ctx.getActiveDeck();
+    const deck = getSessionDeck();
     if (!deck) return null;
     let cardId = null;
     if (session.kind === 'test') {
@@ -213,6 +219,8 @@ export function createStudyView(ctx) {
 
     if (!silent) ctx.haptic(14);
     clearUndo();
+    session.virtualDeck = null;
+    session.savedSettingsBackup = null;
     session.active = true;
     session.kind = 'memorize';
     session.phase = saved.phase;
@@ -265,6 +273,8 @@ export function createStudyView(ctx) {
 
     ctx.haptic(14);
     clearUndo();
+    session.virtualDeck = null;
+    session.savedSettingsBackup = null;
     session.active = true;
     session.kind = 'memorize';
     session.phase = 'main';
@@ -286,8 +296,27 @@ export function createStudyView(ctx) {
     renderCurrentCard(false);
   }
 
-  function startTest(customCardIds = null) {
-    const deck = ctx.getActiveDeck();
+  function startTest(customCardIds = null, virtualDeck = null, testOptions = null) {
+    if (virtualDeck) {
+      if (!session.savedSettingsBackup) {
+        session.savedSettingsBackup = { ...ctx.settings };
+      }
+      session.virtualDeck = virtualDeck;
+      if (testOptions) {
+        ctx.settings.category = 'ALL';
+        ctx.settings.format = testOptions.format || 'flip';
+        ctx.settings.testCount = testOptions.testCount || '20';
+        ctx.settings.testGrading = testOptions.testGrading || 'instant';
+        ctx.settings.filterFavorites = Boolean(testOptions.filterFavorites);
+        ctx.settings.filterWrong = Boolean(testOptions.filterWrong);
+        ctx.settings.testTimer = Boolean(testOptions.testTimer);
+      }
+    } else if (!customCardIds) {
+      session.virtualDeck = null;
+      session.savedSettingsBackup = null;
+    }
+
+    const deck = getSessionDeck();
     if (!deck || deck.cards.length === 0) return;
 
     clearPendingTimers();
@@ -295,7 +324,12 @@ export function createStudyView(ctx) {
 
     const queue = buildTestQueue(deck, ctx.settings, customCardIds);
     if (queue.length === 0) {
-      showToast('出題できる問題がありません');
+      if (virtualDeck && session.savedSettingsBackup) {
+        Object.assign(ctx.settings, session.savedSettingsBackup);
+        session.savedSettingsBackup = null;
+        session.virtualDeck = null;
+      }
+      showToast('条件に一致する問題がありません');
       return;
     }
 
@@ -305,6 +339,8 @@ export function createStudyView(ctx) {
     session.kind = 'test';
     session.phase = 'main';
     session.testGrading = ctx.settings.testGrading || 'instant';
+    const homeBtn = $('btn-result-home');
+    if (homeBtn) homeBtn.textContent = session.virtualDeck ? 'フォルダへ戻る' : 'デッキへ戻る';
     session.testQueue = queue;
     session.testIndex = 0;
     session.testRecords = [];
@@ -338,10 +374,22 @@ export function createStudyView(ctx) {
     resetCardTransform($('card-stage'), $('swipe-badge-left'), $('swipe-badge-right'), true);
     setStudyBehindVisible(true);
 
+    const returnFolderId = session.virtualDeck ? session.virtualDeck.folderId : null;
+    const wasVirtual = Boolean(session.virtualDeck);
+    if (session.savedSettingsBackup) {
+      Object.assign(ctx.settings, session.savedSettingsBackup);
+      session.savedSettingsBackup = null;
+    }
+    session.virtualDeck = null;
+
     $('view-study')?.classList.add('hidden');
     $('test-result-overlay')?.classList.add('hidden');
-    $('view-deck')?.classList.remove('hidden');
-    ctx.onExitStudy();
+    if (wasVirtual) {
+      ctx.showHomeView(returnFolderId);
+    } else {
+      $('view-deck')?.classList.remove('hidden');
+      ctx.onExitStudy();
+    }
   }
 
   function syncPinButtons(isPinned) {
@@ -507,7 +555,7 @@ export function createStudyView(ctx) {
   }
 
   function getChoiceOptionsForCurrent(card) {
-    const deck = ctx.getActiveDeck();
+    const deck = getSessionDeck();
     const correctLabel = ctx.settings.reverse
       ? card.front
       : extractClozeTargets(card.back).join(' / ');
@@ -893,7 +941,7 @@ export function createStudyView(ctx) {
   }
 
   function finishBatchTest() {
-    const deck = ctx.getActiveDeck();
+    const deck = getSessionDeck();
     if (!deck) return;
 
     session.testRecords = [];
@@ -1043,7 +1091,7 @@ export function createStudyView(ctx) {
   function showCompleteScreen() {
     clearPendingTimers();
     resetCardTransform($('card-stage'), $('swipe-badge-left'), $('swipe-badge-right'), true);
-    const deck = ctx.getActiveDeck();
+    const deck = getSessionDeck();
     if (deck) clearSavedSession(ctx.appData, deck.id, ctx.settings.format);
     ctx.appData.activeStudy = null;
     ctx.save();
@@ -1104,7 +1152,7 @@ export function createStudyView(ctx) {
 
   function renderTestResultList() {
     const list = $('test-result-list');
-    const deck = ctx.getActiveDeck();
+    const deck = getSessionDeck();
     if (!list || !deck) return;
 
     $('btn-res-all')?.classList.toggle('active', session.resultFilter === 'all');
@@ -1183,7 +1231,7 @@ export function createStudyView(ctx) {
     if (!snap) return;
 
     ctx.haptic(10);
-    const deck = ctx.getActiveDeck();
+    const deck = getSessionDeck();
     const card = deck?.cards.find((c) => c.id === snap.cardId);
     if (card && snap.cardStats) {
       Object.assign(card, snap.cardStats);
@@ -1349,7 +1397,7 @@ export function createStudyView(ctx) {
       startTest(wrongIds);
     });
     $('btn-pin-wrong')?.addEventListener('click', () => {
-      const deck = ctx.getActiveDeck();
+      const deck = getSessionDeck();
       if (!deck) return;
       const wrongIds = new Set(session.testRecords.filter((r) => !r.isCorrect).map((r) => r.cardId));
       let count = 0;

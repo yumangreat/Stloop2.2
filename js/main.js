@@ -10,6 +10,7 @@ import { createShareView } from './views/share-view.js';
 import { createSyncView } from './views/sync-view.js';
 import { createAiPhotoView } from './views/ai-photo-view.js';
 import { createSocialView } from './views/social-view.js';
+import { createFocusView } from './views/focus-view.js';
 import {
   showAlert,
   showChoiceDialog,
@@ -37,6 +38,7 @@ document.addEventListener('DOMContentLoaded', () => {
   let syncView;
   let aiPhotoView;
   let socialView;
+  let focusView;
 
   function saveRaw(preserveTimestamp = false) {
     saveData(appData, () => {
@@ -263,6 +265,7 @@ document.addEventListener('DOMContentLoaded', () => {
     openShareModal: (deckIds) => shareView.openShareModal(deckIds),
     startMemorizeSession: (forceFresh) => studyView.startMemorize(forceFresh),
     startTestSession: (customIds) => studyView.startTest(customIds),
+    startFolderTest: (virtualDeck, opts) => studyView.startTest(null, virtualDeck, opts),
     quickStartDeck: (deckId) => {
       appData.activeDeckId = deckId;
       settings.category = 'ALL';
@@ -291,6 +294,7 @@ document.addEventListener('DOMContentLoaded', () => {
   syncView = createSyncView(ctx);
   aiPhotoView = createAiPhotoView(ctx);
   socialView = createSocialView(ctx);
+  focusView = createFocusView(ctx);
 
   $('btn-theme')?.addEventListener('click', () => {
     appData.theme = appData.theme === 'dark' ? 'light' : 'dark';
@@ -305,16 +309,19 @@ document.addEventListener('DOMContentLoaded', () => {
   syncView.bindEvents();
   aiPhotoView.bindEvents();
   socialView.bindEvents();
+  focusView.bindEvents();
 
   initModalListeners(() => {
     deckView.closeEditModal();
     homeView.closeFolderMoveModal();
+    homeView.closeFolderTestModal();
     shareView.closeShareModal();
     shareView.closeSearchModal();
     shareView.closeImportShareModal();
     syncView.closeSyncModal();
     aiPhotoView.close();
     socialView.close();
+    focusView.close();
   });
 
   applyThemeAndRedsheet();

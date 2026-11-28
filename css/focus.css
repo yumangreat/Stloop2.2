@@ -1,0 +1,223 @@
+/* ==================== Focus Timer & Background Audio ==================== */
+.focus-active-dot {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--cta);
+  border: 1.5px solid var(--surface);
+}
+
+.study-focus-btn {
+  height: 36px;
+  padding: 0 10px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text-sub);
+  font-size: 0.78rem;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+
+.study-focus-btn.is-running {
+  background: var(--brand-soft);
+  border-color: rgba(37, 99, 235, 0.3);
+  color: var(--brand);
+}
+
+.study-focus-btn.is-break {
+  background: rgba(16, 185, 129, 0.14);
+  border-color: rgba(16, 185, 129, 0.35);
+  color: var(--cta);
+}
+
+.study-focus-btn.is-audio { color: var(--brand); }
+
+.focus-clock-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 16px 12px;
+  border-radius: var(--radius-md);
+  background: var(--surface-muted);
+  border: 1px solid var(--border);
+}
+
+.focus-clock-top { display: flex; align-items: center; gap: 8px; }
+
+.focus-phase-pill {
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 0.74rem;
+  font-weight: 800;
+  background: var(--brand-soft);
+  color: var(--brand);
+}
+
+.focus-phase-pill.is-break {
+  background: rgba(16, 185, 129, 0.14);
+  color: var(--cta);
+}
+
+.focus-clock-display {
+  font-size: 2.5rem;
+  font-weight: 900;
+  letter-spacing: -0.03em;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.05;
+}
+
+.focus-ctrl-row { display: flex; gap: 8px; width: 100%; margin-top: 4px; }
+.focus-ctrl-row .solid-action-btn { flex: 1; }
+
+.focus-custom-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+
+.focus-num-field {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 8px 10px;
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  font-size: 0.82rem;
+  font-weight: 700;
+}
+
+.focus-num-input {
+  width: 58px;
+  padding: 5px 6px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--surface-muted);
+  color: var(--text);
+  font-size: 0.88rem;
+  font-weight: 800;
+  text-align: center;
+}
+
+.ambient-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 5px; }
+
+.ambient-chip-btn {
+  padding: 8px 4px;
+  border-radius: 9px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text-sub);
+  font-size: 0.76rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.ambient-chip-btn.active {
+  background: var(--brand);
+  border-color: var(--brand);
+  color: #ffffff;
+}
+
+.focus-vol-row { display: flex; align-items: center; gap: 10px; font-size: 0.78rem; color: var(--muted); font-weight: 700; }
+.focus-vol-slider { flex: 1; accent-color: var(--brand); }
+
+.focus-music-box {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border);
+  background: var(--surface);
+}
+
+.focus-music-now {
+  font-size: 0.84rem;
+  font-weight: 800;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.focus-music-controls { display: grid; grid-template-columns: auto 1fr auto; gap: 6px; }
+.focus-music-modes { display: flex; gap: 6px; }
+
+.focus-mode-pill {
+  flex: 1;
+  padding: 6px 8px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--surface-muted);
+  color: var(--text-sub);
+  font-size: 0.76rem;
+  font-weight: 700;
+}
+
+.focus-mode-pill.active {
+  background: var(--brand-soft);
+  border-color: var(--brand);
+  color: var(--brand);
+}
+
+.focus-track-list { display: flex; flex-direction: column; gap: 5px; max-height: 150px; overflow-y: auto; }
+
+.focus-track-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--surface-muted);
+}
+
+.focus-track-row.active { border-color: var(--brand); background: var(--brand-soft); }
+
+.focus-track-play-btn {
+  flex: 1;
+  min-width: 0;
+  border: none;
+  background: transparent;
+  color: var(--text);
+  font-size: 0.8rem;
+  font-weight: 700;
+  text-align: left;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Cross-deck local search */
+.local-search-item {
+  padding: 10px 12px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border);
+  background: var(--surface);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  cursor: pointer;
+}
+
+.local-search-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+
+.local-search-deck {
+  font-size: 0.74rem;
+  font-weight: 800;
+  color: var(--brand);
+  background: var(--brand-soft);
+  padding: 2px 7px;
+  border-radius: 6px;
+}
+
+.local-search-cat { font-size: 0.72rem; color: var(--muted); font-weight: 700; }
+.local-search-q { font-size: 0.86rem; font-weight: 700; color: var(--text); }
+.local-search-a { font-size: 0.8rem; color: var(--text-sub); }
+.local-search-actions { display: flex; gap: 6px; margin-top: 4px; }

@@ -39,10 +39,14 @@ export function createDeckView(ctx) {
   let sheetVisibleCount = CHUNK_SIZE;
   let manageVisibleCount = CHUNK_SIZE;
   let searchDebounceTimer = null;
+  let bulkSelectMode = false;
+  const selectedCardIds = new Set();
 
   function open(deckId, initialTab = 'setup') {
     ctx.appData.activeDeckId = deckId;
     ctx.settings.category = 'ALL';
+    bulkSelectMode = false;
+    selectedCardIds.clear();
     ctx.save();
 
     $('view-home')?.classList.add('hidden');
@@ -275,15 +279,9 @@ export function createDeckView(ctx) {
     }
   }
 
-  function renderManageTab() {
-    const list = $('manage-card-list');
-    const moreBtn = $('manage-load-more');
-    const countEl = $('manage-card-count');
-    const deck = ctx.getActiveDeck();
-    if (!list || !deck) return;
-
+  function getManageMatchedCards(deck) {
     const query = ($('manage-search')?.value || '').trim().toLowerCase();
-    const matched = deck.cards.filter((card) => {
+    return deck.cards.filter((card) => {
       if (!query) return true;
       return (
         card.front.toLowerCase().includes(query) ||
@@ -291,6 +289,38 @@ export function createDeckView(ctx) {
         card.category.toLowerCase().includes(query)
       );
     });
+  }
+
+  function updateBulkBarUI(deck) {
+    const toggleBtn = $('btn-manage-bulk-toggle');
+    const bar = $('manage-bulk-bar');
+    const countLabel = $('manage-bulk-selected');
+    const validIds = new Set((deck?.cards || []).map((c) => c.id));
+    for (const id of Array.from(selectedCardIds)) {
+      if (!validIds.has(id)) selectedCardIds.delete(id);
+    }
+    if (toggleBtn) {
+      toggleBtn.textContent = bulkSelectMode ? '完了' : '選択';
+      toggleBtn.classList.toggle('active', bulkSelectMode);
+    }
+    if (bar) bar.classList.toggle('hidden', !bulkSelectMode);
+    const n = selectedCardIds.size;
+    if (countLabel) countLabel.textContent = `${n}件選択`;
+    ['btn-bulk-cat', 'btn-bulk-fav', 'btn-bulk-del'].forEach((id) => {
+      const b = $(id);
+      if (b) b.disabled = n === 0;
+    });
+  }
+
+  function renderManageTab() {
+    const list = $('manage-card-list');
+    const moreBtn = $('manage-load-more');
+    const countEl = $('manage-card-count');
+    const deck = ctx.getActiveDeck();
+    if (!list || !deck) return;
+
+    const matched = getManageMatchedCards(deck);
+    updateBulkBarUI(deck);
 
     if (countEl) countEl.textContent = `(${matched.length}問)`;
     list.innerHTML = '';
@@ -299,53 +329,86 @@ export function createDeckView(ctx) {
     const frag = document.createDocumentFragment();
 
     slice.forEach((card) => {
+      const isSelected = selectedCardIds.has(card.id);
       const item = document.createElement('div');
-      item.className = 'manage-item';
+      item.className = 'manage-item' + (bulkSelectMode && isSelected ? ' is-selected' : '');
+
+      if (bulkSelectMode) {
+        const chk = document.createElement('input');
+        chk.type = 'checkbox';
+        chk.className = 'manage-bulk-chk';
+        chk.checked = isSelected;
+        chk.addEventListener('change', (e) => {
+          if (e.target.checked) selectedCardIds.add(card.id);
+          else selectedCardIds.delete(card.id);
+          item.classList.toggle('is-selected', e.target.checked);
+          updateBulkBarUI(deck);
+        });
+        item.appendChild(chk);
+      }
 
       const info = document.createElement('div');
       info.className = 'manage-item-text';
-      info.innerHTML = `<strong>[${escapeHtml(card.category)}]</strong> ${escapeHtml(card.front)}<br><span class="muted-small">${escapeHtml(card.back)}</span>`;
+      const starPrefix = card.pinned ? '<span class="manage-star-mark">★</span> ' : '';
+      info.innerHTML = `${starPrefix}<strong>[${escapeHtml(card.category)}]</strong> ${escapeHtml(card.front)}<br><span class="muted-small">${escapeHtml(card.back)}</span>`;
 
-      const btns = document.createElement('div');
-      btns.className = 'manage-item-btns';
-
-      const editBtn = document.createElement('button');
-      editBtn.type = 'button';
-      editBtn.className = 'icon-btn small';
-      editBtn.innerHTML = ICONS.edit;
-      editBtn.title = '編集';
-      editBtn.addEventListener('click', () => openEditModal(card));
-
-      const delBtn = document.createElement('button');
-      delBtn.type = 'button';
-      delBtn.className = 'icon-btn small danger';
-      delBtn.innerHTML = ICONS.trash;
-      delBtn.title = '削除';
-      delBtn.addEventListener('click', async () => {
-        const ok = await showConfirm('カードを削除しますか？', card.front, { confirmLabel: '削除', danger: true });
-        if (!ok) return;
-        const idx = deck.cards.findIndex((c) => c.id === card.id);
-        if (idx === -1) return;
-        const [removed] = deck.cards.splice(idx, 1);
-        ctx.save();
-        refreshHeaderAndFilters();
-        renderManageTab();
-        showToast('カードを削除しました', {
-          actionLabel: '元に戻す',
-          duration: 4200,
-          onAction: () => {
-            deck.cards.splice(Math.min(idx, deck.cards.length), 0, removed);
-            ctx.save();
-            refreshHeaderAndFilters();
-            renderManageTab();
-          }
+      if (bulkSelectMode) {
+        info.style.cursor = 'pointer';
+        info.addEventListener('click', () => {
+          const chk = item.querySelector('.manage-bulk-chk');
+          if (!chk) return;
+          chk.checked = !chk.checked;
+          if (chk.checked) selectedCardIds.add(card.id);
+          else selectedCardIds.delete(card.id);
+          item.classList.toggle('is-selected', chk.checked);
+          updateBulkBarUI(deck);
         });
-      });
+      }
 
-      btns.appendChild(editBtn);
-      btns.appendChild(delBtn);
       item.appendChild(info);
-      item.appendChild(btns);
+
+      if (!bulkSelectMode) {
+        const btns = document.createElement('div');
+        btns.className = 'manage-item-btns';
+
+        const editBtn = document.createElement('button');
+        editBtn.type = 'button';
+        editBtn.className = 'icon-btn small';
+        editBtn.innerHTML = ICONS.edit;
+        editBtn.title = '編集';
+        editBtn.addEventListener('click', () => openEditModal(card));
+
+        const delBtn = document.createElement('button');
+        delBtn.type = 'button';
+        delBtn.className = 'icon-btn small danger';
+        delBtn.innerHTML = ICONS.trash;
+        delBtn.title = '削除';
+        delBtn.addEventListener('click', async () => {
+          const ok = await showConfirm('カードを削除しますか？', card.front, { confirmLabel: '削除', danger: true });
+          if (!ok) return;
+          const idx = deck.cards.findIndex((c) => c.id === card.id);
+          if (idx === -1) return;
+          const [removed] = deck.cards.splice(idx, 1);
+          ctx.save();
+          refreshHeaderAndFilters();
+          renderManageTab();
+          showToast('カードを削除しました', {
+            actionLabel: '元に戻す',
+            duration: 4200,
+            onAction: () => {
+              deck.cards.splice(Math.min(idx, deck.cards.length), 0, removed);
+              ctx.save();
+              refreshHeaderAndFilters();
+              renderManageTab();
+            }
+          });
+        });
+
+        btns.appendChild(editBtn);
+        btns.appendChild(delBtn);
+        item.appendChild(btns);
+      }
+
       frag.appendChild(item);
     });
 
@@ -769,6 +832,88 @@ export function createDeckView(ctx) {
     $('manage-load-more')?.addEventListener('click', () => {
       manageVisibleCount += CHUNK_SIZE;
       renderManageTab();
+    });
+
+    $('btn-manage-bulk-toggle')?.addEventListener('click', () => {
+      bulkSelectMode = !bulkSelectMode;
+      if (!bulkSelectMode) selectedCardIds.clear();
+      ctx.haptic(8);
+      renderManageTab();
+    });
+
+    $('btn-bulk-select-all')?.addEventListener('click', () => {
+      const deck = ctx.getActiveDeck();
+      if (!deck) return;
+      const matched = getManageMatchedCards(deck);
+      const allSelected = matched.length > 0 && matched.every((c) => selectedCardIds.has(c.id));
+      if (allSelected) matched.forEach((c) => selectedCardIds.delete(c.id));
+      else matched.forEach((c) => selectedCardIds.add(c.id));
+      renderManageTab();
+    });
+
+    $('btn-bulk-cat')?.addEventListener('click', async () => {
+      const deck = ctx.getActiveDeck();
+      if (!deck || selectedCardIds.size === 0) return;
+      const nextCat = await showPrompt('カテゴリを一括変更', '', { placeholder: '例：第2章・英文法', confirmLabel: '変更' });
+      if (!nextCat || !nextCat.trim()) return;
+      const cleanCat = nextCat.trim();
+      let cnt = 0;
+      deck.cards.forEach((c) => {
+        if (selectedCardIds.has(c.id)) {
+          c.category = cleanCat;
+          cnt += 1;
+        }
+      });
+      ctx.save();
+      refreshHeaderAndFilters();
+      renderManageTab();
+      ctx.haptic(10);
+      showToast(`${cnt}問のカテゴリを「${cleanCat}」に変更しました`);
+    });
+
+    $('btn-bulk-fav')?.addEventListener('click', () => {
+      const deck = ctx.getActiveDeck();
+      if (!deck || selectedCardIds.size === 0) return;
+      const targets = deck.cards.filter((c) => selectedCardIds.has(c.id));
+      const shouldPin = targets.some((c) => !c.pinned);
+      targets.forEach((c) => { c.pinned = shouldPin; });
+      ctx.save();
+      refreshHeaderAndFilters();
+      renderManageTab();
+      ctx.haptic(10);
+      showToast(shouldPin ? `${targets.length}問を★お気に入りに登録しました` : `${targets.length}問の★お気に入りを解除しました`);
+    });
+
+    $('btn-bulk-del')?.addEventListener('click', async () => {
+      const deck = ctx.getActiveDeck();
+      if (!deck || selectedCardIds.size === 0) return;
+      const cnt = selectedCardIds.size;
+      const ok = await showConfirm(`${cnt}問を削除しますか？`, '選択中のカードをこの単語帳から削除します。', {
+        confirmLabel: '削除',
+        danger: true
+      });
+      if (!ok) return;
+      const removedEntries = [];
+      deck.cards.forEach((c, idx) => {
+        if (selectedCardIds.has(c.id)) removedEntries.push({ idx, card: c });
+      });
+      deck.cards = deck.cards.filter((c) => !selectedCardIds.has(c.id));
+      selectedCardIds.clear();
+      ctx.save();
+      refreshHeaderAndFilters();
+      renderManageTab();
+      showToast(`${removedEntries.length}問を削除しました`, {
+        actionLabel: '元に戻す',
+        duration: 4500,
+        onAction: () => {
+          removedEntries.forEach(({ idx, card }) => {
+            deck.cards.splice(Math.min(idx, deck.cards.length), 0, card);
+          });
+          ctx.save();
+          refreshHeaderAndFilters();
+          renderManageTab();
+        }
+      });
     });
 
     // Edit modal events
