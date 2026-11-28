@@ -9,47 +9,14 @@ function isHeaderOrDividerRow(category, front, back) {
   const normFront = front.replace(/[\s　]/g, '').toLowerCase();
   const normBack = back.replace(/[\s　]/g, '').toLowerCase();
 
-  const looksLikeFrontHeader = /^(問題|問題文|表面|q|question|front)(\(|（|$)/.test(normFront);
-  const looksLikeBackHeader = /^(答え|解答|裏面|a|answer|back|【重要語句)(\(|（|$)/.test(normBack);
-  const looksLikeCatHeader = /^(カテゴリ|カテゴリ名|単元|単元名|category)(\(|（|$)/.test(normCat);
+  const looksLikeFrontHeader = /^(問題|問題文|表面|単語|用語|見出し語|q|question|front|term|word)(\(|（|$)/.test(normFront);
+  const looksLikeBackHeader = /^(答え|解答|裏面|意味|定義|訳|a|answer|back|definition|meaning|【重要語句)(\(|（|$)/.test(normBack);
+  const looksLikeCatHeader = /^(カテゴリ|カテゴリ名|単元|単元名|分野|category|tag)(\(|（|$)/.test(normCat);
 
   return (looksLikeFrontHeader && looksLikeBackHeader) || (looksLikeCatHeader && looksLikeFrontHeader);
 }
 
-export function parseImportText(rawText) {
-  const lines = String(rawText || '')
-    .split(/\r?\n/)
-    .map((l) => l.trim())
-    .filter((l) => l && !l.startsWith('```'));
-
-  const cards = [];
-  for (const rawLine of lines) {
-    // Support both `A | B | C` and Markdown tables `| A | B | C |`
-    const line = rawLine.replace(/^\|/, '').replace(/\|$/, '').trim();
-    const parts = line.split('|').map((p) => p.trim());
-    if (parts.length < 2) continue;
-    let category = '一般';
-    let front = '';
-    let back = '';
-    let hint = '';
-
-    if (parts.length === 2) {
-      [front, back] = parts;
-    } else {
-      category = parts[0] || '一般';
-      front = parts[1] || '';
-      back = parts[2] || '';
-      hint = parts.slice(3).join(' | ');
-    }
-    if (isHeaderOrDividerRow(category, front, back)) continue;
-    if (front && back) {
-      cards.push(normalizeCard({ category, front, back, hint }));
-    }
-  }
-  return cards;
-}
-
-export function parseCsvRows(text) {
+function parseDelimitedRows(text, delimiter = ',') {
   const clean = String(text || '').replace(/^\uFEFF/, '');
   const rows = [];
   let row = [];
@@ -70,9 +37,9 @@ export function parseCsvRows(text) {
         cell += ch;
       }
     } else {
-      if (ch === '"') {
+      if (ch === '"' && cell.length === 0) {
         inQuotes = true;
-      } else if (ch === ',') {
+      } else if (ch === delimiter) {
         row.push(cell);
         cell = '';
       } else if (ch === '\r' && next === '\n') {
@@ -96,6 +63,80 @@ export function parseCsvRows(text) {
     rows.push(row);
   }
   return rows.filter((r) => r.some((c) => c.trim() !== ''));
+}
+
+function mapPartsToCard(parts, joiner = ' | ') {
+  if (!Array.isArray(parts) || parts.length < 2) return null;
+  let category = '一般';
+  let front = '';
+  let back = '';
+  let hint = '';
+
+  if (parts.length === 2) {
+    [front, back] = parts;
+  } else {
+    category = parts[0] || '一般';
+    front = parts[1] || '';
+    back = parts[2] || '';
+    hint = parts.slice(3).filter(Boolean).join(joiner);
+  }
+
+  if (isHeaderOrDividerRow(category, front, back)) return null;
+  if (!front || !back) return null;
+  return normalizeCard({ category, front, back, hint });
+}
+
+export function parseImportText(rawText) {
+  const normalizedRaw = String(rawText || '').replace(/^\uFEFF/, '');
+  if (!normalizedRaw.trim()) return [];
+
+  // Strip fenced code block markers while preserving internal tabs
+  const stripped = normalizedRaw
+    .split(/\r?\n/)
+    .filter((l) => !l.trim().startsWith('```'))
+    .join('\n');
+
+  const rawLines = stripped.split('\n').filter((l) => l.trim() !== '');
+  const hasTabLines = rawLines.some((l) => l.includes('\t'));
+  const hasPipeOnlyLines = rawLines.some((l) => !l.includes('\t') && l.includes('|'));
+
+  // Pure Tab-delimited input (Quizlet / Google Sheets / Excel copy-paste, supports quoted multiline cells)
+  if (hasTabLines && !hasPipeOnlyLines) {
+    const rows = parseDelimitedRows(stripped, '\t');
+    const cards = [];
+    for (const row of rows) {
+      // Trim trailing empty cells caused by extra tabs
+      const cleaned = row.map((c) => c.trim());
+      while (cleaned.length > 2 && cleaned[cleaned.length - 1] === '') {
+        cleaned.pop();
+      }
+      const card = mapPartsToCard(cleaned, ' ');
+      if (card) cards.push(card);
+    }
+    return cards;
+  }
+
+  // Pipe-delimited (including Markdown tables) or mixed pipe + tab lines
+  const cards = [];
+  for (const rawLine of rawLines) {
+    let parts;
+    let joiner = ' | ';
+    if (rawLine.includes('\t')) {
+      parts = rawLine.split('\t').map((p) => p.trim());
+      while (parts.length > 2 && parts[parts.length - 1] === '') parts.pop();
+      joiner = ' ';
+    } else {
+      const line = rawLine.trim().replace(/^\|/, '').replace(/\|$/, '').trim();
+      parts = line.split('|').map((p) => p.trim());
+    }
+    const card = mapPartsToCard(parts, joiner);
+    if (card) cards.push(card);
+  }
+  return cards;
+}
+
+export function parseCsvRows(text) {
+  return parseDelimitedRows(text, ',');
 }
 
 function escapeCsvCell(val) {

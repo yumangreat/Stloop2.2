@@ -606,3 +606,36 @@ details[open] .chevron {
 .manage-bulk-chk { width: 18px; height: 18px; margin-top: 2px; accent-color: var(--brand); flex-shrink: 0; cursor: pointer; }
 .manage-item.is-selected { border-color: var(--brand); background: var(--brand-soft); }
 .manage-star-mark { color: var(--amber); }
+
+/* Card Input Assist Bar */
+.input-assist-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.input-assist-label {
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: var(--muted);
+  margin-right: 2px;
+}
+
+.assist-key-btn {
+  padding: 4px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--surface-muted);
+  color: var(--text);
+  font-size: 0.8rem;
+  font-weight: 800;
+  line-height: 1.2;
+  transition: background 0.12s, border-color 0.12s, transform 0.08s;
+}
+
+.assist-key-btn:active {
+  transform: scale(0.95);
+  background: var(--brand-soft);
+  border-color: var(--brand);
+  color: var(--brand);
+}

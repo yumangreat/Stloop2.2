@@ -374,7 +374,7 @@
             <button type="button" id="btn-copy-prompt-text" class="mini-link-btn">AI(テキスト用)</button>
           </div>
         </div>
-        <textarea id="import-text" class="clean-textarea" rows="4" placeholder="カテゴリ | 問題(Q) | 【重要語句】を含む答え(A) | ヒント"></textarea>
+        <textarea id="import-text" class="clean-textarea" rows="4" placeholder="カテゴリ | 問題(Q) | 【重要語句】を含む答え(A) | ヒント（タブ区切り・Quizlet貼付も可）"></textarea>
         <button type="button" id="btn-import" class="solid-action-btn primary" style="width: 100%;">一括追加</button>
       </div>
 
@@ -383,6 +383,12 @@
         <div class="form-stack">
           <input type="text" id="new-card-cat" class="clean-input" placeholder="カテゴリ">
           <textarea id="new-card-front" class="clean-textarea" rows="2" placeholder="表面（Q）"></textarea>
+          <div class="input-assist-bar" data-assist-scope="new" aria-label="入力補助">
+            <span class="input-assist-label">入力補助</span>
+            <button type="button" class="assist-key-btn" data-assist-action="cloze" title="選択文字を【 】で囲む">【 】</button>
+            <button type="button" class="assist-key-btn" data-assist-action="insert" data-assist-text="・" title="中点を挿入">・</button>
+            <button type="button" class="assist-key-btn" data-assist-action="insert" data-assist-text="→" title="矢印を挿入">→</button>
+          </div>
           <textarea id="new-card-back" class="clean-textarea" rows="2" placeholder="裏面（A）※【 】で赤シート対象"></textarea>
           <input type="text" id="new-card-hint" class="clean-input" placeholder="ヒント（任意）">
           <div class="row-between">
@@ -633,6 +639,12 @@
       <div class="form-stack">
         <input type="text" id="edit-card-cat" class="clean-input" placeholder="カテゴリ">
         <textarea id="edit-card-front" class="clean-textarea" rows="3" placeholder="表面（Q）"></textarea>
+        <div class="input-assist-bar" data-assist-scope="edit" aria-label="入力補助">
+          <span class="input-assist-label">入力補助</span>
+          <button type="button" class="assist-key-btn" data-assist-action="cloze" title="選択文字を【 】で囲む">【 】</button>
+          <button type="button" class="assist-key-btn" data-assist-action="insert" data-assist-text="・" title="中点を挿入">・</button>
+          <button type="button" class="assist-key-btn" data-assist-action="insert" data-assist-text="→" title="矢印を挿入">→</button>
+        </div>
         <textarea id="edit-card-back" class="clean-textarea" rows="3" placeholder="裏面（A）"></textarea>
         <input type="text" id="edit-card-hint" class="clean-input" placeholder="ヒント（任意）">
         <div id="edit-card-image-wrap" class="edit-image-row">

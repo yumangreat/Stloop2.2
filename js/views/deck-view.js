@@ -41,6 +41,7 @@ export function createDeckView(ctx) {
   let searchDebounceTimer = null;
   let bulkSelectMode = false;
   const selectedCardIds = new Set();
+  const assistTargets = { new: null, edit: null };
 
   function open(deckId, initialTab = 'setup') {
     ctx.appData.activeDeckId = deckId;
@@ -422,8 +423,39 @@ export function createDeckView(ctx) {
   }
 
   /* ==================== カード編集モーダル（画像編集対応） ==================== */
+  function applyAssistToTextarea(ta, action, insertText = '') {
+    if (!ta) return;
+    ta.focus();
+    const val = ta.value || '';
+    const start = typeof ta.selectionStart === 'number' ? ta.selectionStart : val.length;
+    const end = typeof ta.selectionEnd === 'number' ? ta.selectionEnd : val.length;
+    const selected = val.slice(start, end);
+
+    let replacement = '';
+    let nextCursor = start;
+    if (action === 'cloze') {
+      if (selected.length > 0) {
+        replacement = `【${selected}】`;
+        nextCursor = start + replacement.length;
+      } else {
+        replacement = '【】';
+        nextCursor = start + 1;
+      }
+    } else {
+      replacement = insertText;
+      nextCursor = start + replacement.length;
+    }
+
+    ta.value = val.slice(0, start) + replacement + val.slice(end);
+    try {
+      ta.setSelectionRange(nextCursor, nextCursor);
+    } catch (_) {}
+    ta.dispatchEvent(new Event('input', { bubbles: true }));
+  }
+
   async function openEditModal(card, onSaved = null) {
     editingCardId = card.id;
+    assistTargets.edit = $('edit-card-back');
     editingImageRef = card.image || '';
     editingImageChanged = false;
     editingOnSavedCallback = onSaved;
@@ -791,6 +823,26 @@ export function createDeckView(ctx) {
       pendingNewImageDataUrl = '';
       $('new-card-image-preview').textContent = '画像なし';
       $('btn-clear-new-image')?.classList.add('hidden');
+    });
+
+    // Card input assist bars (【 】 / ・ / →)
+    [$('new-card-front'), $('new-card-back')].forEach((el) => {
+      el?.addEventListener('focus', () => { assistTargets.new = el; });
+    });
+    [$('edit-card-front'), $('edit-card-back')].forEach((el) => {
+      el?.addEventListener('focus', () => { assistTargets.edit = el; });
+    });
+    document.querySelectorAll('.input-assist-bar').forEach((bar) => {
+      const scope = bar.dataset.assistScope === 'edit' ? 'edit' : 'new';
+      const fallbackId = scope === 'edit' ? 'edit-card-back' : 'new-card-back';
+      bar.querySelectorAll('.assist-key-btn').forEach((btn) => {
+        btn.addEventListener('mousedown', (e) => e.preventDefault());
+        btn.addEventListener('click', () => {
+          const target = assistTargets[scope] || $(fallbackId);
+          ctx.haptic(6);
+          applyAssistToTextarea(target, btn.dataset.assistAction, btn.dataset.assistText || '');
+        });
+      });
     });
 
     $('btn-add-single')?.addEventListener('click', async () => {
