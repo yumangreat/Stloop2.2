@@ -1,6 +1,6 @@
 import { ICONS } from '../icons.js';
 import { escapeHtml } from '../math-renderer.js';
-import { uid, getStudyStreak } from '../store.js';
+import { uid } from '../store.js';
 import { getFilteredCards } from '../study-engine.js';
 import {
   downloadTextFile,
@@ -273,18 +273,7 @@ export function createHomeView(ctx) {
     const folderNav = $('folder-nav-bar');
     const newFolderBtn = $('btn-new-folder');
     const createRow = $('home-create-row');
-    const streakPill = $('home-streak-pill');
     if (!folderList || !deckList) return;
-
-    const streak = getStudyStreak(ctx.appData);
-    if (streakPill) {
-      if (streak > 0) {
-        streakPill.textContent = `${streak}日連続`;
-        streakPill.classList.remove('hidden');
-      } else {
-        streakPill.classList.add('hidden');
-      }
-    }
 
     folderList.innerHTML = '';
     deckList.innerHTML = '';
