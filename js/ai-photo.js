@@ -1,7 +1,10 @@
 import { DEFAULT_UNORDERED_DELIMITERS } from './math-renderer.js';
 
 const GEMINI_KEY_STORAGE = 'studyloop_gemini_api_key_v1';
-const GEMINI_MODELS = ['gemini-2.5-flash', 'gemini-2.0-flash'];
+const FALLBACK_MODELS = ['gemini-3.8-flash', 'gemini-2.5-flash', 'gemini-2.5-flash-lite'];
+const EXCLUDED_MODEL_RE = /embedding|imagen|veo|tts|audio|live|robotics|aqa|computer-use|deep-research|learnlm|gemma|gemini-1\.|gemini-2\.0/i;
+
+const cachedModelsByKey = new Map();
 
 export function loadGeminiApiKey() {
   try {
@@ -117,7 +120,6 @@ export function compressPhotoForAi(file, maxSide = 1600, quality = 0.85) {
 
 function parseAiCardsJson(rawText) {
   let text = String(rawText || '').trim();
-  // Strip markdown fences if present
   const fence = text.match(/```(?:json)?\s*([\s\S]*?)```/i);
   if (fence) text = fence[1].trim();
 
@@ -145,6 +147,56 @@ function parseAiCardsJson(rawText) {
       hint: String(item.hint || '').trim(),
       selected: true
     }));
+}
+
+function scoreGeminiModel(id) {
+  const lower = id.toLowerCase();
+  const verMatch = lower.match(/gemini-(\d+)(?:\.(\d+))?/);
+  const major = verMatch ? Number(verMatch[1]) : 0;
+  const minor = verMatch && verMatch[2] ? Number(verMatch[2]) : 0;
+  const isFlash = lower.includes('flash');
+  const isLite = lower.includes('lite');
+  const isPreview = /preview|exp|-\d{2}-\d{2}|-\d{3}$/.test(lower);
+
+  let score = major * 1000 + minor * 100;
+  if (isFlash && !isLite) score += 50;
+  else if (isFlash && isLite) score += 30;
+  else if (lower.includes('pro')) score += 10;
+  if (!isPreview) score += 15;
+  return score;
+}
+
+async function resolveCandidateModels(apiKey) {
+  if (cachedModelsByKey.has(apiKey)) {
+    return cachedModelsByKey.get(apiKey);
+  }
+
+  let discovered = [];
+  try {
+    const res = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(apiKey)}&pageSize=100`
+    );
+    if (res.ok) {
+      const json = await res.json().catch(() => ({}));
+      const rawModels = Array.isArray(json.models) ? json.models : [];
+      discovered = rawModels
+        .filter((m) =>
+          Array.isArray(m.supportedGenerationMethods) &&
+          m.supportedGenerationMethods.includes('generateContent') &&
+          typeof m.name === 'string' &&
+          /^models\/gemini-/i.test(m.name) &&
+          !EXCLUDED_MODEL_RE.test(m.name)
+        )
+        .map((m) => m.name.replace(/^models\//, ''))
+        .sort((a, b) => scoreGeminiModel(b) - scoreGeminiModel(a));
+    }
+  } catch (_) {}
+
+  const merged = Array.from(new Set([...discovered, ...FALLBACK_MODELS])).slice(0, 6);
+  if (discovered.length > 0) {
+    cachedModelsByKey.set(apiKey, merged);
+  }
+  return merged;
 }
 
 export async function generateCardsFromPhotos({
@@ -197,8 +249,11 @@ export async function generateCardsFromPhotos({
     }
   };
 
+  const candidateModels = await resolveCandidateModels(key);
   let lastErr = null;
-  for (const model of GEMINI_MODELS) {
+  let sawQuotaErr = false;
+
+  for (const model of candidateModels) {
     const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(key)}`;
     try {
       const res = await fetch(endpoint, {
@@ -209,14 +264,25 @@ export async function generateCardsFromPhotos({
       const json = await res.json().catch(() => ({}));
       if (!res.ok) {
         const apiMsg = json?.error?.message || `HTTP ${res.status}`;
-        if (res.status === 400 && apiMsg.toLowerCase().includes('api key')) {
+        const lowerMsg = apiMsg.toLowerCase();
+        if ((res.status === 400 || res.status === 403) && lowerMsg.includes('api key')) {
           throw new Error('APIキーが無効です。Google AI Studio のキーを確認してください。');
         }
-        if (res.status === 404 || res.status === 429 || res.status === 503) {
-          lastErr = new Error(res.status === 429
-            ? '無料枠の利用上限に達しました。少し時間をおいて再試行してください。'
-            : apiMsg);
-          continue; // fallback to next model
+        const isModelUnavailable =
+          res.status === 404 ||
+          lowerMsg.includes('no longer available') ||
+          lowerMsg.includes('not found') ||
+          lowerMsg.includes('deprecated') ||
+          lowerMsg.includes('not supported');
+
+        if (res.status === 429) {
+          sawQuotaErr = true;
+          lastErr = new Error('無料枠の利用上限に達しました。少し時間をおいて再試行してください。');
+          continue;
+        }
+        if (isModelUnavailable || res.status === 503) {
+          lastErr = new Error(apiMsg);
+          continue;
         }
         throw new Error(`AI生成エラー: ${apiMsg}`);
       }
@@ -235,5 +301,8 @@ export async function generateCardsFromPhotos({
     }
   }
 
+  if (sawQuotaErr) {
+    throw new Error('無料枠の利用上限に達しました。少し時間をおいて再試行してください。');
+  }
   throw lastErr || new Error('AI生成に失敗しました。通信環境とAPIキーを確認してください。');
 }
