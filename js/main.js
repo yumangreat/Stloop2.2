@@ -1,5 +1,5 @@
 import { ICONS } from './icons.js';
-import { loadData, saveData, uid } from './store.js';
+import { loadData, saveData, uid, normalizeRedsheetMode } from './store.js';
 import { migrateInlineImages, saveImage } from './image-db.js';
 import { readFileTextSmart, parseBackupJson, parseCsvAuto } from './backup.js';
 import { getValidSavedSession } from './study-engine.js';
@@ -55,19 +55,46 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   function applyThemeAndRedsheet() {
+    const redMode = normalizeRedsheetMode(settings.redsheet);
+    settings.redsheet = redMode;
+
     document.body.classList.toggle('dark', appData.theme === 'dark');
-    document.body.classList.toggle('redsheet-on', Boolean(settings.redsheet));
+    document.body.classList.toggle('redsheet-on', redMode === 'hide');
+    document.body.classList.toggle('redsheet-plain', redMode === 'plain');
+
+    if (redMode !== 'hide') {
+      document.querySelectorAll('.cloze-blank.revealed').forEach((el) => el.classList.remove('revealed'));
+    }
 
     const themeBtn = $('btn-theme');
     if (themeBtn) {
       themeBtn.innerHTML = appData.theme === 'dark' ? ICONS.sun : ICONS.moon;
     }
 
-    const optRed = $('opt-redsheet');
-    if (optRed) optRed.checked = Boolean(settings.redsheet);
+    document.querySelectorAll('.redsheet-seg-btn').forEach((b) => {
+      b.classList.toggle('active', b.dataset.redsheet === redMode);
+    });
 
     const studyBtn = $('btn-study-redsheet');
-    if (studyBtn) studyBtn.classList.toggle('active', Boolean(settings.redsheet));
+    if (studyBtn) {
+      studyBtn.classList.remove('mode-hide', 'mode-mark', 'mode-plain');
+      studyBtn.classList.add(`mode-${redMode}`);
+      studyBtn.textContent = redMode === 'hide' ? '隠す' : (redMode === 'plain' ? '装飾なし' : '赤文字');
+    }
+
+    const sheetBtn = $('sheet-redsheet-toggle');
+    if (sheetBtn) {
+      sheetBtn.classList.remove('rose', 'rose-solid');
+      if (redMode === 'hide') {
+        sheetBtn.classList.add('rose-solid');
+        sheetBtn.textContent = '赤シート：隠す';
+      } else if (redMode === 'plain') {
+        sheetBtn.textContent = '赤シート：装飾なし';
+      } else {
+        sheetBtn.classList.add('rose');
+        sheetBtn.textContent = '赤シート：赤文字';
+      }
+    }
   }
 
   function refreshAllViewsAfterSync() {

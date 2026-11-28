@@ -222,6 +222,12 @@ button {
   background: var(--wrong-soft);
 }
 
+.pill-action-btn.rose-solid {
+  color: #ffffff;
+  border-color: var(--wrong);
+  background: var(--wrong);
+}
+
 .mini-link-btn {
   border: none;
   background: var(--brand-soft);
@@ -288,7 +294,7 @@ button {
   transition: width 0.2s ease;
 }
 
-/* Redsheet Cloze */
+/* Redsheet Cloze (3 modes: hide / mark / plain) */
 .cloze-blank {
   display: inline-block;
   padding: 1px 7px;
@@ -298,7 +304,17 @@ button {
   color: var(--wrong);
   background: var(--wrong-soft);
   vertical-align: baseline;
-  transition: background 0.14s;
+  transition: background 0.14s, color 0.14s;
+}
+
+body.redsheet-plain .cloze-blank {
+  display: inline;
+  padding: 0;
+  margin: 0;
+  border-radius: 0;
+  font-weight: inherit;
+  color: inherit;
+  background: transparent;
 }
 
 body.redsheet-on .cloze-blank {
@@ -319,6 +335,12 @@ body.redsheet-on .cloze-blank.revealed .cloze-inner {
 }
 
 body.input-cloze-hide .cloze-blank {
+  display: inline-block;
+  padding: 1px 7px;
+  margin: 0 2px;
+  border-radius: 6px;
+  font-weight: 700;
+  color: var(--wrong);
   background: var(--redsheet);
   cursor: pointer;
 }

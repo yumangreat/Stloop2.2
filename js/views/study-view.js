@@ -9,7 +9,9 @@ import {
   pushUndo,
   popUndo,
   clearUndo,
-  recordDailyActivity
+  recordDailyActivity,
+  normalizeRedsheetMode,
+  cycleRedsheetMode
 } from '../store.js';
 import {
   buildMemorizeQueue,
@@ -1251,7 +1253,7 @@ export function createStudyView(ctx) {
       onSwipeDownUndo: () => performUndoOrPrev(),
       onTapFlip: () => flipCard(),
       onTapCloze: (clozeEl) => {
-        if (ctx.settings.redsheet && !(ctx.settings.format === 'input' && !session.answeredCurrent)) {
+        if (normalizeRedsheetMode(ctx.settings.redsheet) === 'hide' && !(ctx.settings.format === 'input' && !session.answeredCurrent)) {
           clozeEl.classList.toggle('revealed');
           ctx.haptic(8);
           return true;
@@ -1265,7 +1267,7 @@ export function createStudyView(ctx) {
     $('btn-exit-study')?.addEventListener('click', exit);
 
     $('btn-study-redsheet')?.addEventListener('click', () => {
-      ctx.settings.redsheet = !ctx.settings.redsheet;
+      ctx.settings.redsheet = cycleRedsheetMode(ctx.settings.redsheet);
       ctx.savePreferences();
       ctx.haptic(8);
       ctx.applyThemeAndRedsheet();

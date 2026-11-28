@@ -239,7 +239,7 @@
   grid-template-columns: repeat(4, 1fr);
 }
 
-.fmt-seg-btn, .test-count-btn, .test-grading-btn {
+.fmt-seg-btn, .test-count-btn, .test-grading-btn, .redsheet-seg-btn {
   padding: 9px 4px;
   border: none;
   border-radius: 9px;
@@ -247,6 +247,7 @@
   color: var(--text-sub);
   font-size: 0.83rem;
   font-weight: 700;
+  transition: background 0.14s, color 0.14s;
 }
 
 .fmt-seg-btn.active,
@@ -254,6 +255,21 @@
 .test-grading-btn.active {
   background: var(--brand);
   color: #ffffff;
+}
+
+.redsheet-seg-btn.active[data-redsheet="hide"] {
+  background: var(--wrong);
+  color: #ffffff;
+}
+
+.redsheet-seg-btn.active[data-redsheet="mark"] {
+  background: var(--wrong-soft);
+  color: var(--wrong);
+}
+
+.redsheet-seg-btn.active[data-redsheet="plain"] {
+  background: var(--text);
+  color: var(--surface);
 }
 
 /* Switch List */
@@ -319,9 +335,6 @@
   background: var(--cta);
 }
 
-#opt-redsheet.ios-switch:checked {
-  background: var(--wrong);
-}
 
 .ios-switch:checked::after {
   transform: translateX(18px);

@@ -71,10 +71,22 @@
   transition: background 0.14s, color 0.14s, border-color 0.14s;
 }
 
-.redsheet-toggle-btn.active {
+.redsheet-toggle-btn.mode-hide {
   background: var(--wrong);
   border-color: var(--wrong);
   color: #ffffff;
+}
+
+.redsheet-toggle-btn.mode-mark {
+  background: var(--wrong-soft);
+  border-color: rgba(225, 29, 72, 0.28);
+  color: var(--wrong);
+}
+
+.redsheet-toggle-btn.mode-plain {
+  background: var(--surface);
+  border-color: var(--border);
+  color: var(--muted);
 }
 
 .study-tools {

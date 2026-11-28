@@ -226,15 +226,20 @@
           <input type="checkbox" id="opt-shuffle" class="ios-switch">
         </label>
 
-        <label class="switch-row" for="opt-redsheet">
-          <span class="switch-title">赤シート</span>
-          <input type="checkbox" id="opt-redsheet" class="ios-switch">
-        </label>
-
         <label class="switch-row hidden" id="row-opt-test-timer" for="opt-test-timer">
           <span class="switch-title">経過時間を表示</span>
           <input type="checkbox" id="opt-test-timer" class="ios-switch">
         </label>
+      </div>
+
+      <!-- 赤シート表示モード（3択：隠す / 赤文字 / 装飾なし） -->
+      <div class="group-block">
+        <div class="group-heading">赤シート</div>
+        <div class="format-segment" role="group" aria-label="赤シート表示モード">
+          <button type="button" class="redsheet-seg-btn" data-redsheet="hide">隠す</button>
+          <button type="button" class="redsheet-seg-btn active" data-redsheet="mark">赤文字</button>
+          <button type="button" class="redsheet-seg-btn" data-redsheet="plain">装飾なし</button>
+        </div>
       </div>
 
       <!-- 詳細設定（折りたたみ） -->
@@ -278,7 +283,7 @@
     <!-- タブ2: 一覧シート -->
     <section id="panel-sheet" class="tab-panel">
       <div class="sheet-toolbar no-print">
-        <button type="button" id="sheet-redsheet-toggle" class="pill-action-btn rose">赤シート</button>
+        <button type="button" id="sheet-redsheet-toggle" class="pill-action-btn rose">赤シート：赤文字</button>
         <button type="button" id="btn-print-sheet" class="pill-action-btn">印刷 / PDF</button>
       </div>
       <div id="sheet-list" class="sheet-container"></div>
@@ -393,7 +398,7 @@
         <span id="study-timer-pill" class="timer-pill hidden">00:00</span>
 
         <div class="study-tools">
-          <button type="button" id="btn-study-redsheet" class="redsheet-toggle-btn" title="赤シート切替">赤シート</button>
+          <button type="button" id="btn-study-redsheet" class="redsheet-toggle-btn mode-mark" title="赤シート切替（隠す / 赤文字 / 装飾なし）">赤文字</button>
           <button type="button" id="btn-undo" class="study-nav-btn undo-btn" title="1つ戻る" aria-label="1つ戻る">
             <svg class="ic sm" viewBox="0 0 24 24"><polyline points="9 14 4 9 9 4"/><path d="M20 20v-7a4 4 0 0 0-4-4H4"/></svg>
           </button>

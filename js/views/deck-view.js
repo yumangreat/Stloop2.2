@@ -1,6 +1,6 @@
 import { ICONS } from '../icons.js';
 import { renderContent, escapeHtml, DEFAULT_UNORDERED_DELIMITERS } from '../math-renderer.js';
-import { normalizeCard, normalizeTestCount } from '../store.js';
+import { normalizeCard, normalizeTestCount, normalizeRedsheetMode, cycleRedsheetMode } from '../store.js';
 import {
   getFilteredCards,
   getValidSavedSession,
@@ -97,8 +97,10 @@ export function createDeckView(ctx) {
     if (revEl) revEl.checked = Boolean(s.reverse);
     const shufEl = $('opt-shuffle');
     if (shufEl) shufEl.checked = Boolean(s.shuffle);
-    const redEl = $('opt-redsheet');
-    if (redEl) redEl.checked = Boolean(s.redsheet);
+    const redMode = normalizeRedsheetMode(s.redsheet);
+    document.querySelectorAll('.redsheet-seg-btn').forEach((b) => {
+      b.classList.toggle('active', b.dataset.redsheet === redMode);
+    });
     const timerEl = $('opt-test-timer');
     if (timerEl) timerEl.checked = Boolean(s.testTimer);
 
@@ -548,11 +550,13 @@ export function createDeckView(ctx) {
       updateStartButton();
     });
 
-    $('opt-redsheet')?.addEventListener('change', (e) => {
-      ctx.settings.redsheet = e.target.checked;
-      ctx.savePreferences();
-      ctx.haptic(8);
-      ctx.applyThemeAndRedsheet();
+    document.querySelectorAll('.redsheet-seg-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        ctx.settings.redsheet = normalizeRedsheetMode(btn.dataset.redsheet);
+        ctx.savePreferences();
+        ctx.haptic(8);
+        ctx.applyThemeAndRedsheet();
+      });
     });
 
     $('opt-test-timer')?.addEventListener('change', (e) => {
@@ -620,9 +624,18 @@ export function createDeckView(ctx) {
 
     // Sheet tab
     $('sheet-redsheet-toggle')?.addEventListener('click', () => {
-      ctx.settings.redsheet = !ctx.settings.redsheet;
+      ctx.settings.redsheet = cycleRedsheetMode(ctx.settings.redsheet);
       ctx.savePreferences();
+      ctx.haptic(8);
       ctx.applyThemeAndRedsheet();
+    });
+    $('sheet-list')?.addEventListener('click', (e) => {
+      if (normalizeRedsheetMode(ctx.settings.redsheet) !== 'hide') return;
+      const cloze = e.target.closest('.cloze-blank');
+      if (cloze) {
+        cloze.classList.toggle('revealed');
+        ctx.haptic(8);
+      }
     });
     $('btn-print-sheet')?.addEventListener('click', () => {
       const deck = ctx.getActiveDeck();

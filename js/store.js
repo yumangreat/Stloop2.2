@@ -25,6 +25,19 @@ export function normalizeTestCount(val) {
   return '10';
 }
 
+export function normalizeRedsheetMode(val) {
+  if (val === true || val === 'hide') return 'hide';
+  if (val === 'plain') return 'plain';
+  return 'mark';
+}
+
+export function cycleRedsheetMode(val) {
+  const cur = normalizeRedsheetMode(val);
+  if (cur === 'hide') return 'mark';
+  if (cur === 'mark') return 'plain';
+  return 'hide';
+}
+
 export function defaultPreferences() {
   return {
     studyType: 'memorize', // 'memorize' | 'test'
@@ -35,7 +48,7 @@ export function defaultPreferences() {
     filterWrong: false,
     reverse: false,
     shuffle: false,
-    redsheet: false,
+    redsheet: 'mark', // 'hide' | 'mark' | 'plain'
     testCount: '10',       // 'ALL' or positive integer string
     testGrading: 'instant',// 'instant' | 'batch'
     testTimer: false
@@ -148,6 +161,7 @@ function hydrateData(parsed) {
   if (!['flip', 'choice', 'input'].includes(prefs.format)) prefs.format = 'flip';
   prefs.filterFavorites = Boolean(prefs.filterFavorites);
   prefs.filterWrong = Boolean(prefs.filterWrong);
+  prefs.redsheet = normalizeRedsheetMode(prefs.redsheet);
   prefs.testCount = normalizeTestCount(prefs.testCount);
   if (!['instant', 'batch'].includes(prefs.testGrading)) prefs.testGrading = 'instant';
 

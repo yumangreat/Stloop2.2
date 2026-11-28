@@ -48,8 +48,17 @@ export function bindCardGestures({
   let thresholdPassed = false;
   let suppressClickUntil = 0;
 
-  const isInteractive = (target) =>
-    Boolean(target && target.closest('button, input, textarea, select, .cloze-blank, .card-img'));
+  const isInteractive = (target) => {
+    if (!target) return false;
+    if (target.closest('button, input, textarea, select, .card-img')) return true;
+    if (
+      target.closest('.cloze-blank') &&
+      (document.body.classList.contains('redsheet-on') || document.body.classList.contains('input-cloze-hide'))
+    ) {
+      return true;
+    }
+    return false;
+  };
 
   cardEl.addEventListener('touchstart', (e) => {
     if (e.touches.length !== 1 || isInteractive(e.target)) return;
