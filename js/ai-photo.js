@@ -4,6 +4,8 @@ const GEMINI_KEY_STORAGE = 'studyloop_gemini_api_key_v1';
 const FALLBACK_MODELS = ['gemini-3.8-flash', 'gemini-2.5-flash', 'gemini-2.5-flash-lite'];
 const EXCLUDED_MODEL_RE = /embedding|imagen|veo|tts|audio|live|robotics|aqa|computer-use|deep-research|learnlm|gemma|gemini-1\.|gemini-2\.0/i;
 
+export const MAX_AI_REQUEST_BYTES = 19.5 * 1024 * 1024; // Safety margin under Gemini 20MB inline limit
+
 const cachedModelsByKey = new Map();
 
 export function loadGeminiApiKey() {
@@ -52,7 +54,7 @@ export function buildExternalAiPrompt({
 
   if (mode === 'csv') {
     return [
-      '添付した画像・資料の内容から、暗記アプリ「StudyLoop」でそのまま読み込めるテスト対策用のCSVファイルを作成してください。',
+      '添付した画像・PDF・資料の内容から、暗記アプリ「StudyLoop」でそのまま読み込めるテスト対策用のCSVファイルを作成してください。',
       '',
       '【作成ルール】',
       `・${styleRule}`,
@@ -106,9 +108,11 @@ export function compressPhotoForAi(file, maxSide = 1600, quality = 0.85) {
         const dataUrl = canvas.toDataURL('image/jpeg', quality);
         const base64 = dataUrl.split(',')[1] || '';
         resolve({
+          kind: 'image',
           name: file.name || 'photo.jpg',
           mimeType: 'image/jpeg',
           base64,
+          byteSize: Math.ceil((base64.length * 3) / 4),
           previewUrl: dataUrl
         });
       };
@@ -116,6 +120,62 @@ export function compressPhotoForAi(file, maxSide = 1600, quality = 0.85) {
     };
     reader.readAsDataURL(file);
   });
+}
+
+function readPdfForAi(file) {
+  return new Promise((resolve, reject) => {
+    if (file.size > 14 * 1024 * 1024) {
+      reject(new Error(`「${file.name}」が大きすぎます（PDFは1ファイル約14MBまで対応）`));
+      return;
+    }
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('PDFファイルの読み込みに失敗しました'));
+    reader.onload = () => {
+      const dataUrl = String(reader.result || '');
+      const base64 = dataUrl.split(',')[1] || '';
+      if (!base64) {
+        reject(new Error('PDFデータが空です'));
+        return;
+      }
+      resolve({
+        kind: 'pdf',
+        name: file.name || 'document.pdf',
+        mimeType: 'application/pdf',
+        base64,
+        byteSize: file.size || Math.ceil((base64.length * 3) / 4),
+        previewUrl: ''
+      });
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
+export async function prepareAttachmentForAi(file, { currentCount = 0 } = {}) {
+  const name = String(file?.name || '');
+  const type = String(file?.type || '').toLowerCase();
+  const isPdf = type === 'application/pdf' || /\.pdf$/i.test(name);
+  const isImage = type.startsWith('image/') || /\.(jpe?g|png|webp|gif|bmp|heic|heif)$/i.test(name);
+
+  if (isPdf) {
+    return readPdfForAi(file);
+  }
+  if (isImage) {
+    let maxSide = 1600;
+    let quality = 0.85;
+    if (currentCount >= 12) {
+      maxSide = 1100;
+      quality = 0.72;
+    } else if (currentCount >= 6) {
+      maxSide = 1300;
+      quality = 0.78;
+    }
+    return compressPhotoForAi(file, maxSide, quality);
+  }
+  throw new Error(`「${name || '選択ファイル'}」は未対応の形式です（画像またはPDFを選択してください）`);
+}
+
+export function estimateAttachmentsPayloadBytes(items) {
+  return (items || []).reduce((sum, item) => sum + (item?.base64?.length || 0), 0);
 }
 
 function parseAiCardsJson(rawText) {
@@ -210,7 +270,7 @@ export async function generateCardsFromPhotos({
   const key = String(apiKey || '').trim();
   if (!key) throw new Error('Gemini APIキーを入力してください。');
   if (!Array.isArray(photos) || photos.length === 0) {
-    throw new Error('写真を1枚以上選択してください。');
+    throw new Error('写真またはPDFを1つ以上選択してください。');
   }
 
   const rawDelims = typeof unorderedDelimiters === 'string' && unorderedDelimiters.trim()
@@ -223,7 +283,7 @@ export async function generateCardsFromPhotos({
     : '';
 
   const systemInstruction = [
-    'あなたは優秀な学習教材作成アシスタントです。添付された写真（プリント・教科書・ノート等）から暗記カードを作成してください。',
+    'あなたは優秀な学習教材作成アシスタントです。添付された写真やPDF資料（プリント・教科書・ノート等）から暗記カードを作成してください。',
     getStyleInstruction(style),
     '重要語句や公式は必ず【 】で囲んでください。' + unorderedRule,
     '数式や化学式はKaTeX対応のLaTeX形式（インラインは $...$ 、ブロックは $$...$$ ）で記述してください。',
@@ -249,6 +309,11 @@ export async function generateCardsFromPhotos({
     }
   };
 
+  const payloadStr = JSON.stringify(body);
+  if (new Blob([payloadStr]).size > MAX_AI_REQUEST_BYTES) {
+    throw new Error('添付データの合計サイズが上限（約20MB）を超えています。枚数を減らすか、何回かに分けて送信してください。');
+  }
+
   const candidateModels = await resolveCandidateModels(key);
   let lastErr = null;
   let sawQuotaErr = false;
@@ -259,7 +324,7 @@ export async function generateCardsFromPhotos({
       const res = await fetch(endpoint, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body)
+        body: payloadStr
       });
       const json = await res.json().catch(() => ({}));
       if (!res.ok) {
@@ -267,6 +332,9 @@ export async function generateCardsFromPhotos({
         const lowerMsg = apiMsg.toLowerCase();
         if ((res.status === 400 || res.status === 403) && lowerMsg.includes('api key')) {
           throw new Error('APIキーが無効です。Google AI Studio のキーを確認してください。');
+        }
+        if (res.status === 413 || lowerMsg.includes('request payload size exceeds')) {
+          throw new Error('送信サイズが上限（約20MB）を超えました。ファイルを減らすか分割してお試しください。');
         }
         const isModelUnavailable =
           res.status === 404 ||
@@ -290,12 +358,17 @@ export async function generateCardsFromPhotos({
       const text = json?.candidates?.[0]?.content?.parts?.map((pt) => pt.text || '').join('') || '';
       const cards = parseAiCardsJson(text);
       if (cards.length === 0) {
-        throw new Error('画像から問題を作成できませんでした。文字が鮮明な写真でお試しください。');
+        throw new Error('資料から問題を作成できませんでした。文字が鮮明な写真やPDFでお試しください。');
       }
       return { cards, model };
     } catch (err) {
       lastErr = err;
-      if (err.message && (err.message.includes('APIキーが無効') || err.message.includes('画像から問題'))) {
+      if (
+        err.message &&
+        (err.message.includes('APIキーが無効') ||
+          err.message.includes('資料から問題') ||
+          err.message.includes('上限（約20MB）'))
+      ) {
         throw err;
       }
     }

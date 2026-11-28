@@ -1,20 +1,28 @@
 import { escapeHtml } from '../math-renderer.js';
 import { normalizeCard } from '../store.js';
 import {
+  MAX_AI_REQUEST_BYTES,
   loadGeminiApiKey,
   saveGeminiApiKey,
   buildExternalAiPrompt,
-  compressPhotoForAi,
+  prepareAttachmentForAi,
+  estimateAttachmentsPayloadBytes,
   generateCardsFromPhotos
 } from '../ai-photo.js';
 import { showAlert, showPrompt, showToast } from './modal.js';
 
 const $ = (id) => document.getElementById(id);
 
+function formatSizeMb(bytes) {
+  const mb = bytes / (1024 * 1024);
+  if (mb < 0.1) return `${Math.max(1, Math.round(bytes / 1024))} KB`;
+  return `${mb.toFixed(1)} MB`;
+}
+
 export function createAiPhotoView(ctx) {
   let activeTab = 'direct'; // 'direct' | 'external'
   let styleMode = 'cloze';  // 'cloze' | 'qa' | 'vocab'
-  let selectedPhotos = [];  // [{ name, mimeType, base64, previewUrl }]
+  let selectedFiles = [];   // [{ kind: 'image'|'pdf', name, mimeType, base64, byteSize, previewUrl }]
   let draftCards = [];      // [{ category, front, back, hint, selected }]
   let isGenerating = false;
 
@@ -47,28 +55,74 @@ export function createAiPhotoView(ctx) {
     clearBtn?.classList.toggle('hidden', !key);
   }
 
-  function renderPhotoThumbnails() {
+  function renderAttachments() {
     const list = $('ai-photo-preview-list');
+    const meta = $('ai-attachment-meta');
+    const summary = $('ai-attachment-summary');
     if (!list) return;
+
     list.innerHTML = '';
-    if (selectedPhotos.length === 0) {
+    if (selectedFiles.length === 0) {
       list.classList.add('hidden');
+      meta?.classList.add('hidden');
       return;
     }
+
     list.classList.remove('hidden');
-    selectedPhotos.forEach((p, idx) => {
+    meta?.classList.remove('hidden');
+
+    const payloadBytes = estimateAttachmentsPayloadBytes(selectedFiles);
+    const isNearLimit = payloadBytes > MAX_AI_REQUEST_BYTES;
+    if (summary) {
+      summary.textContent = isNearLimit
+        ? `${selectedFiles.length}件（送信サイズ ${formatSizeMb(payloadBytes)}・20MB超過の恐れ）`
+        : `${selectedFiles.length}件選択中（送信サイズ ${formatSizeMb(payloadBytes)}）`;
+      summary.classList.toggle('ai-size-warn', isNearLimit);
+    }
+
+    selectedFiles.forEach((item, idx) => {
       const chip = document.createElement('div');
-      chip.className = 'ai-photo-thumb';
-      chip.innerHTML = `
-        <img src="${p.previewUrl}" alt="${escapeHtml(p.name)}">
-        <button type="button" class="ai-photo-remove" aria-label="削除">×</button>
-      `;
+      if (item.kind === 'pdf') {
+        chip.className = 'ai-photo-thumb ai-pdf-thumb';
+        chip.title = item.name;
+        chip.innerHTML = `
+          <span class="ai-pdf-badge">PDF</span>
+          <span class="ai-pdf-name">${escapeHtml(item.name)}</span>
+          <button type="button" class="ai-photo-remove" aria-label="削除">×</button>
+        `;
+      } else {
+        chip.className = 'ai-photo-thumb';
+        chip.innerHTML = `
+          <img src="${item.previewUrl}" alt="${escapeHtml(item.name)}">
+          <button type="button" class="ai-photo-remove" aria-label="削除">×</button>
+        `;
+      }
       chip.querySelector('.ai-photo-remove')?.addEventListener('click', () => {
-        selectedPhotos.splice(idx, 1);
-        renderPhotoThumbnails();
+        selectedFiles.splice(idx, 1);
+        renderAttachments();
       });
       list.appendChild(chip);
     });
+  }
+
+  async function handleFilesAdded(fileList) {
+    const files = Array.from(fileList || []);
+    if (files.length === 0) return;
+
+    let addedCount = 0;
+    for (const file of files) {
+      try {
+        const item = await prepareAttachmentForAi(file, { currentCount: selectedFiles.length });
+        selectedFiles.push(item);
+        addedCount += 1;
+      } catch (err) {
+        showToast(err.message || 'ファイルの読み込みに失敗しました');
+      }
+    }
+    if (addedCount > 0) {
+      ctx.haptic(8);
+    }
+    renderAttachments();
   }
 
   function renderDraftCards() {
@@ -154,7 +208,7 @@ export function createAiPhotoView(ctx) {
     switchTab(initialTab);
     syncStyleButtons();
     renderKeyState();
-    renderPhotoThumbnails();
+    renderAttachments();
     renderDraftCards();
     $('ai-photo-modal')?.classList.remove('hidden');
   }
@@ -166,7 +220,7 @@ export function createAiPhotoView(ctx) {
   function bindEvents() {
     $('btn-open-ai-photo')?.addEventListener('click', () => {
       ctx.haptic(8);
-      open(loadGeminiApiKey() ? 'direct' : 'direct');
+      open('direct');
     });
     $('btn-ai-photo-close')?.addEventListener('click', close);
     $('ai-photo-modal')?.addEventListener('click', (e) => {
@@ -204,27 +258,21 @@ export function createAiPhotoView(ctx) {
       showToast('APIキーを削除しました');
     });
 
-    $('ai-photo-file-input')?.addEventListener('change', async (e) => {
-      const files = Array.from(e.target.files || []);
+    $('ai-camera-file-input')?.addEventListener('change', async (e) => {
+      const files = e.target.files;
+      await handleFilesAdded(files);
       e.target.value = '';
-      if (files.length === 0) return;
+    });
 
-      const remaining = Math.max(0, 6 - selectedPhotos.length);
-      if (remaining === 0) {
-        showToast('写真は1回あたり最大6枚までです');
-        return;
-      }
+    $('ai-photo-file-input')?.addEventListener('change', async (e) => {
+      const files = e.target.files;
+      await handleFilesAdded(files);
+      e.target.value = '';
+    });
 
-      const toProcess = files.slice(0, remaining);
-      for (const file of toProcess) {
-        try {
-          const item = await compressPhotoForAi(file);
-          selectedPhotos.push(item);
-        } catch (err) {
-          showToast(err.message || '写真の読み込みに失敗しました');
-        }
-      }
-      renderPhotoThumbnails();
+    $('btn-ai-clear-files')?.addEventListener('click', () => {
+      selectedFiles = [];
+      renderAttachments();
     });
 
     $('btn-ai-generate')?.addEventListener('click', async () => {
@@ -239,8 +287,8 @@ export function createAiPhotoView(ctx) {
         saveGeminiApiKey(inputVal);
         renderKeyState();
       }
-      if (selectedPhotos.length === 0) {
-        showToast('まずは写真を選択してください');
+      if (selectedFiles.length === 0) {
+        showToast('まずは写真またはPDFを選択してください');
         return;
       }
 
@@ -248,14 +296,14 @@ export function createAiPhotoView(ctx) {
       const btn = $('btn-ai-generate');
       if (btn) {
         btn.disabled = true;
-        btn.textContent = 'AIが写真を解析中...';
+        btn.textContent = 'AIが資料を解析中...';
       }
 
       try {
         const extraNote = ($('ai-extra-note')?.value || '').trim();
         const { cards } = await generateCardsFromPhotos({
           apiKey,
-          photos: selectedPhotos,
+          photos: selectedFiles,
           style: styleMode,
           extraNote,
           unorderedEnabled: ctx.appData.unorderedEnabled !== false,
@@ -304,9 +352,9 @@ export function createAiPhotoView(ctx) {
       deck.cards.push(...chosen);
       ctx.save();
       ctx.refreshDeckAfterAiImport();
-      selectedPhotos = [];
+      selectedFiles = [];
       draftCards = [];
-      renderPhotoThumbnails();
+      renderAttachments();
       renderDraftCards();
       close();
       ctx.haptic(14);

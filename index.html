@@ -305,9 +305,9 @@
     <!-- タブ4: 追加・CSV管理 -->
     <section id="panel-manage" class="tab-panel">
       <div class="group-block">
-        <div class="group-heading">写真・AIから単語帳を作成</div>
+        <div class="group-heading">写真・PDF・AIから単語帳を作成</div>
         <button type="button" id="btn-open-ai-photo" class="solid-action-btn primary" style="width: 100%;">
-          写真からAI自動作成 / 外部AIプロンプト
+          写真・PDFからAI自動作成 / 外部AIプロンプト
         </button>
       </div>
 
@@ -816,7 +816,7 @@
   <div id="ai-photo-modal" class="modal-backdrop hidden">
     <div class="modal-card wide">
       <div class="modal-header-row">
-        <div class="modal-title">写真・AIから単語帳を作成</div>
+        <div class="modal-title">写真・PDF・AIから単語帳を作成</div>
         <button type="button" id="btn-ai-photo-close" class="modal-close-btn" aria-label="閉じる">
           <svg class="ic sm" viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
         </button>
@@ -852,10 +852,20 @@
         </div>
 
         <div class="form-stack">
-          <label class="outline-full-btn file-trigger" style="text-align: center;">
-            写真を選択 / カメラで撮影（最大6枚）
-            <input type="file" id="ai-photo-file-input" accept="image/*" multiple hidden>
-          </label>
+          <div class="grid-2">
+            <label class="outline-full-btn file-trigger ai-upload-btn">
+              カメラで撮る
+              <input type="file" id="ai-camera-file-input" accept="image/*" capture="environment" hidden>
+            </label>
+            <label class="outline-full-btn file-trigger ai-upload-btn">
+              写真 / PDF を選ぶ
+              <input type="file" id="ai-photo-file-input" accept="image/*,application/pdf,.pdf" multiple hidden>
+            </label>
+          </div>
+          <div id="ai-attachment-meta" class="ai-attachment-meta hidden">
+            <span id="ai-attachment-summary" class="muted-small"></span>
+            <button type="button" id="btn-ai-clear-files" class="mini-link-btn danger-link">すべて削除</button>
+          </div>
           <div id="ai-photo-preview-list" class="ai-photo-preview-list hidden"></div>
           <input type="text" id="ai-extra-note" class="clean-input" placeholder="追加の指示（任意：例「太字の用語だけ問題にして」）">
           <button type="button" id="btn-ai-generate" class="solid-action-btn primary" style="width: 100%;">AIで問題を生成</button>
