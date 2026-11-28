@@ -22,6 +22,7 @@ export function createHomeView(ctx) {
     grading: 'instant',
     filterFavorites: false,
     filterWrong: false,
+    filterUnstudied: false,
     timer: false
   };
   let suppressCardClickUntil = 0;
@@ -457,6 +458,7 @@ export function createHomeView(ctx) {
     });
     if ($('opt-ft-fav')) $('opt-ft-fav').checked = Boolean(folderTestCfg.filterFavorites);
     if ($('opt-ft-wrong')) $('opt-ft-wrong').checked = Boolean(folderTestCfg.filterWrong);
+    if ($('opt-ft-unstudied')) $('opt-ft-unstudied').checked = Boolean(folderTestCfg.filterUnstudied);
     if ($('opt-ft-timer')) $('opt-ft-timer').checked = Boolean(folderTestCfg.timer);
 
     const pool = vDeck
@@ -464,7 +466,8 @@ export function createHomeView(ctx) {
           category: 'ALL',
           studyType: 'test',
           filterFavorites: folderTestCfg.filterFavorites,
-          filterWrong: folderTestCfg.filterWrong
+          filterWrong: folderTestCfg.filterWrong,
+          filterUnstudied: folderTestCfg.filterUnstudied
         })
       : [];
     const targetCount = folderTestCfg.count === 'ALL'
@@ -646,6 +649,7 @@ export function createHomeView(ctx) {
     });
     $('opt-ft-fav')?.addEventListener('change', (e) => { folderTestCfg.filterFavorites = e.target.checked; syncFolderTestModalUI(); });
     $('opt-ft-wrong')?.addEventListener('change', (e) => { folderTestCfg.filterWrong = e.target.checked; syncFolderTestModalUI(); });
+    $('opt-ft-unstudied')?.addEventListener('change', (e) => { folderTestCfg.filterUnstudied = e.target.checked; syncFolderTestModalUI(); });
     $('opt-ft-timer')?.addEventListener('change', (e) => { folderTestCfg.timer = e.target.checked; });
     $('btn-ft-start')?.addEventListener('click', () => {
       const vDeck = buildFolderVirtualDeck(folderTestCfg.folderId);
@@ -657,6 +661,7 @@ export function createHomeView(ctx) {
         testGrading: folderTestCfg.grading,
         filterFavorites: folderTestCfg.filterFavorites,
         filterWrong: folderTestCfg.filterWrong,
+        filterUnstudied: folderTestCfg.filterUnstudied,
         testTimer: folderTestCfg.timer
       });
     });

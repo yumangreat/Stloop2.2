@@ -98,6 +98,8 @@ export function createDeckView(ctx) {
     if (favEl) favEl.checked = Boolean(s.filterFavorites);
     const wrongEl = $('opt-filter-wrong');
     if (wrongEl) wrongEl.checked = Boolean(s.filterWrong);
+    const unstudiedEl = $('opt-filter-unstudied');
+    if (unstudiedEl) unstudiedEl.checked = Boolean(s.filterUnstudied);
     const revEl = $('opt-reverse');
     if (revEl) revEl.checked = Boolean(s.reverse);
     const shufEl = $('opt-shuffle');
@@ -108,6 +110,10 @@ export function createDeckView(ctx) {
     });
     const timerEl = $('opt-test-timer');
     if (timerEl) timerEl.checked = Boolean(s.testTimer);
+    const qTimerVal = String(Number(s.questionTimerSec || 0));
+    document.querySelectorAll('.qtimer-seg-btn').forEach((b) => {
+      b.classList.toggle('active', String(b.dataset.qtimer) === qTimerVal);
+    });
 
     syncUnorderedOptionUI();
   }
@@ -629,6 +635,23 @@ export function createDeckView(ctx) {
       ctx.savePreferences();
       ctx.haptic(8);
       updateStartButton();
+    });
+
+    $('opt-filter-unstudied')?.addEventListener('change', (e) => {
+      ctx.settings.filterUnstudied = e.target.checked;
+      ctx.savePreferences();
+      ctx.haptic(8);
+      updateStartButton();
+    });
+
+    document.querySelectorAll('.qtimer-seg-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const sec = Number(btn.dataset.qtimer || 0);
+        ctx.settings.questionTimerSec = [0, 5, 10, 15].includes(sec) ? sec : 0;
+        ctx.savePreferences();
+        ctx.haptic(8);
+        syncControlsFromSettings();
+      });
     });
 
     $('opt-reverse')?.addEventListener('change', (e) => {

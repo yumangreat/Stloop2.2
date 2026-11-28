@@ -90,6 +90,62 @@ export function createStudyView(ctx) {
   function clearPendingTimers() {
     pendingTimers.forEach((id) => clearTimeout(id));
     pendingTimers.clear();
+    stopQuestionTimer();
+  }
+
+  let questionTimerInterval = null;
+
+  function stopQuestionTimer() {
+    if (questionTimerInterval) {
+      clearInterval(questionTimerInterval);
+      questionTimerInterval = null;
+    }
+    const wrap = $('qtimer-bar-wrap');
+    const fill = $('qtimer-bar-fill');
+    if (wrap) wrap.classList.add('hidden');
+    if (fill) {
+      fill.style.width = '100%';
+      fill.classList.remove('is-warn', 'is-danger');
+    }
+  }
+
+  function startQuestionTimerIfEnabled() {
+    stopQuestionTimer();
+    const limitSec = Number(ctx.settings.questionTimerSec || 0);
+    if (!session.active || limitSec <= 0 || session.isFlipped || session.answeredCurrent) return;
+
+    const wrap = $('qtimer-bar-wrap');
+    const fill = $('qtimer-bar-fill');
+    if (wrap) wrap.classList.remove('hidden');
+    if (fill) {
+      fill.style.width = '100%';
+      fill.classList.remove('is-warn', 'is-danger');
+    }
+
+    const startedAt = Date.now();
+    const totalMs = limitSec * 1000;
+
+    questionTimerInterval = setInterval(() => {
+      if (!session.active || session.answeredCurrent || (ctx.settings.format === 'flip' && session.isFlipped)) {
+        stopQuestionTimer();
+        return;
+      }
+      const elapsed = Date.now() - startedAt;
+      const ratio = Math.max(0, 1 - elapsed / totalMs);
+      if (fill) {
+        fill.style.width = `${(ratio * 100).toFixed(1)}%`;
+        fill.classList.toggle('is-warn', ratio <= 0.4 && ratio > 0.18);
+        fill.classList.toggle('is-danger', ratio <= 0.18);
+      }
+      if (elapsed >= totalMs) {
+        clearInterval(questionTimerInterval);
+        questionTimerInterval = null;
+        ctx.haptic(14);
+        if (ctx.settings.format === 'flip' && !session.isFlipped) {
+          flipCard(true);
+        }
+      }
+    }, 80);
   }
 
   function stopTestTimer() {
@@ -169,6 +225,7 @@ export function createStudyView(ctx) {
       category: ctx.settings.category,
       filterFavorites: Boolean(ctx.settings.filterFavorites),
       filterWrong: Boolean(ctx.settings.filterWrong),
+      filterUnstudied: Boolean(ctx.settings.filterUnstudied),
       reverse: ctx.settings.reverse,
       shuffle: ctx.settings.shuffle,
       phase: session.phase,
@@ -309,6 +366,7 @@ export function createStudyView(ctx) {
         ctx.settings.testGrading = testOptions.testGrading || 'instant';
         ctx.settings.filterFavorites = Boolean(testOptions.filterFavorites);
         ctx.settings.filterWrong = Boolean(testOptions.filterWrong);
+        ctx.settings.filterUnstudied = Boolean(testOptions.filterUnstudied);
         ctx.settings.testTimer = Boolean(testOptions.testTimer);
       }
     } else if (!customCardIds) {
@@ -541,6 +599,7 @@ export function createStudyView(ctx) {
     if (session.kind === 'memorize') {
       persistCurrentSession(true);
     }
+    startQuestionTimerIfEnabled();
   }
 
   function flipCard(forceState) {
@@ -548,6 +607,7 @@ export function createStudyView(ctx) {
     if (isBatchTest() && fmt !== 'flip') return;
     if (fmt !== 'flip' && fmt !== 'input') return;
     stopSpeech();
+    stopQuestionTimer();
     session.isFlipped = typeof forceState === 'boolean' ? forceState : !session.isFlipped;
     $('card-flipper').classList.toggle('is-flipped', session.isFlipped);
     if (session.kind === 'memorize') persistCurrentSession(true);
@@ -606,6 +666,7 @@ export function createStudyView(ctx) {
       btn.addEventListener('click', () => {
         if (session.answeredCurrent) return;
         session.answeredCurrent = true;
+        stopQuestionTimer();
         const isCorrect = optText === correctLabel;
 
         if (batch) {
@@ -832,6 +893,7 @@ export function createStudyView(ctx) {
     const card = getCurrentCard();
     if (!card || session.answeredCurrent) return;
     session.answeredCurrent = true;
+    stopQuestionTimer();
 
     document.body.classList.remove('input-cloze-hide');
 
@@ -967,6 +1029,7 @@ export function createStudyView(ctx) {
   }
 
   function recordAnswer(isCorrect, meta = null) {
+    stopQuestionTimer();
     const card = getCurrentCard();
     if (!card) return;
 
@@ -1017,6 +1080,8 @@ export function createStudyView(ctx) {
         correctCount: card.correctCount,
         wrongCount: card.wrongCount,
         srsLevel: card.srsLevel,
+        ease: card.ease,
+        interval: card.interval,
         nextReview: card.nextReview
       }
     });

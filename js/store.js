@@ -46,9 +46,11 @@ export function defaultPreferences() {
     category: 'ALL',
     filterFavorites: false,
     filterWrong: false,
+    filterUnstudied: false,
     reverse: false,
     shuffle: false,
     redsheet: 'mark', // 'hide' | 'mark' | 'plain'
+    questionTimerSec: 0, // 0 | 5 | 10 | 15
     testCount: '10',       // 'ALL' or positive integer string
     testGrading: 'instant',// 'instant' | 'batch'
     testTimer: false
@@ -72,6 +74,18 @@ export function normalizeCard(raw) {
     wrongCount: Math.max(0, Number(raw.wrongCount ?? raw.wrong ?? 0) || 0),
     pinned: Boolean(raw.pinned),
     srsLevel: Math.max(0, Number(raw.srsLevel || 0) || 0),
+    ease: (() => {
+      const n = Number(raw.ease);
+      return Number.isFinite(n) && n >= 1.3 && n <= 3.0 ? Math.round(n * 100) / 100 : 2.5;
+    })(),
+    interval: (() => {
+      const iv = Number(raw.interval);
+      if (Number.isFinite(iv) && iv > 0) return Math.min(365, Math.round(iv));
+      const lvl = Math.max(0, Number(raw.srsLevel || 0) || 0);
+      if (lvl <= 0) return 0;
+      const legacy = [1, 3, 7, 14, 30, 60];
+      return legacy[Math.min(legacy.length - 1, lvl - 1)];
+    })(),
     nextReview: Math.max(0, Number(raw.nextReview || 0) || 0),
     lockedIndices: parseLocks(raw.lockedIndices),
     lockedIndicesReverse: parseLocks(raw.lockedIndicesReverse)
@@ -161,7 +175,10 @@ function hydrateData(parsed) {
   if (!['flip', 'choice', 'input'].includes(prefs.format)) prefs.format = 'flip';
   prefs.filterFavorites = Boolean(prefs.filterFavorites);
   prefs.filterWrong = Boolean(prefs.filterWrong);
+  prefs.filterUnstudied = Boolean(prefs.filterUnstudied);
   prefs.redsheet = normalizeRedsheetMode(prefs.redsheet);
+  const qt = Number(prefs.questionTimerSec || 0);
+  prefs.questionTimerSec = [0, 5, 10, 15].includes(qt) ? qt : 0;
   prefs.testCount = normalizeTestCount(prefs.testCount);
   if (!['instant', 'batch'].includes(prefs.testGrading)) prefs.testGrading = 'instant';
 

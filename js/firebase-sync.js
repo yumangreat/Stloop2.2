@@ -148,6 +148,8 @@ export function buildCloudPayload(appData) {
       wrongCount: Number(c.wrongCount || 0),
       pinned: Boolean(c.pinned),
       srsLevel: Number(c.srsLevel || 0),
+      ease: Number.isFinite(Number(c.ease)) ? Number(c.ease) : 2.5,
+      interval: Number(c.interval || 0),
       nextReview: Number(c.nextReview || 0),
       lockedIndices: Array.isArray(c.lockedIndices) ? c.lockedIndices : [],
       lockedIndicesReverse: Array.isArray(c.lockedIndicesReverse) ? c.lockedIndicesReverse : []

@@ -230,6 +230,11 @@
           <input type="checkbox" id="opt-filter-wrong" class="ios-switch">
         </label>
 
+        <label class="switch-row" for="opt-filter-unstudied">
+          <span class="switch-title">未学習のみ</span>
+          <input type="checkbox" id="opt-filter-unstudied" class="ios-switch">
+        </label>
+
         <label class="switch-row" for="opt-reverse">
           <span class="switch-title">A → Q 反転</span>
           <input type="checkbox" id="opt-reverse" class="ios-switch">
@@ -263,6 +268,16 @@
           <svg class="ic sm chevron" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"/></svg>
         </summary>
         <div class="advanced-body">
+          <div class="group-block">
+            <div class="group-heading">1問タイマー（0秒で自動めくり）</div>
+            <div class="format-segment four-col" role="group" aria-label="1問タイマー">
+              <button type="button" class="fmt-seg-btn qtimer-seg-btn active" data-qtimer="0">OFF</button>
+              <button type="button" class="fmt-seg-btn qtimer-seg-btn" data-qtimer="5">5秒</button>
+              <button type="button" class="fmt-seg-btn qtimer-seg-btn" data-qtimer="10">10秒</button>
+              <button type="button" class="fmt-seg-btn qtimer-seg-btn" data-qtimer="15">15秒</button>
+            </div>
+          </div>
+
           <div class="switch-list">
             <div class="switch-col-block">
               <label class="switch-row bare" for="opt-unordered">
@@ -461,6 +476,12 @@
           </span>
           <span id="progress-text">1 / 1</span>
           <span id="study-phase-badge" class="phase-pill"></span>
+        </div>
+      </div>
+
+      <div id="qtimer-bar-wrap" class="qtimer-bar-wrap hidden" aria-hidden="true">
+        <div class="qtimer-bar-track">
+          <div id="qtimer-bar-fill" class="qtimer-bar-fill"></div>
         </div>
       </div>
     </header>
@@ -1297,6 +1318,10 @@
           <label class="switch-row">
             <span class="switch-title">間違えた問題のみ</span>
             <input type="checkbox" id="opt-ft-wrong" class="ios-switch">
+          </label>
+          <label class="switch-row">
+            <span class="switch-title">未学習のみ</span>
+            <input type="checkbox" id="opt-ft-unstudied" class="ios-switch">
           </label>
           <label class="switch-row">
             <span class="switch-title">タイマーを表示</span>

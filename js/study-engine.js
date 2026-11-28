@@ -14,12 +14,18 @@ export function isCardWrong(card) {
   return card.wrongCount > card.correctCount || (card.wrongCount > 0 && card.srsLevel === 0);
 }
 
+export function isCardUnstudied(card) {
+  if (!card) return false;
+  return Number(card.correctCount || 0) === 0 && Number(card.wrongCount || 0) === 0;
+}
+
 export function getFilteredCards(deck, {
   category = 'ALL',
   mode = 'smart',
   studyType = 'memorize',
   filterFavorites = false,
-  filterWrong = false
+  filterWrong = false,
+  filterUnstudied = false
 }) {
   if (!deck || !Array.isArray(deck.cards)) return [];
   const now = Date.now();
@@ -27,8 +33,12 @@ export function getFilteredCards(deck, {
   if (category && category !== 'ALL') {
     list = list.filter((c) => (c.category || '一般') === category);
   }
-  if (filterFavorites || filterWrong) {
-    list = list.filter((c) => (filterFavorites && c.pinned) || (filterWrong && isCardWrong(c)));
+  if (filterFavorites || filterWrong || filterUnstudied) {
+    list = list.filter((c) =>
+      (filterFavorites && c.pinned) ||
+      (filterWrong && isCardWrong(c)) ||
+      (filterUnstudied && isCardUnstudied(c))
+    );
   }
   if (studyType === 'memorize' && mode === 'srs') {
     list = list.filter((c) => !c.nextReview || c.nextReview <= now);
@@ -115,6 +125,7 @@ export function getValidSavedSession(appData, deckId, format) {
     category: typeof raw.category === 'string' ? raw.category : 'ALL',
     filterFavorites: Boolean(raw.filterFavorites),
     filterWrong: Boolean(raw.filterWrong),
+    filterUnstudied: Boolean(raw.filterUnstudied),
     reverse: Boolean(raw.reverse),
     shuffle: Boolean(raw.shuffle),
     phase,
@@ -138,6 +149,7 @@ export function savedMatchesSettings(saved, settings) {
     saved.category === settings.category &&
     Boolean(saved.filterFavorites) === Boolean(settings.filterFavorites) &&
     Boolean(saved.filterWrong) === Boolean(settings.filterWrong) &&
+    Boolean(saved.filterUnstudied) === Boolean(settings.filterUnstudied) &&
     Boolean(saved.reverse) === Boolean(settings.reverse) &&
     Boolean(saved.shuffle) === Boolean(settings.shuffle)
   );
@@ -255,14 +267,36 @@ export function gradeClozeValues(card, userValues, appData, reverse) {
 
 export function applySrsUpdate(card, isCorrect) {
   if (!card) return;
+  const legacyIntervals = [1, 3, 7, 14, 30, 60];
+  const currentEase = Number.isFinite(Number(card.ease)) && Number(card.ease) >= 1.3 && Number(card.ease) <= 3.0
+    ? Number(card.ease)
+    : 2.5;
+  const prevLevel = Math.max(0, Number(card.srsLevel || 0));
+  const prevInterval = Number(card.interval) > 0
+    ? Number(card.interval)
+    : (prevLevel > 0 ? legacyIntervals[Math.min(legacyIntervals.length - 1, prevLevel - 1)] : 0);
+
   if (isCorrect) {
     card.correctCount += 1;
-    card.srsLevel = Math.min(6, card.srsLevel + 1);
-    const intervals = [1, 3, 7, 14, 30, 60];
-    card.nextReview = Date.now() + intervals[card.srsLevel - 1] * 86400000;
+    card.srsLevel = Math.min(20, prevLevel + 1);
+
+    let nextInterval;
+    if (card.srsLevel === 1) {
+      nextInterval = 1;
+    } else if (card.srsLevel === 2) {
+      nextInterval = Math.max(2, Math.round(3 * (currentEase / 2.5)));
+    } else {
+      nextInterval = Math.min(365, Math.max(prevInterval + 1, Math.round(prevInterval * currentEase)));
+    }
+
+    card.ease = Math.min(3.0, Math.round((currentEase + 0.1) * 100) / 100);
+    card.interval = nextInterval;
+    card.nextReview = Date.now() + nextInterval * 86400000;
   } else {
     card.wrongCount += 1;
     card.srsLevel = 0;
+    card.ease = Math.max(1.3, Math.round((currentEase - 0.25) * 100) / 100);
+    card.interval = 0;
     card.nextReview = Date.now();
   }
 }
