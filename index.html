@@ -1177,13 +1177,13 @@
           </div>
         </div>
 
-        <div class="option-list">
-          <label class="option-row">
-            <span>自動で次のフェーズを開始</span>
+        <div class="switch-list">
+          <label class="switch-row">
+            <span class="switch-title">自動で次のフェーズを開始</span>
             <input type="checkbox" id="opt-focus-auto" class="ios-switch" checked>
           </label>
-          <label class="option-row">
-            <span>休憩中はBGMを自動停止</span>
+          <label class="switch-row">
+            <span class="switch-title">休憩中はBGMを自動停止</span>
             <input type="checkbox" id="opt-focus-sync-audio" class="ios-switch">
           </label>
         </div>
@@ -1208,14 +1208,24 @@
 
         <div class="group-block">
           <div class="row-between">
-            <div class="group-heading" style="margin: 0;">手持ちの音楽（端末内保存）</div>
-            <label class="mini-link-btn file-trigger">
-              ＋ 曲を追加
-              <input type="file" id="focus-music-file-input" accept="audio/*" multiple hidden>
-            </label>
+            <div class="group-heading" style="margin: 0;">手持ちの音楽</div>
+            <div class="focus-music-head-tools">
+              <button type="button" id="btn-music-sync" class="mini-link-btn" title="クラウド同期（1曲10MB・合計150MBまで）">同期</button>
+              <label class="mini-link-btn file-trigger">
+                ＋ 曲を追加
+                <input type="file" id="focus-music-file-input" accept="audio/*" multiple hidden>
+              </label>
+            </div>
           </div>
           <div class="focus-music-box">
             <div id="focus-music-now" class="focus-music-now">音楽ファイル未登録</div>
+            <div class="focus-seek-wrap">
+              <input type="range" id="input-music-seek" class="focus-seek-slider" min="0" max="1000" value="0" disabled aria-label="再生位置">
+              <div class="focus-seek-times">
+                <span id="focus-music-cur">0:00</span>
+                <span id="focus-music-dur">0:00</span>
+              </div>
+            </div>
             <div class="focus-music-controls">
               <button type="button" id="btn-music-prev" class="solid-action-btn">⏮</button>
               <button type="button" id="btn-music-play" class="solid-action-btn primary" disabled>再生</button>
@@ -1228,6 +1238,10 @@
             <div class="focus-vol-row">
               <span>音量</span>
               <input type="range" id="input-music-vol" class="focus-vol-slider" min="0" max="100" value="65">
+            </div>
+            <div class="focus-playlist-meta">
+              <span id="focus-playlist-summary" class="muted-small"></span>
+              <span id="focus-music-sync-status" class="muted-small"></span>
             </div>
             <div id="focus-track-list" class="focus-track-list"></div>
           </div>
@@ -1275,17 +1289,17 @@
           </div>
         </div>
 
-        <div class="option-list">
-          <label class="option-row">
-            <span>★お気に入りのみ</span>
+        <div class="switch-list">
+          <label class="switch-row">
+            <span class="switch-title">★お気に入りのみ</span>
             <input type="checkbox" id="opt-ft-fav" class="ios-switch">
           </label>
-          <label class="option-row">
-            <span>間違えた問題のみ</span>
+          <label class="switch-row">
+            <span class="switch-title">間違えた問題のみ</span>
             <input type="checkbox" id="opt-ft-wrong" class="ios-switch">
           </label>
-          <label class="option-row">
-            <span>タイマーを表示</span>
+          <label class="switch-row">
+            <span class="switch-title">タイマーを表示</span>
             <input type="checkbox" id="opt-ft-timer" class="ios-switch">
           </label>
         </div>

@@ -1,7 +1,22 @@
+import {
+  collection,
+  doc,
+  getDocs,
+  setDoc,
+  updateDoc,
+  deleteDoc
+} from 'https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js';
+import { db, getCurrentUser, formatFirebaseError } from './firebase-sync.js';
+
 const FOCUS_PREFS_KEY = 'studyloop_focus_prefs_v1';
+const DELETED_TRACKS_KEY = 'studyloop_audio_deleted_ids_v1';
 const AUDIO_DB_NAME = 'StudyLoopAudioDB';
 const AUDIO_DB_VERSION = 1;
 const AUDIO_STORE = 'tracks';
+
+const CHUNK_CHARS = 700000; // Multiple of 4 (~525KB binary, safely under Firestore 1MiB limit)
+export const MAX_SYNC_TRACK_BYTES = 10 * 1024 * 1024; // 10MB per track
+export const MAX_SYNC_TOTAL_BYTES = 150 * 1024 * 1024; // 150MB total cloud budget
 
 let audioDbPromise = null;
 
@@ -14,9 +29,9 @@ function openAudioDb() {
     }
     const req = indexedDB.open(AUDIO_DB_NAME, AUDIO_DB_VERSION);
     req.onupgradeneeded = () => {
-      const db = req.result;
-      if (!db.objectStoreNames.contains(AUDIO_STORE)) {
-        db.createObjectStore(AUDIO_STORE, { keyPath: 'id' });
+      const idb = req.result;
+      if (!idb.objectStoreNames.contains(AUDIO_STORE)) {
+        idb.createObjectStore(AUDIO_STORE, { keyPath: 'id' });
       }
     };
     req.onsuccess = () => resolve(req.result);
@@ -25,11 +40,41 @@ function openAudioDb() {
   return audioDbPromise;
 }
 
+function loadDeletedTrackIds() {
+  try {
+    const raw = localStorage.getItem(DELETED_TRACKS_KEY);
+    if (!raw) return [];
+    const arr = JSON.parse(raw);
+    return Array.isArray(arr) ? arr.filter((x) => typeof x === 'string') : [];
+  } catch (_) {
+    return [];
+  }
+}
+
+function saveDeletedTrackIds(ids) {
+  try {
+    localStorage.setItem(DELETED_TRACKS_KEY, JSON.stringify(Array.from(new Set(ids))));
+  } catch (_) {}
+}
+
+function recordDeletedTrackId(id) {
+  const list = loadDeletedTrackIds();
+  if (!list.includes(id)) {
+    list.push(id);
+    saveDeletedTrackIds(list);
+  }
+}
+
+function clearDeletedTrackId(id) {
+  const list = loadDeletedTrackIds().filter((x) => x !== id);
+  saveDeletedTrackIds(list);
+}
+
 export async function listStoredTracks() {
   try {
-    const db = await openAudioDb();
+    const idb = await openAudioDb();
     return await new Promise((resolve, reject) => {
-      const tx = db.transaction(AUDIO_STORE, 'readonly');
+      const tx = idb.transaction(AUDIO_STORE, 'readonly');
       const req = tx.objectStore(AUDIO_STORE).getAll();
       req.onsuccess = () => {
         const list = (req.result || []).map((t) => ({
@@ -37,7 +82,9 @@ export async function listStoredTracks() {
           name: t.name,
           mimeType: t.mimeType,
           size: t.size || 0,
-          createdAt: t.createdAt || 0
+          createdAt: t.createdAt || 0,
+          updatedAt: t.updatedAt || t.createdAt || 0,
+          enabled: t.enabled !== false
         }));
         list.sort((a, b) => a.createdAt - b.createdAt);
         resolve(list);
@@ -50,50 +97,155 @@ export async function listStoredTracks() {
 }
 
 export async function saveAudioTrack(file) {
-  const db = await openAudioDb();
-  const id = `trk_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
+  const idb = await openAudioDb();
+  const now = Date.now();
+  const id = `trk_${now.toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
   const cleanName = String(file.name || '音声ファイル').replace(/\.[^.]+$/, '');
   const record = {
     id,
     name: cleanName,
     mimeType: file.type || 'audio/mpeg',
     size: file.size || 0,
-    createdAt: Date.now(),
+    createdAt: now,
+    updatedAt: now,
+    enabled: true,
     blob: file
   };
-  await new Promise((resolve, reject) => {
-    const tx = db.transaction(AUDIO_STORE, 'readwrite');
-    tx.objectStore(AUDIO_STORE).put(record);
-    tx.oncomplete = () => resolve();
-    tx.onerror = () => reject(tx.error);
-  });
+  await putAudioTrackRecord(idb, record);
   return {
     id: record.id,
     name: record.name,
     mimeType: record.mimeType,
     size: record.size,
-    createdAt: record.createdAt
+    createdAt: record.createdAt,
+    updatedAt: record.updatedAt,
+    enabled: true
   };
 }
 
-export async function getAudioTrackBlob(id) {
-  const db = await openAudioDb();
+function putAudioTrackRecord(idb, record) {
   return new Promise((resolve, reject) => {
-    const tx = db.transaction(AUDIO_STORE, 'readonly');
+    const tx = idb.transaction(AUDIO_STORE, 'readwrite');
+    tx.objectStore(AUDIO_STORE).put(record);
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error);
+  });
+}
+
+export async function getAudioTrackBlob(id) {
+  const idb = await openAudioDb();
+  return new Promise((resolve, reject) => {
+    const tx = idb.transaction(AUDIO_STORE, 'readonly');
     const req = tx.objectStore(AUDIO_STORE).get(id);
     req.onsuccess = () => resolve(req.result || null);
     req.onerror = () => reject(req.error);
   });
 }
 
+export async function updateAudioTrackMeta(id, patch) {
+  const idb = await openAudioDb();
+  const rec = await getAudioTrackBlob(id);
+  if (!rec) return null;
+  const updated = {
+    ...rec,
+    ...patch,
+    updatedAt: patch.updatedAt || Date.now()
+  };
+  await putAudioTrackRecord(idb, updated);
+  return updated;
+}
+
 export async function deleteAudioTrack(id) {
-  const db = await openAudioDb();
+  const idb = await openAudioDb();
   return new Promise((resolve, reject) => {
-    const tx = db.transaction(AUDIO_STORE, 'readwrite');
+    const tx = idb.transaction(AUDIO_STORE, 'readwrite');
     tx.objectStore(AUDIO_STORE).delete(id);
     tx.oncomplete = () => resolve();
     tx.onerror = () => reject(tx.error);
   });
+}
+
+function blobToBase64(blob) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('音声ファイルの読み込みに失敗しました'));
+    reader.onload = () => {
+      const str = String(reader.result || '');
+      const idx = str.indexOf(',');
+      resolve(idx >= 0 ? str.slice(idx + 1) : str);
+    };
+    reader.readAsDataURL(blob);
+  });
+}
+
+function base64ChunksToBlob(chunks, mimeType) {
+  const byteParts = chunks.map((b64) => {
+    const bin = atob(b64);
+    const arr = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) {
+      arr[i] = bin.charCodeAt(i);
+    }
+    return arr;
+  });
+  return new Blob(byteParts, { type: mimeType || 'audio/mpeg' });
+}
+
+async function deleteCloudTrack(uid, trackId) {
+  const chunksRef = collection(db, 'users', uid, 'audioTracks', trackId, 'chunks');
+  const chunkSnap = await getDocs(chunksRef);
+  const delJobs = [];
+  chunkSnap.forEach((d) => delJobs.push(deleteDoc(d.ref)));
+  if (delJobs.length > 0) await Promise.allSettled(delJobs);
+  await deleteDoc(doc(db, 'users', uid, 'audioTracks', trackId));
+}
+
+async function uploadCloudTrack(uid, rec) {
+  const b64 = await blobToBase64(rec.blob);
+  const chunkCount = Math.max(1, Math.ceil(b64.length / CHUNK_CHARS));
+  for (let i = 0; i < chunkCount; i++) {
+    const slice = b64.slice(i * CHUNK_CHARS, (i + 1) * CHUNK_CHARS);
+    await setDoc(doc(db, 'users', uid, 'audioTracks', rec.id, 'chunks', String(i)), {
+      index: i,
+      data: slice
+    });
+  }
+  await setDoc(doc(db, 'users', uid, 'audioTracks', rec.id), {
+    id: rec.id,
+    name: rec.name || '音声ファイル',
+    mimeType: rec.mimeType || 'audio/mpeg',
+    size: rec.size || rec.blob?.size || 0,
+    createdAt: rec.createdAt || Date.now(),
+    updatedAt: rec.updatedAt || Date.now(),
+    enabled: rec.enabled !== false,
+    chunkCount
+  });
+}
+
+async function downloadCloudTrack(uid, meta) {
+  const chunksSnap = await getDocs(collection(db, 'users', uid, 'audioTracks', meta.id, 'chunks'));
+  const parts = [];
+  chunksSnap.forEach((d) => {
+    const data = d.data();
+    if (typeof data.data === 'string') {
+      parts.push({ index: Number(data.index ?? d.id), data: data.data });
+    }
+  });
+  parts.sort((a, b) => a.index - b.index);
+  if (parts.length === 0) return null;
+  const blob = base64ChunksToBlob(parts.map((p) => p.data), meta.mimeType);
+  const idb = await openAudioDb();
+  const record = {
+    id: meta.id,
+    name: meta.name || '音声ファイル',
+    mimeType: meta.mimeType || 'audio/mpeg',
+    size: meta.size || blob.size,
+    createdAt: Number(meta.createdAt || Date.now()),
+    updatedAt: Number(meta.updatedAt || meta.createdAt || Date.now()),
+    enabled: meta.enabled !== false,
+    blob
+  };
+  await putAudioTrackRecord(idb, record);
+  return record;
 }
 
 export function loadFocusPrefs() {
@@ -134,7 +286,7 @@ export function saveFocusPrefs(prefs) {
   } catch (_) {}
 }
 
-export function createFocusEngine({ onStateChange, onPhaseComplete, haptic }) {
+export function createFocusEngine({ onStateChange, onTimeUpdate, onPhaseComplete, haptic }) {
   const prefs = loadFocusPrefs();
 
   let phase = 'focus';
@@ -158,6 +310,7 @@ export function createFocusEngine({ onStateChange, onPhaseComplete, haptic }) {
   let currentObjectUrl = '';
   let musicPlaying = false;
   let pausedByBreakMusic = false;
+  let musicSyncing = false;
 
   let isDucked = false;
 
@@ -337,6 +490,30 @@ export function createFocusEngine({ onStateChange, onPhaseComplete, haptic }) {
     } catch (_) {}
   }
 
+  function getEnabledIndices() {
+    const out = [];
+    tracks.forEach((t, i) => {
+      if (t.enabled !== false) out.push(i);
+    });
+    return out;
+  }
+
+  function emitTime() {
+    if (typeof onTimeUpdate === 'function') {
+      const dur = Number.isFinite(musicEl.duration) && musicEl.duration > 0 ? musicEl.duration : 0;
+      const cur = Number.isFinite(musicEl.currentTime) && musicEl.currentTime >= 0 ? musicEl.currentTime : 0;
+      onTimeUpdate({ currentTime: cur, duration: dur, hasTrack: currentTrackIndex >= 0 && Boolean(musicEl.src) });
+    }
+  }
+
+  function seekToRatio(ratio) {
+    const dur = Number.isFinite(musicEl.duration) && musicEl.duration > 0 ? musicEl.duration : 0;
+    if (!dur) return;
+    const clamped = Math.max(0, Math.min(1, Number(ratio) || 0));
+    musicEl.currentTime = clamped * dur;
+    emitTime();
+  }
+
   function updateMediaSession() {
     if (!('mediaSession' in navigator)) return;
     const track = tracks[currentTrackIndex];
@@ -374,10 +551,11 @@ export function createFocusEngine({ onStateChange, onPhaseComplete, haptic }) {
     }
     updateMediaSession();
     emit();
+    emitTime();
   }
 
   async function toggleMusicPlay() {
-    if (tracks.length === 0) return;
+    const enabled = getEnabledIndices();
     if (musicPlaying) {
       musicEl.pause();
       musicPlaying = false;
@@ -386,8 +564,11 @@ export function createFocusEngine({ onStateChange, onPhaseComplete, haptic }) {
       emit();
       return;
     }
-    if (currentTrackIndex < 0 || !musicEl.src) {
-      await loadAndPlayTrack(0);
+    if (enabled.length === 0) return;
+
+    const currentIsEnabled = currentTrackIndex >= 0 && tracks[currentTrackIndex]?.enabled !== false;
+    if (!currentIsEnabled || !musicEl.src) {
+      await loadAndPlayTrack(enabled[0]);
     } else {
       applyVolumes();
       try {
@@ -403,38 +584,61 @@ export function createFocusEngine({ onStateChange, onPhaseComplete, haptic }) {
   }
 
   async function playNextTrack() {
-    if (tracks.length === 0) return;
-    if (prefs.musicShuffle && tracks.length > 1) {
-      let next = currentTrackIndex;
-      while (next === currentTrackIndex) {
-        next = Math.floor(Math.random() * tracks.length);
-      }
-      await loadAndPlayTrack(next);
+    const enabled = getEnabledIndices();
+    if (enabled.length === 0) {
+      musicEl.pause();
+      musicPlaying = false;
+      emit();
       return;
     }
-    await loadAndPlayTrack(currentTrackIndex + 1);
+    if (prefs.musicShuffle && enabled.length > 1) {
+      let pick = currentTrackIndex;
+      while (pick === currentTrackIndex) {
+        pick = enabled[Math.floor(Math.random() * enabled.length)];
+      }
+      await loadAndPlayTrack(pick);
+      return;
+    }
+    const nextIdx = enabled.find((i) => i > currentTrackIndex);
+    await loadAndPlayTrack(nextIdx !== undefined ? nextIdx : enabled[0]);
   }
 
   async function playPrevTrack() {
-    if (tracks.length === 0) return;
+    const enabled = getEnabledIndices();
+    if (enabled.length === 0) return;
     if (musicEl.currentTime > 3) {
       musicEl.currentTime = 0;
+      emitTime();
       return;
     }
-    await loadAndPlayTrack(currentTrackIndex - 1);
+    let prevIdx = enabled[enabled.length - 1];
+    for (let i = enabled.length - 1; i >= 0; i--) {
+      if (enabled[i] < currentTrackIndex) {
+        prevIdx = enabled[i];
+        break;
+      }
+    }
+    await loadAndPlayTrack(prevIdx);
   }
 
+  musicEl.addEventListener('timeupdate', emitTime);
+  musicEl.addEventListener('loadedmetadata', emitTime);
+  musicEl.addEventListener('durationchange', emitTime);
+  musicEl.addEventListener('seeked', emitTime);
+
   musicEl.addEventListener('ended', () => {
-    if (prefs.musicLoop === 'one' && currentTrackIndex >= 0) {
+    const currentEnabled = currentTrackIndex >= 0 && tracks[currentTrackIndex]?.enabled !== false;
+    if (prefs.musicLoop === 'one' && currentEnabled) {
       musicEl.currentTime = 0;
       musicEl.play().catch(() => {});
       return;
     }
-    if (tracks.length > 0) {
+    if (getEnabledIndices().length > 0) {
       playNextTrack();
     } else {
       musicPlaying = false;
       emit();
+      emitTime();
     }
   });
 
@@ -472,6 +676,7 @@ export function createFocusEngine({ onStateChange, onPhaseComplete, haptic }) {
       currentTrackIndex = -1;
     }
     emit();
+    emitTime();
   }
 
   async function addTracksFromFiles(fileList) {
@@ -486,6 +691,26 @@ export function createFocusEngine({ onStateChange, onPhaseComplete, haptic }) {
     return count;
   }
 
+  async function toggleTrackEnabled(id) {
+    const idx = tracks.findIndex((t) => t.id === id);
+    if (idx === -1) return;
+    const nextEnabled = tracks[idx].enabled === false;
+    await updateAudioTrackMeta(id, { enabled: nextEnabled });
+    await refreshTracks();
+
+    // If user unchecked the currently playing track, skip to next enabled or pause
+    if (!nextEnabled && idx === currentTrackIndex && musicPlaying) {
+      const enabled = getEnabledIndices();
+      if (enabled.length > 0) {
+        await playNextTrack();
+      } else {
+        musicEl.pause();
+        musicPlaying = false;
+        emit();
+      }
+    }
+  }
+
   async function removeTrack(id) {
     const idx = tracks.findIndex((t) => t.id === id);
     if (idx === currentTrackIndex) {
@@ -498,8 +723,112 @@ export function createFocusEngine({ onStateChange, onPhaseComplete, haptic }) {
       }
       currentTrackIndex = -1;
     }
+    recordDeletedTrackId(id);
     await deleteAudioTrack(id);
     await refreshTracks();
+
+    // Best-effort immediate cloud cleanup when logged in
+    const user = getCurrentUser();
+    if (user && navigator.onLine) {
+      deleteCloudTrack(user.uid, id)
+        .then(() => clearDeletedTrackId(id))
+        .catch(() => {});
+    }
+  }
+
+  async function syncTracksWithCloud(onProgress) {
+    const user = getCurrentUser();
+    if (!user) {
+      throw new Error('Googleアカウントにログインしてから同期してください（ホーム右上のクラウドボタンからログインできます）。');
+    }
+    if (musicSyncing) return null;
+    musicSyncing = true;
+    emit();
+
+    try {
+      const uid = user.uid;
+      if (onProgress) onProgress('クラウドを確認中...');
+
+      // 1. Clean up pending local deletions in cloud
+      const pendingDeletes = loadDeletedTrackIds();
+      for (const delId of pendingDeletes) {
+        try {
+          await deleteCloudTrack(uid, delId);
+          clearDeletedTrackId(delId);
+        } catch (_) {}
+      }
+
+      // 2. Fetch cloud track metadata only (lightweight)
+      const cloudSnap = await getDocs(collection(db, 'users', uid, 'audioTracks'));
+      const cloudMap = new Map();
+      let cloudTotalBytes = 0;
+      cloudSnap.forEach((d) => {
+        const data = { id: d.id, ...d.data() };
+        cloudMap.set(d.id, data);
+        cloudTotalBytes += Number(data.size || 0);
+      });
+
+      const localList = await listStoredTracks();
+      const localMap = new Map(localList.map((t) => [t.id, t]));
+
+      let uploaded = 0;
+      let downloaded = 0;
+      let skippedLarge = 0;
+      let skippedQuota = 0;
+
+      // 3. Sync metadata for tracks present on both sides (NO binary transfer)
+      for (const local of localList) {
+        const cloud = cloudMap.get(local.id);
+        if (!cloud) continue;
+        const lUpd = Number(local.updatedAt || 0);
+        const cUpd = Number(cloud.updatedAt || 0);
+        if (lUpd > cUpd && local.enabled !== (cloud.enabled !== false)) {
+          await updateDoc(doc(db, 'users', uid, 'audioTracks', local.id), {
+            enabled: local.enabled !== false,
+            updatedAt: lUpd
+          });
+        } else if (cUpd > lUpd && (cloud.enabled !== false) !== local.enabled) {
+          await updateAudioTrackMeta(local.id, { enabled: cloud.enabled !== false, updatedAt: cUpd });
+        }
+      }
+
+      // 4. Upload local-only tracks
+      const toUpload = localList.filter((t) => !cloudMap.has(t.id));
+      for (let i = 0; i < toUpload.length; i++) {
+        const meta = toUpload[i];
+        if (meta.size > MAX_SYNC_TRACK_BYTES) {
+          skippedLarge += 1;
+          continue;
+        }
+        if (cloudTotalBytes + meta.size > MAX_SYNC_TOTAL_BYTES) {
+          skippedQuota += 1;
+          continue;
+        }
+        if (onProgress) onProgress(`アップロード中 (${i + 1}/${toUpload.length})...`);
+        const rec = await getAudioTrackBlob(meta.id);
+        if (!rec || !rec.blob) continue;
+        await uploadCloudTrack(uid, rec);
+        cloudTotalBytes += meta.size;
+        uploaded += 1;
+      }
+
+      // 5. Download cloud-only tracks (skipping ones deleted locally)
+      const deletedSet = new Set(loadDeletedTrackIds());
+      const toDownload = Array.from(cloudMap.values()).filter((c) => !localMap.has(c.id) && !deletedSet.has(c.id));
+      for (let i = 0; i < toDownload.length; i++) {
+        if (onProgress) onProgress(`ダウンロード中 (${i + 1}/${toDownload.length})...`);
+        const rec = await downloadCloudTrack(uid, toDownload[i]);
+        if (rec) downloaded += 1;
+      }
+
+      await refreshTracks();
+      return { uploaded, downloaded, skippedLarge, skippedQuota, cloudTotalBytes };
+    } catch (err) {
+      throw new Error(formatFirebaseError(err));
+    } finally {
+      musicSyncing = false;
+      emit();
+    }
   }
 
   function setMusicVolume(val) {
@@ -536,7 +865,7 @@ export function createFocusEngine({ onStateChange, onPhaseComplete, haptic }) {
       if (pausedByBreakAmbient && prefs.ambientType !== 'off') {
         startAmbient(prefs.ambientType);
       }
-      if (pausedByBreakMusic && tracks.length > 0) {
+      if (pausedByBreakMusic && getEnabledIndices().length > 0) {
         toggleMusicPlay();
       }
     }
@@ -580,7 +909,7 @@ export function createFocusEngine({ onStateChange, onPhaseComplete, haptic }) {
     targetEndTs = Date.now() + remainingSec * 1000;
     if (phase === 'focus' && prefs.syncAudio) {
       if (prefs.ambientType !== 'off' && !ambientPlaying) startAmbient(prefs.ambientType);
-      if (pausedByBreakMusic && tracks.length > 0 && !musicPlaying) toggleMusicPlay();
+      if (pausedByBreakMusic && getEnabledIndices().length > 0 && !musicPlaying) toggleMusicPlay();
     }
     stopTick();
     tickTimer = setInterval(() => {
@@ -647,7 +976,8 @@ export function createFocusEngine({ onStateChange, onPhaseComplete, haptic }) {
       ambientPlaying,
       tracks: [...tracks],
       currentTrackIndex,
-      musicPlaying
+      musicPlaying,
+      musicSyncing
     };
   }
 
@@ -669,11 +999,14 @@ export function createFocusEngine({ onStateChange, onPhaseComplete, haptic }) {
     setAmbientVolume,
     refreshTracks,
     addTracksFromFiles,
+    toggleTrackEnabled,
     removeTrack,
+    syncTracksWithCloud,
     loadAndPlayTrack,
     toggleMusicPlay,
     playNextTrack,
     playPrevTrack,
+    seekToRatio,
     setMusicVolume,
     toggleMusicLoop,
     toggleMusicShuffle,
