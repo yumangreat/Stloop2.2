@@ -51,6 +51,7 @@ export function defaultPreferences() {
     shuffle: false,
     redsheet: 'mark', // 'hide' | 'mark' | 'plain'
     questionTimerSec: 0, // 0 (OFF) or 1..300 sec
+    speechRate: 1, // 0.5..2.5x
     autoListen: false,
     autoListenLoop: true,
     testCount: '10',       // 'ALL' or positive integer string
@@ -184,6 +185,10 @@ function hydrateData(parsed) {
   prefs.redsheet = normalizeRedsheetMode(prefs.redsheet);
   const qt = Math.round(Number(prefs.questionTimerSec || 0));
   prefs.questionTimerSec = Number.isFinite(qt) && qt > 0 ? Math.min(300, qt) : 0;
+  const sr = Number(prefs.speechRate);
+  prefs.speechRate = Number.isFinite(sr) && sr > 0
+    ? Math.round(Math.max(0.5, Math.min(2.5, sr)) * 100) / 100
+    : 1;
   prefs.autoListen = Boolean(prefs.autoListen);
   prefs.autoListenLoop = prefs.autoListenLoop !== false;
   prefs.testCount = normalizeTestCount(prefs.testCount);

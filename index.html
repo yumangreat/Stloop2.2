@@ -14,14 +14,14 @@
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
   <link rel="stylesheet" href="./css/tokens.css">
   <link rel="stylesheet" href="./css/base.css">
-  <link rel="stylesheet" href="./css/home.css?v=3.3.2">
-  <link rel="stylesheet" href="./css/deck.css?v=3.3.2">
+  <link rel="stylesheet" href="./css/home.css?v=3.3.3">
+  <link rel="stylesheet" href="./css/deck.css?v=3.3.3">
   <link rel="stylesheet" href="./css/study.css">
   <link rel="stylesheet" href="./css/stats.css">
   <link rel="stylesheet" href="./css/cloud.css">
   <link rel="stylesheet" href="./css/social.css">
   <link rel="stylesheet" href="./css/focus.css">
-  <link rel="stylesheet" href="./css/responsive.css?v=3.3.2">
+  <link rel="stylesheet" href="./css/responsive.css?v=3.3.3">
   <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js"></script>
 </head>
@@ -303,6 +303,24 @@
             <div id="qtimer-custom-row" class="qtimer-custom-row hidden">
               <input type="text" id="input-qtimer-custom" class="qtimer-custom-input" inputmode="numeric" pattern="[0-9]*" aria-label="1問タイマーの秒数を入力">
               <span class="qtimer-unit">秒</span>
+            </div>
+          </div>
+
+          <div class="group-block">
+            <div class="row-between">
+              <div class="group-heading" style="margin: 0;">読み上げ速度</div>
+              <button type="button" id="btn-speech-test" class="mini-link-btn">試し聞き</button>
+            </div>
+            <div class="format-segment four-col">
+              <button type="button" class="fmt-seg-btn srate-seg-btn" data-srate="0.8">0.8倍</button>
+              <button type="button" class="fmt-seg-btn srate-seg-btn active" data-srate="1">1.0倍</button>
+              <button type="button" class="fmt-seg-btn srate-seg-btn" data-srate="1.25">1.25倍</button>
+              <button type="button" class="fmt-seg-btn srate-seg-btn" data-srate="custom">任意</button>
+            </div>
+            <div id="srate-custom-row" class="qtimer-custom-row hidden">
+              <input type="text" id="input-srate-custom" class="qtimer-custom-input" inputmode="decimal" placeholder="1.0" aria-label="読み上げ速度の倍率を入力">
+              <span class="qtimer-unit">倍</span>
+              <span class="muted-small">（0.5〜2.5）</span>
             </div>
           </div>
 

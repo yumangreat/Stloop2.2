@@ -30,7 +30,7 @@ import {
 } from '../study-engine.js';
 import { getImageUrl } from '../image-db.js';
 import { resetCardTransform, bindCardGestures } from '../swipe.js';
-import { initSpeech, speakText, stopSpeech } from '../speech.js';
+import { initSpeech, speakText, stopSpeech, normalizeSpeechRate } from '../speech.js';
 import {
   showToast,
   openLightbox,
@@ -237,7 +237,8 @@ export function createStudyView(ctx) {
       autoListenDelayTimer = null;
       if (runId !== autoListenRunId || !isAutoListenActive() || autoListenPaused) return;
 
-      const maxSpeakMs = Math.max(8000, Math.min(45000, text.length * 350 + 4000));
+      const rate = normalizeSpeechRate(ctx.settings.speechRate ?? 1);
+      const maxSpeakMs = Math.max(8000, Math.min(60000, Math.round((text.length * 360) / rate) + 4500));
       const state = {
         runId,
         side,
@@ -248,7 +249,7 @@ export function createStudyView(ctx) {
           if (autoListenSpeechState === state && !state.started) {
             finishOnce();
           }
-        }, 1600),
+        }, 1800),
         // Guard against Chrome/Safari Web Speech API dropping onend
         endWatchdog: setTimeout(() => {
           if (autoListenSpeechState === state) {
@@ -260,8 +261,8 @@ export function createStudyView(ctx) {
       autoListenSpeechState = state;
 
       let unsupported = false;
-      speakText(side, text, () => { unsupported = true; });
-      if (unsupported && autoListenSpeechState === state) {
+      const startedOk = speakText(side, text, () => { unsupported = true; }, { rate, toggle: false });
+      if ((unsupported || !startedOk) && autoListenSpeechState === state) {
         finishOnce();
       }
     }, 80);
@@ -1696,9 +1697,12 @@ export function createStudyView(ctx) {
       const card = getCurrentCard();
       if (!card) return;
       ctx.haptic(8);
-      speakText('front', ctx.settings.reverse ? card.back : card.front, () => {
-        showToast('音声読み上げに対応していません');
-      });
+      speakText(
+        'front',
+        ctx.settings.reverse ? card.back : card.front,
+        () => showToast('音声読み上げに対応していません'),
+        { rate: normalizeSpeechRate(ctx.settings.speechRate ?? 1), toggle: true }
+      );
     });
 
     $('btn-speak-back')?.addEventListener('click', (e) => {
@@ -1706,9 +1710,12 @@ export function createStudyView(ctx) {
       const card = getCurrentCard();
       if (!card) return;
       ctx.haptic(8);
-      speakText('back', ctx.settings.reverse ? card.front : card.back, () => {
-        showToast('音声読み上げに対応していません');
-      });
+      speakText(
+        'back',
+        ctx.settings.reverse ? card.front : card.back,
+        () => showToast('音声読み上げに対応していません'),
+        { rate: normalizeSpeechRate(ctx.settings.speechRate ?? 1), toggle: true }
+      );
     });
 
     [$('btn-pin-front'), $('btn-pin-back')].forEach((btn) => {

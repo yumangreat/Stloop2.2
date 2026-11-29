@@ -30,6 +30,7 @@ import {
   extractPastedImageFile,
   bindImageDrop
 } from '../media-utils.js';
+import { speakText, normalizeSpeechRate } from '../speech.js';
 import { renderStatsTab } from './stats-view.js';
 import { showPrompt, showConfirm, showAlert, showToast, openLightbox } from './modal.js';
 
@@ -53,6 +54,7 @@ export function createDeckView(ctx) {
   const selectedCardIds = new Set();
   const assistTargets = { new: null, edit: null };
   let qTimerCustomOpen = false;
+  let speechRateCustomOpen = false;
 
   function open(deckId, initialTab = 'setup') {
     ctx.appData.activeDeckId = deckId;
@@ -144,6 +146,27 @@ export function createDeckView(ctx) {
     if (qTimerRow) qTimerRow.classList.toggle('hidden', !isCustomActive);
     if (qTimerCustom && document.activeElement !== qTimerCustom) {
       qTimerCustom.value = isCustomActive && qTimerNum > 0 ? String(qTimerNum) : '';
+    }
+
+    const sRateNum = normalizeSpeechRate(s.speechRate ?? 1);
+    const sRatePresets = [0.8, 1, 1.25];
+    const isNonPresetRate = !sRatePresets.some((p) => Math.abs(p - sRateNum) < 0.001);
+    if (isNonPresetRate) speechRateCustomOpen = true;
+    const isRateCustomActive = speechRateCustomOpen || isNonPresetRate;
+
+    document.querySelectorAll('.srate-seg-btn').forEach((b) => {
+      if (b.dataset.srate === 'custom') {
+        b.classList.toggle('active', isRateCustomActive);
+      } else {
+        b.classList.toggle('active', !isRateCustomActive && Math.abs(Number(b.dataset.srate) - sRateNum) < 0.001);
+      }
+    });
+
+    const sRateRow = $('srate-custom-row');
+    const sRateCustom = $('input-srate-custom');
+    if (sRateRow) sRateRow.classList.toggle('hidden', !isRateCustomActive);
+    if (sRateCustom && document.activeElement !== sRateCustom) {
+      sRateCustom.value = isRateCustomActive ? String(sRateNum) : '';
     }
 
     const autoListenEl = $('opt-auto-listen');
@@ -758,6 +781,73 @@ export function createDeckView(ctx) {
         if (sec > 0 && String(sec) !== raw) e.target.value = String(sec);
       }
       ctx.savePreferences();
+    });
+
+    document.querySelectorAll('.srate-seg-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        ctx.haptic(8);
+        if (btn.dataset.srate === 'custom') {
+          speechRateCustomOpen = true;
+          syncControlsFromSettings();
+          const customEl = $('input-srate-custom');
+          if (customEl) {
+            if (!customEl.value) customEl.value = String(normalizeSpeechRate(ctx.settings.speechRate ?? 1));
+            setTimeout(() => {
+              customEl.focus();
+              customEl.select?.();
+            }, 20);
+          }
+          return;
+        }
+        speechRateCustomOpen = false;
+        ctx.settings.speechRate = normalizeSpeechRate(btn.dataset.srate);
+        const customEl = $('input-srate-custom');
+        if (customEl) customEl.value = '';
+        ctx.savePreferences();
+        syncControlsFromSettings();
+      });
+    });
+
+    $('input-srate-custom')?.addEventListener('input', (e) => {
+      speechRateCustomOpen = true;
+      // Normalize full-width digits/dots and keep only valid decimal characters
+      let raw = String(e.target.value || '')
+        .replace(/[０-９]/g, (ch) => String.fromCharCode(ch.charCodeAt(0) - 0xFEE0))
+        .replace(/[。．,，]/g, '.')
+        .replace(/[^0-9.]/g, '');
+      const firstDot = raw.indexOf('.');
+      if (firstDot !== -1) {
+        raw = raw.slice(0, firstDot + 1) + raw.slice(firstDot + 1).replace(/\./g, '');
+      }
+      if (e.target.value !== raw) e.target.value = raw;
+
+      const parsed = parseFloat(raw);
+      if (Number.isFinite(parsed) && parsed >= 0.5 && parsed <= 2.5) {
+        ctx.settings.speechRate = normalizeSpeechRate(parsed);
+        ctx.savePreferences();
+      }
+    });
+
+    $('input-srate-custom')?.addEventListener('blur', (e) => {
+      const parsed = parseFloat(e.target.value);
+      const nextRate = Number.isFinite(parsed) && parsed > 0
+        ? normalizeSpeechRate(parsed)
+        : normalizeSpeechRate(ctx.settings.speechRate ?? 1);
+      ctx.settings.speechRate = nextRate;
+      e.target.value = String(nextRate);
+      ctx.savePreferences();
+      syncControlsFromSettings();
+    });
+
+    $('btn-speech-test')?.addEventListener('click', () => {
+      ctx.haptic(8);
+      const rate = normalizeSpeechRate(ctx.settings.speechRate ?? 1);
+      speakText(
+        'preview',
+        '読み上げテストです。Practice makes perfect.',
+        () => showToast('音声読み上げに対応していません'),
+        { rate, toggle: true }
+      );
     });
 
     $('opt-auto-listen')?.addEventListener('change', (e) => {
