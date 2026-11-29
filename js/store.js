@@ -91,7 +91,8 @@ export function normalizeCard(raw) {
     })(),
     nextReview: Math.max(0, Number(raw.nextReview || 0) || 0),
     lockedIndices: parseLocks(raw.lockedIndices),
-    lockedIndicesReverse: parseLocks(raw.lockedIndicesReverse)
+    lockedIndicesReverse: parseLocks(raw.lockedIndicesReverse),
+    ...(raw.collabCardId ? { collabCardId: String(raw.collabCardId) } : {})
   };
 }
 
@@ -154,6 +155,7 @@ export function normalizeStructure(parsed) {
     ? parsed.decks.map((d) => ({
         id: d.id || uid('deck'),
         folderId: d.folderId && folderIds.has(d.folderId) ? d.folderId : '',
+        ...(d.collabSourceKey ? { collabSourceKey: String(d.collabSourceKey) } : {}),
         title: String(d.title || d.name || '無題の単語帳').trim() || '無題の単語帳',
         cards: Array.isArray(d.cards) ? d.cards.map(normalizeCard) : []
       }))

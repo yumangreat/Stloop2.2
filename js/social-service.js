@@ -15,6 +15,7 @@ import {
   increment
 } from 'https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js';
 import { db, formatFirebaseError } from './firebase-sync.js';
+import { packDeckImagesForShare } from './media-utils.js';
 
 const MAX_CHAT_DECK_BYTES = 750 * 1024;
 
@@ -504,16 +505,9 @@ export async function sendDecksMessage(chatId, myProfile, decksInput, allFolders
     .filter((f) => f && usedFolderIds.has(f.id))
     .map((f) => ({ id: f.id, name: f.name }));
 
-  const cleanDecks = deckList.map((d) => ({
-    title: String(d.title || '共有単語帳').trim() || '共有単語帳',
-    folderId: d.folderId && usedFolderIds.has(d.folderId) ? d.folderId : '',
-    cards: (d.cards || []).map((c) => ({
-      category: c.category || '一般',
-      front: c.front || '',
-      back: c.back || '',
-      hint: c.hint || ''
-    }))
-  }));
+  const { cleanDecks, sharedImages } = await packDeckImagesForShare(deckList, usedFolderIds, {
+    maxTotalBytes: 1600 * 1024
+  });
 
   const deckCount = cleanDecks.length;
   const totalCards = cleanDecks.reduce((sum, d) => sum + d.cards.length, 0);
@@ -524,9 +518,19 @@ export async function sendDecksMessage(chatId, myProfile, decksInput, allFolders
     ? cleanDecks.slice(0, 4).map((d) => d.title).join('・') + (deckCount > 4 ? '…' : '')
     : '';
 
+  const hasSharedImages = Object.keys(sharedImages).length > 0;
   const payloadObj = deckCount === 1
-    ? { title: cleanDecks[0].title, cards: cleanDecks[0].cards }
-    : { format: 'studyloop_chat_bundle_v1', folders: cleanFolders, decks: cleanDecks };
+    ? {
+        title: cleanDecks[0].title,
+        cards: cleanDecks[0].cards,
+        ...(hasSharedImages ? { images: sharedImages } : {})
+      }
+    : {
+        format: 'studyloop_chat_bundle_v1',
+        folders: cleanFolders,
+        decks: cleanDecks,
+        ...(hasSharedImages ? { images: sharedImages } : {})
+      };
 
   let payloadJson = JSON.stringify(payloadObj);
   let shareId = '';

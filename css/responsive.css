@@ -1,0 +1,243 @@
+/* ==================== Multi-Device Responsive Polish (Phone / Tablet / PC) ==================== */
+
+/* Compact Smartphones (<= 480px) */
+@media (max-width: 480px) {
+  .study-topbar-row {
+    gap: 5px;
+  }
+
+  .study-nav-btn,
+  .redsheet-toggle-btn,
+  .study-focus-btn,
+  .study-autoplay-btn {
+    height: 33px;
+    padding: 0 9px;
+    font-size: 0.76rem;
+    border-radius: 9px;
+  }
+
+  .study-nav-btn.undo-btn {
+    width: 33px;
+    padding: 0;
+  }
+
+  .study-tools {
+    gap: 4px;
+  }
+
+  .timer-pill {
+    padding: 4px 8px;
+    font-size: 0.74rem;
+  }
+
+  .card-face {
+    padding: 14px 16px;
+    border-radius: 18px;
+  }
+
+  .modal-card.wide {
+    width: calc(100vw - 16px);
+    max-height: 90dvh;
+    padding: 14px 14px 16px;
+    gap: 10px;
+  }
+
+  .home-bulk-bar {
+    padding: 8px 10px;
+    gap: 6px;
+  }
+
+  .home-bulk-actions {
+    gap: 4px;
+  }
+
+  .home-bulk-actions .mini-link-btn,
+  .manage-bulk-actions .mini-link-btn {
+    padding: 4px 7px;
+    font-size: 0.72rem;
+    white-space: nowrap;
+  }
+
+  .card-photo-bar {
+    gap: 6px;
+  }
+
+  .edit-image-actions {
+    gap: 6px;
+  }
+}
+
+/* Very Narrow Smartphones (<= 380px) */
+@media (max-width: 380px) {
+  #btn-exit-study span {
+    display: none;
+  }
+
+  #btn-exit-study {
+    width: 33px;
+    padding: 0;
+  }
+
+  .ambient-grid {
+    gap: 4px;
+  }
+
+  .ambient-btn {
+    padding: 7px 2px;
+    font-size: 0.72rem;
+  }
+
+  .modal-tab-btn {
+    font-size: 0.74rem;
+    padding: 7px 4px;
+  }
+}
+
+/* Short Viewport / Tablet Landscape / Compact Laptop (max-height <= 620px) */
+@media (max-height: 620px) {
+  .study-screen {
+    gap: 8px;
+  }
+
+  .study-topbar {
+    gap: 5px;
+  }
+
+  .card-face {
+    padding: 12px 18px;
+  }
+
+  .card-img {
+    max-height: 24vh;
+    margin-bottom: 8px;
+  }
+
+  .judge-btn {
+    height: 48px;
+    border-radius: 13px;
+  }
+
+  .quiz-option {
+    min-height: 42px;
+    padding: 8px 10px;
+  }
+
+  #social-modal .modal-card.wide {
+    height: min(88dvh, 540px);
+    max-height: 92dvh;
+  }
+}
+
+/* Tablet Portrait & Landscape (>= 700px) */
+@media (min-width: 700px) {
+  #view-home.view-container {
+    max-width: 840px;
+  }
+
+  #view-home .folder-list,
+  #view-home .deck-list {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+  }
+
+  #view-home .empty-folder-box {
+    grid-column: 1 / -1;
+  }
+
+  .home-bottom-actions {
+    max-width: 640px;
+    width: 100%;
+    margin-left: auto;
+    margin-right: auto;
+  }
+
+  #view-deck.view-container {
+    max-width: 760px;
+  }
+
+  #panel-setup.tab-panel.active {
+    max-width: 580px;
+    width: 100%;
+    margin-left: auto;
+    margin-right: auto;
+  }
+
+  #view-study.study-screen {
+    max-width: 700px;
+  }
+
+  .card-face {
+    padding: 22px 28px;
+  }
+
+  .card-img {
+    max-height: 38vh;
+  }
+
+  .modal-card.wide {
+    max-width: 560px;
+    padding: 20px 22px 22px;
+  }
+
+  #social-modal .modal-card.wide {
+    max-width: 580px;
+    height: min(82dvh, 680px);
+  }
+}
+
+/* Desktop / Wide PC Screens (>= 1024px) */
+@media (min-width: 1024px) {
+  #view-home.view-container {
+    max-width: 960px;
+  }
+
+  #view-deck.view-container {
+    max-width: 820px;
+  }
+
+  #view-study.study-screen {
+    max-width: 740px;
+  }
+
+  .manage-list {
+    max-height: 58vh;
+  }
+
+  .modal-card.wide {
+    max-width: 600px;
+  }
+}
+
+/* Crisp Mouse Hover Feedback for PC / Trackpad */
+@media (hover: hover) and (pointer: fine) {
+  .deck-card,
+  .folder-card,
+  .manage-item,
+  .cloud-item-card,
+  .quiz-option,
+  .judge-btn {
+    transition: transform 0.12s ease, border-color 0.14s ease, box-shadow 0.14s ease, background-color 0.14s ease;
+  }
+
+  .deck-card:hover,
+  .folder-card:hover {
+    border-color: rgba(37, 99, 235, 0.35);
+    box-shadow: var(--shadow-md);
+  }
+
+  .quiz-option:hover:not(:disabled) {
+    border-color: var(--brand);
+    background: var(--brand-soft);
+  }
+
+  .judge-btn:hover {
+    transform: translateY(-1px);
+  }
+
+  .icon-btn:hover,
+  .deck-tool-btn:hover,
+  .mini-link-btn:hover {
+    border-color: var(--brand);
+  }
+}

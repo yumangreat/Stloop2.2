@@ -1,6 +1,13 @@
 import { escapeHtml } from '../math-renderer.js';
 import { uid, normalizeCard } from '../store.js';
 import {
+  attachCompressedImagesToPayload,
+  restoreIncomingShareImages,
+  resolveIncomingImageRef,
+  collectFullBackupImageMap,
+  buildDeckFingerprint
+} from '../media-utils.js';
+import {
   loadSharePrefs,
   saveSharePrefs,
   loadMyShares,
@@ -14,7 +21,7 @@ import {
   searchPublicShares,
   deleteShare
 } from '../share-service.js';
-import { downloadTextFile } from '../backup.js';
+import { downloadTextFile, generateDeckBackupJsonText } from '../backup.js';
 import { showAlert, showConfirm, showToast } from './modal.js';
 
 const $ = (id) => document.getElementById(id);
@@ -368,6 +375,8 @@ export function createShareView(ctx) {
     btn.textContent = '発行中...';
 
     try {
+      await attachCompressedImagesToPayload(payload, ctx.appData.decks);
+
       const res = await publishShare({
         payload,
         title,
@@ -403,16 +412,37 @@ export function createShareView(ctx) {
     }
   }
 
-  function handleExportSelectedShareJson() {
+  async function handleExportSelectedShareJson() {
     const selectedIds = Array.from(shareSelectedIds);
     if (selectedIds.length === 0) {
       showToast('書き出す単語帳を選択してください');
       return;
     }
-    const payload = buildSharePayload(ctx.appData, selectedIds);
-    const title = ($('share-title-input')?.value || payload.decks[0]?.title || 'share').replace(/[\\/:*?"<>|]/g, '_');
-    downloadTextFile(JSON.stringify({ format: 'studyloop_backup_v2', data: payload }, null, 2), `${title}.json`, 'application/json;charset=utf-8');
-    showToast('共有用JSONを保存しました');
+    const idSet = new Set(selectedIds);
+    const targetDecks = (ctx.appData.decks || []).filter((d) => idSet.has(d.id));
+    if (targetDecks.length === 0) return;
+
+    const imgMap = await collectFullBackupImageMap(targetDecks);
+    const cleanDecks = targetDecks.map((d) => ({
+      id: d.id,
+      folderId: d.folderId || '',
+      title: d.title,
+      cards: (d.cards || []).map((c) => ({
+        category: c.category || '一般',
+        front: c.front || '',
+        back: c.back || '',
+        hint: c.hint || '',
+        image: c.image || '',
+        backImage: c.backImage || ''
+      }))
+    }));
+    const title = ($('share-title-input')?.value || targetDecks[0]?.title || 'share').replace(/[\\/:*?"<>|]/g, '_');
+    downloadTextFile(
+      generateDeckBackupJsonText(ctx.appData, cleanDecks, imgMap),
+      `${title}.json`,
+      'application/json;charset=utf-8'
+    );
+    showToast('写真込みの共有用JSONを保存しました');
   }
 
   /* ==================== 横断検索モーダル（マイ単語帳 / 公開単語帳） ==================== */
@@ -532,20 +562,14 @@ ${card.hint || ''}`.toLowerCase();
     $('search-modal')?.classList.add('hidden');
   }
 
-  function buildDeckFingerprint(deck) {
-    const cards = (deck?.cards || []).filter((c) => c && c.front && c.back);
-    if (cards.length === 0) return `EMPTY::${String(deck?.title || '').trim().toLowerCase()}`;
-    return cards
-      .map((c) => `${String(c.front).trim()}|||${String(c.back).trim()}`)
-      .sort()
-      .join('\n');
-  }
-
-  function importPayloadDecks(payload, selectedIndexes = null, { skipExactDuplicates = false } = {}) {
+  async function importPayloadDecks(payload, selectedIndexes = null, { skipExactDuplicates = false } = {}) {
     const allDecks = Array.isArray(payload?.decks) ? payload.decks : [];
     const targetDecks = selectedIndexes
       ? allDecks.filter((_, idx) => selectedIndexes.has(idx))
       : allDecks;
+
+    const imgKeyToLocalRef = await restoreIncomingShareImages(payload?.images);
+    const resolveIncomingImg = (val) => resolveIncomingImageRef(val, imgKeyToLocalRef);
 
     const existingFingerprints = new Set(
       skipExactDuplicates ? (ctx.appData.decks || []).map(buildDeckFingerprint) : []
@@ -568,15 +592,22 @@ ${card.hint || ''}`.toLowerCase();
     const createdDecks = [];
     let skippedCount = 0;
 
-    targetDecks.forEach((d) => {
-      const normalizedCards = (d.cards || [])
-        .filter((c) => c && c.front && c.back)
-        .map((c) => normalizeCard({
+    for (const d of targetDecks) {
+      const normalizedCards = [];
+      for (const c of (d.cards || [])) {
+        if (!c) continue;
+        const imgRef = await resolveIncomingImg(c.image);
+        const backImgRef = await resolveIncomingImg(c.backImage);
+        if ((!c.front && !imgRef) || (!c.back && !backImgRef)) continue;
+        normalizedCards.push(normalizeCard({
           category: c.category || '一般',
-          front: c.front,
-          back: c.back,
-          hint: c.hint || ''
+          front: c.front || '',
+          back: c.back || '',
+          hint: c.hint || '',
+          image: imgRef,
+          backImage: backImgRef
         }));
+      }
       const candidate = {
         id: uid('deck'),
         folderId: d.folderId ? (folderIdMap.get(d.folderId) || '') : '',
@@ -585,15 +616,15 @@ ${card.hint || ''}`.toLowerCase();
       };
       if (skipExactDuplicates) {
         const fp = buildDeckFingerprint(candidate);
-        if (existingFingerprints.has(fp)) {
+        if (fp && existingFingerprints.has(fp)) {
           skippedCount += 1;
-          return;
+          continue;
         }
-        existingFingerprints.add(fp);
+        if (fp) existingFingerprints.add(fp);
       }
       ctx.appData.decks.push(candidate);
       createdDecks.push(candidate);
-    });
+    }
 
     return { createdDecks, skippedCount };
   }
@@ -654,7 +685,7 @@ ${card.hint || ''}`.toLowerCase();
         try {
           const res = await fetchShareById(ids[i]);
           if (res && res.payload && Array.isArray(res.payload.decks)) {
-            const { createdDecks, skippedCount } = importPayloadDecks(res.payload, null, { skipExactDuplicates: true });
+            const { createdDecks, skippedCount } = await importPayloadDecks(res.payload, null, { skipExactDuplicates: true });
             totalCreated += createdDecks.length;
             totalSkipped += skippedCount;
           }
@@ -883,9 +914,9 @@ ${card.hint || ''}`.toLowerCase();
     btn.textContent = count > 0 ? `${count}冊（${cards}問）を取り込む` : '単語帳を選択してください';
   }
 
-  function confirmIncomingImport() {
+  async function confirmIncomingImport() {
     if (!incomingShare || incomingSelectedIndexes.size === 0) return;
-    const { createdDecks } = importPayloadDecks(incomingShare.payload, incomingSelectedIndexes, { skipExactDuplicates: false });
+    const { createdDecks } = await importPayloadDecks(incomingShare.payload, incomingSelectedIndexes, { skipExactDuplicates: false });
 
     ctx.save();
     closeImportShareModal();

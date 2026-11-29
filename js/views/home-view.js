@@ -8,7 +8,7 @@ import {
   generateFullBackupJsonText,
   generateDeckBackupJsonText
 } from '../backup.js';
-import { exportImageMap, getImageUrl } from '../image-db.js';
+import { collectFullBackupImageMap, buildDeckFingerprint } from '../media-utils.js';
 import { showAlert, showPrompt, showConfirm, showChoiceDialog, showToast } from './modal.js';
 
 const $ = (id) => document.getElementById(id);
@@ -590,12 +590,7 @@ export function createHomeView(ctx) {
 
   /* ==================== 重複単語帳の検出・削除 ==================== */
   function getDeckCardFingerprint(deck) {
-    const cards = (deck?.cards || []).filter((c) => c && c.front && c.back);
-    if (cards.length === 0) return '';
-    return cards
-      .map((c) => `${String(c.front).trim()}|||${String(c.back).trim()}`)
-      .sort()
-      .join('\n');
+    return buildDeckFingerprint(deck);
   }
 
   function getDeckStudyCount(deck) {
@@ -1007,31 +1002,7 @@ export function createHomeView(ctx) {
       if (e.target === $('folder-move-modal')) closeFolderMoveModal();
     });
 
-    const collectDeckImagesMap = async (decks) => {
-      const imgMap = await exportImageMap(decks);
-      for (const d of decks || []) {
-        for (const c of d.cards || []) {
-          if (!c.backImage || imgMap[c.backImage]) continue;
-          try {
-            const url = await getImageUrl(c.backImage);
-            if (!url) continue;
-            if (url.startsWith('data:image/')) {
-              imgMap[c.backImage] = url;
-            } else {
-              const blob = await fetch(url).then((r) => r.blob());
-              const dataUrl = await new Promise((resolve, reject) => {
-                const fr = new FileReader();
-                fr.onload = () => resolve(String(fr.result || ''));
-                fr.onerror = () => reject(fr.error);
-                fr.readAsDataURL(blob);
-              });
-              if (dataUrl.startsWith('data:image/')) imgMap[c.backImage] = dataUrl;
-            }
-          } catch (_) {}
-        }
-      }
-      return imgMap;
-    };
+
 
     $('btn-home-export')?.addEventListener('click', async () => {
       const choice = await showChoiceDialog(
@@ -1044,7 +1015,7 @@ export function createHomeView(ctx) {
       );
       const dateStr = new Date().toISOString().slice(0, 10);
       if (choice === 'json') {
-        const imgMap = await collectDeckImagesMap(ctx.appData.decks);
+        const imgMap = await collectFullBackupImageMap(ctx.appData.decks);
         const json = generateFullBackupJsonText(ctx.appData, imgMap);
         downloadTextFile(json, `StudyLoop_backup_${dateStr}.json`, 'application/json;charset=utf-8');
         showToast('JSONバックアップを保存しました');
@@ -1126,7 +1097,7 @@ export function createHomeView(ctx) {
       const targets = visible.filter((d) => selectedDeckIds.has(d.id));
       if (targets.length === 0) return;
       const dateStr = new Date().toISOString().slice(0, 10);
-      const imgMap = await collectDeckImagesMap(targets);
+      const imgMap = await collectFullBackupImageMap(targets);
       const json = generateDeckBackupJsonText(ctx.appData, targets, imgMap);
       const filename = targets.length === 1
         ? `${(String(targets[0].title || 'deck').replace(/[\\/:*?"<>|]/g, '_').trim() || 'deck')}_${dateStr}.json`

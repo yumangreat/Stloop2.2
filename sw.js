@@ -1,4 +1,4 @@
-const CACHE_NAME = 'studyloop-v3.2.13';
+const CACHE_NAME = 'studyloop-v3.3.0';
 const APP_ASSETS = [
   './',
   './index.html',
@@ -15,10 +15,12 @@ const APP_ASSETS = [
   './css/cloud.css',
   './css/social.css',
   './css/focus.css',
+  './css/responsive.css',
   './js/main.js',
   './js/icons.js',
   './js/store.js',
   './js/image-db.js',
+  './js/media-utils.js',
   './js/math-renderer.js',
   './js/study-engine.js',
   './js/swipe.js',

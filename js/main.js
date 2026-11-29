@@ -1,6 +1,7 @@
 import { ICONS } from './icons.js';
 import { loadData, saveData, uid, normalizeRedsheetMode } from './store.js';
 import { migrateInlineImages, saveImage } from './image-db.js';
+import { readImageFileFromClipboard, extractPastedImageFile } from './media-utils.js';
 import { readFileTextSmart, parseBackupJson, parseCsvAuto } from './backup.js';
 import { getValidSavedSession, hasMeaningfulProgress } from './study-engine.js';
 import { createHomeView } from './views/home-view.js';
@@ -375,31 +376,7 @@ document.addEventListener('DOMContentLoaded', () => {
   };
 
   $('btn-ai-paste-photo')?.addEventListener('click', async () => {
-    let pastedFile = null;
-    if (navigator.clipboard && typeof navigator.clipboard.read === 'function') {
-      try {
-        const items = await navigator.clipboard.read();
-        for (const item of items) {
-          const imgType = (item.types || []).find((t) => t.startsWith('image/'));
-          if (imgType) {
-            const blob = await item.getType(imgType);
-            const ext = imgType.split('/')[1]?.replace(/[^a-z0-9]/gi, '') || 'png';
-            pastedFile = new File([blob], `clipboard.${ext}`, { type: imgType });
-            break;
-          }
-        }
-      } catch (_) {}
-    }
-    if (!pastedFile && window.__studyloopCopiedImageDataUrl) {
-      try {
-        const [head, b64] = String(window.__studyloopCopiedImageDataUrl).split(',');
-        const mime = (head.match(/data:(image\/[^;]+);base64/i) || [])[1] || 'image/png';
-        const bin = atob(b64);
-        const arr = new Uint8Array(bin.length);
-        for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
-        pastedFile = new File([arr], 'copied.png', { type: mime });
-      } catch (_) {}
-    }
+    const pastedFile = await readImageFileFromClipboard();
     if (!pastedFile) {
       showToast('クリップボードに写真がありません（スクショや画像をコピーしてから押してください）');
       return;
@@ -415,9 +392,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const directPanel = $('ai-panel-direct');
     if (!aiModal || aiModal.classList.contains('hidden')) return;
     if (!directPanel || directPanel.classList.contains('hidden')) return;
-    const items = Array.from(e.clipboardData?.items || []);
-    const imgItem = items.find((it) => it.type && it.type.startsWith('image/'));
-    const imgFile = imgItem ? imgItem.getAsFile() : Array.from(e.clipboardData?.files || []).find((f) => f.type?.startsWith('image/'));
+    const imgFile = extractPastedImageFile(e);
     if (!imgFile) return;
     e.preventDefault();
     if (injectFileIntoAiPhotoInput(imgFile)) {
@@ -425,7 +400,6 @@ document.addEventListener('DOMContentLoaded', () => {
       showToast('貼り付けた写真をAI作成に追加しました');
     }
   });
-
 
   migrateInlineImages(appData, () => saveRaw(true));
 

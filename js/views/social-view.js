@@ -9,6 +9,11 @@ import {
 } from '../share-service.js';
 import { uid, normalizeCard } from '../store.js';
 import {
+  attachCompressedImagesToPayload,
+  restoreIncomingShareImages,
+  resolveIncomingImageRef
+} from '../media-utils.js';
+import {
   watchAuthState,
   signInWithGoogle
 } from '../firebase-sync.js';
@@ -727,7 +732,10 @@ export function createSocialView(ctx) {
     $('social-room-subbar')?.classList.toggle('hidden', !isGroup);
   }
 
-  function importDecksListIntoApp(rawDecks, rawFolders = []) {
+  async function importDecksListIntoApp(rawDecks, rawFolders = [], rawImages = null) {
+    const imgKeyToLocalRef = await restoreIncomingShareImages(rawImages);
+    const resolveIncomingImg = (val) => resolveIncomingImageRef(val, imgKeyToLocalRef);
+
     const folderIdMap = new Map();
     const usedFolderIds = new Set((rawDecks || []).map((d) => d.folderId).filter(Boolean));
     (rawFolders || []).forEach((f) => {
@@ -743,9 +751,23 @@ export function createSocialView(ctx) {
     });
 
     const created = [];
-    (rawDecks || []).forEach((d) => {
-      const cards = Array.isArray(d.cards) ? d.cards.map(normalizeCard) : [];
-      if (cards.length === 0) return;
+    for (const d of (rawDecks || [])) {
+      const cards = [];
+      for (const c of (Array.isArray(d.cards) ? d.cards : [])) {
+        if (!c) continue;
+        const imgRef = await resolveIncomingImg(c.image);
+        const backImgRef = await resolveIncomingImg(c.backImage);
+        if ((!c.front && !imgRef) || (!c.back && !backImgRef)) continue;
+        cards.push(normalizeCard({
+          category: c.category || '一般',
+          front: c.front || '',
+          back: c.back || '',
+          hint: c.hint || '',
+          image: imgRef,
+          backImage: backImgRef
+        }));
+      }
+      if (cards.length === 0) continue;
       const newDeck = {
         id: uid('deck'),
         folderId: d.folderId ? (folderIdMap.get(d.folderId) || '') : '',
@@ -754,7 +776,7 @@ export function createSocialView(ctx) {
       };
       ctx.appData.decks.push(newDeck);
       created.push(newDeck);
-    });
+    }
     return created;
   }
 
@@ -764,15 +786,15 @@ export function createSocialView(ctx) {
       if (msg.deckPayloadJson) {
         const parsed = JSON.parse(msg.deckPayloadJson);
         if (Array.isArray(parsed.decks) && parsed.decks.length > 0) {
-          created = importDecksListIntoApp(parsed.decks, parsed.folders || []);
+          created = await importDecksListIntoApp(parsed.decks, parsed.folders || [], parsed.images || null);
         } else if (Array.isArray(parsed.cards)) {
-          created = importDecksListIntoApp([{ title: parsed.title || msg.deckTitle, cards: parsed.cards }], []);
+          created = await importDecksListIntoApp([{ title: parsed.title || msg.deckTitle, cards: parsed.cards }], [], parsed.images || null);
         }
       } else if (msg.shareId) {
         showToast('共有単語帳を取得中...');
         const res = await fetchShareById(msg.shareId);
         if (res?.payload && Array.isArray(res.payload.decks)) {
-          created = importDecksListIntoApp(res.payload.decks, res.payload.folders || []);
+          created = await importDecksListIntoApp(res.payload.decks, res.payload.folders || [], res.payload.images || null);
         }
       }
 
@@ -1057,7 +1079,10 @@ export function createSocialView(ctx) {
 
   async function publishBundleShareForChat(selectedDecks, title) {
     const sharePrefs = loadSharePrefs();
-    const payload = buildSharePayload(ctx.appData, selectedDecks.map((d) => d.id));
+    const payload = await attachCompressedImagesToPayload(
+      buildSharePayload(ctx.appData, selectedDecks.map((d) => d.id)),
+      selectedDecks
+    );
     const totalCards = selectedDecks.reduce((s, d) => s + (d.cards?.length || 0), 0);
     const pub = await publishShare({
       payload,

@@ -91,9 +91,219 @@ export function createStudyView(ctx) {
     pendingTimers.forEach((id) => clearTimeout(id));
     pendingTimers.clear();
     stopQuestionTimer();
+    stopAutoListenTimers();
   }
 
   let questionTimerInterval = null;
+  let autoListenPaused = false;
+  let autoListenRunId = 0;
+  let autoListenSpeechState = null; // { runId, side, started, onDone, startWatchdog, endWatchdog }
+  let autoListenDelayTimer = null;
+  let wakeLockSentinel = null;
+
+  function isAutoListenActive() {
+    return Boolean(
+      session.active &&
+      session.kind === 'memorize' &&
+      ensureValidFormat() === 'flip' &&
+      ctx.settings.autoListen
+    );
+  }
+
+  async function requestScreenWakeLock() {
+    if (!('wakeLock' in navigator) || wakeLockSentinel) return;
+    try {
+      wakeLockSentinel = await navigator.wakeLock.request('screen');
+      wakeLockSentinel.addEventListener('release', () => {
+        wakeLockSentinel = null;
+      });
+    } catch (_) {}
+  }
+
+  function releaseScreenWakeLock() {
+    if (!wakeLockSentinel) return;
+    try { wakeLockSentinel.release(); } catch (_) {}
+    wakeLockSentinel = null;
+  }
+
+  function syncAutoListenButton() {
+    const btn = $('btn-study-autoplay');
+    if (!btn) return;
+    const active = isAutoListenActive();
+    btn.classList.toggle('hidden', !active);
+    btn.classList.toggle('is-paused', autoListenPaused);
+    btn.textContent = autoListenPaused ? '再開' : '一時停止';
+  }
+
+  function clearAutoListenSpeechState() {
+    if (autoListenDelayTimer) {
+      clearTimeout(autoListenDelayTimer);
+      autoListenDelayTimer = null;
+    }
+    if (autoListenSpeechState) {
+      clearTimeout(autoListenSpeechState.startWatchdog);
+      clearTimeout(autoListenSpeechState.endWatchdog);
+      autoListenSpeechState = null;
+    }
+  }
+
+  function stopAutoListenTimers() {
+    autoListenRunId += 1;
+    clearAutoListenSpeechState();
+  }
+
+  function advanceAutoListenCard() {
+    if (!isAutoListenActive() || autoListenPaused) return;
+    stopQuestionTimer();
+    stopAutoListenTimers();
+    stopSpeech();
+
+    if (session.phase === 'review') {
+      session.reviewIndex += 1;
+      if (session.reviewIndex >= session.reviewQueue.length) {
+        if (ctx.settings.autoListenLoop !== false && session.reviewQueue.length > 0) {
+          session.reviewIndex = 0;
+        } else {
+          session.phase = 'main';
+          session.reviewQueue = [];
+          session.reviewIndex = 0;
+        }
+      }
+    } else {
+      session.mainIndex += 1;
+      if (session.mainIndex >= session.mainQueue.length) {
+        if (ctx.settings.autoListenLoop !== false && session.mainQueue.length > 0) {
+          session.mainIndex = 0;
+        } else {
+          showCompleteScreen();
+          return;
+        }
+      }
+    }
+    renderCurrentCard(false);
+  }
+
+  function startCountdownBar(durationSec, onDone) {
+    stopQuestionTimer();
+    const sec = Math.max(0.5, Number(durationSec) || 2.5);
+    const wrap = $('qtimer-bar-wrap');
+    const fill = $('qtimer-bar-fill');
+    if (wrap) wrap.classList.remove('hidden');
+    if (fill) {
+      fill.style.width = '100%';
+      fill.classList.remove('is-warn', 'is-danger');
+    }
+    const startedAt = Date.now();
+    const totalMs = sec * 1000;
+    const runId = autoListenRunId;
+
+    questionTimerInterval = setInterval(() => {
+      if (!session.active || autoListenPaused || runId !== autoListenRunId) {
+        stopQuestionTimer();
+        return;
+      }
+      const elapsed = Date.now() - startedAt;
+      const ratio = Math.max(0, 1 - elapsed / totalMs);
+      if (fill) {
+        fill.style.width = `${(ratio * 100).toFixed(1)}%`;
+        fill.classList.toggle('is-warn', ratio <= 0.4 && ratio > 0.18);
+        fill.classList.toggle('is-danger', ratio <= 0.18);
+      }
+      if (elapsed >= totalMs) {
+        stopQuestionTimer();
+        if (typeof onDone === 'function') onDone();
+      }
+    }, 80);
+  }
+
+  function speakAutoListenSide(runId, side, rawText, onDone) {
+    clearAutoListenSpeechState();
+    if (runId !== autoListenRunId || !isAutoListenActive() || autoListenPaused) return;
+
+    const text = String(rawText || '').trim();
+    if (!text) {
+      onDone();
+      return;
+    }
+
+    const finishOnce = () => {
+      if (runId !== autoListenRunId || !isAutoListenActive() || autoListenPaused) return;
+      clearAutoListenSpeechState();
+      onDone();
+    };
+
+    // Short delay so any async cancel/onend from previous card's stopSpeech() settles first
+    autoListenDelayTimer = setTimeout(() => {
+      autoListenDelayTimer = null;
+      if (runId !== autoListenRunId || !isAutoListenActive() || autoListenPaused) return;
+
+      const maxSpeakMs = Math.max(8000, Math.min(45000, text.length * 350 + 4000));
+      const state = {
+        runId,
+        side,
+        started: false,
+        onDone: finishOnce,
+        // If browser blocks autoplay or text becomes empty after LaTeX stripping, don't freeze
+        startWatchdog: setTimeout(() => {
+          if (autoListenSpeechState === state && !state.started) {
+            finishOnce();
+          }
+        }, 1600),
+        // Guard against Chrome/Safari Web Speech API dropping onend
+        endWatchdog: setTimeout(() => {
+          if (autoListenSpeechState === state) {
+            stopSpeech();
+            finishOnce();
+          }
+        }, maxSpeakMs)
+      };
+      autoListenSpeechState = state;
+
+      let unsupported = false;
+      speakText(side, text, () => { unsupported = true; });
+      if (unsupported && autoListenSpeechState === state) {
+        finishOnce();
+      }
+    }, 80);
+  }
+
+  function startAutoListenForCurrentCard() {
+    stopAutoListenTimers();
+    syncAutoListenButton();
+    if (!isAutoListenActive() || autoListenPaused || session.answeredCurrent) return;
+
+    requestScreenWakeLock();
+    const card = getCurrentCard();
+    if (!card) return;
+    const runId = ++autoListenRunId;
+    const frontText = String(ctx.settings.reverse ? card.back : card.front || '').trim();
+    const backText = String(ctx.settings.reverse ? card.front : card.back || '').trim();
+    const waitBeforeFlipSec = Number(ctx.settings.questionTimerSec || 0) > 0
+      ? Number(ctx.settings.questionTimerSec)
+      : 3;
+
+    const proceedToBack = () => {
+      if (runId !== autoListenRunId || !isAutoListenActive() || autoListenPaused) return;
+      if (!session.isFlipped) {
+        session.isFlipped = true;
+        $('card-flipper')?.classList.add('is-flipped');
+      }
+      speakAutoListenSide(runId, 'back', backText, () => {
+        if (runId !== autoListenRunId || !isAutoListenActive() || autoListenPaused) return;
+        startCountdownBar(2.5, advanceAutoListenCard);
+      });
+    };
+
+    if (session.isFlipped) {
+      proceedToBack();
+      return;
+    }
+
+    speakAutoListenSide(runId, 'front', frontText, () => {
+      if (runId !== autoListenRunId || !isAutoListenActive() || autoListenPaused) return;
+      startCountdownBar(waitBeforeFlipSec, proceedToBack);
+    });
+  }
 
   function stopQuestionTimer() {
     if (questionTimerInterval) {
@@ -208,7 +418,7 @@ export function createStudyView(ctx) {
     return session.kind === 'test' && session.testGrading === 'batch';
   }
 
-  function persistCurrentSession(keepActiveStudy = true) {
+  function persistCurrentSession(keepActiveStudy = true, skipCloudSync = false) {
     if (!session.active || session.kind !== 'memorize') return;
     const deck = ctx.getActiveDeck();
     if (!deck) return;
@@ -244,7 +454,11 @@ export function createStudyView(ctx) {
     if (keepActiveStudy) {
       ctx.appData.activeStudy = { deckId: deck.id, format: ctx.settings.format };
     }
-    ctx.save();
+    if (skipCloudSync) {
+      ctx.saveRaw(true);
+    } else {
+      ctx.save();
+    }
   }
 
   function enterStudyViewport() {
@@ -270,9 +484,15 @@ export function createStudyView(ctx) {
     ctx.settings.category = saved.category;
     ctx.settings.filterFavorites = Boolean(saved.filterFavorites);
     ctx.settings.filterWrong = Boolean(saved.filterWrong);
+    ctx.settings.filterUnstudied = Boolean(saved.filterUnstudied);
     ctx.settings.reverse = saved.reverse;
     ctx.settings.shuffle = saved.shuffle;
-    ctx.savePreferences();
+    if (silent) {
+      ctx.appData.preferences = { ...ctx.settings };
+      ctx.saveRaw(true);
+    } else {
+      ctx.savePreferences();
+    }
 
     if (!silent) ctx.haptic(14);
     clearUndo();
@@ -293,6 +513,7 @@ export function createStudyView(ctx) {
     session.answeredCurrent = false;
     session.awaitingSelfJudge = false;
     session.animatingJudge = false;
+    autoListenPaused = false;
 
     $('study-timer-pill')?.classList.add('hidden');
     enterStudyViewport();
@@ -302,7 +523,7 @@ export function createStudyView(ctx) {
       return true;
     }
 
-    renderCurrentCard(saved.isFlipped);
+    renderCurrentCard(saved.isFlipped, silent);
     return true;
   }
 
@@ -356,6 +577,7 @@ export function createStudyView(ctx) {
     session.answeredCurrent = false;
     session.awaitingSelfJudge = false;
     session.animatingJudge = false;
+    autoListenPaused = false;
 
     $('study-timer-pill')?.classList.add('hidden');
     enterStudyViewport();
@@ -428,6 +650,9 @@ export function createStudyView(ctx) {
     clearPendingTimers();
     stopTestTimer();
     stopSpeech();
+    releaseScreenWakeLock();
+    autoListenPaused = false;
+    $('btn-study-autoplay')?.classList.add('hidden');
 
     if (session.active && session.kind === 'memorize') {
       persistCurrentSession(false);
@@ -467,7 +692,7 @@ export function createStudyView(ctx) {
     });
   }
 
-  function renderCurrentCard(initialFlipped = false) {
+  function renderCurrentCard(initialFlipped = false, skipCloudSync = false) {
     clearPendingTimers();
     stopSpeech();
     renderSeq += 1;
@@ -622,21 +847,30 @@ export function createStudyView(ctx) {
     if (fmt === 'input') prepareInputMode(card);
 
     if (session.kind === 'memorize') {
-      persistCurrentSession(true);
+      persistCurrentSession(true, skipCloudSync);
     }
-    startQuestionTimerIfEnabled();
+    if (isAutoListenActive()) {
+      startAutoListenForCurrentCard();
+    } else {
+      syncAutoListenButton();
+      startQuestionTimerIfEnabled();
+    }
   }
 
   function flipCard(forceState) {
     const fmt = ensureValidFormat();
     if (isBatchTest() && fmt !== 'flip') return;
     if (fmt !== 'flip' && fmt !== 'input') return;
+    stopAutoListenTimers();
     stopSpeech();
     stopQuestionTimer();
     session.isFlipped = typeof forceState === 'boolean' ? forceState : !session.isFlipped;
     $('card-flipper').classList.toggle('is-flipped', session.isFlipped);
     if (session.kind === 'memorize') persistCurrentSession(true);
     ctx.haptic(10);
+    if (isAutoListenActive() && !autoListenPaused) {
+      startAutoListenForCurrentCard();
+    }
   }
 
   function getChoiceOptionsForCurrent(card) {
@@ -900,6 +1134,7 @@ export function createStudyView(ctx) {
   function submitBatchInput(inputs, card) {
     if (session.answeredCurrent) return;
     session.answeredCurrent = true;
+    stopQuestionTimer();
     const values = inputs.map((el) => el.value);
     const graded = gradeClozeValues(card, values, ctx.appData, ctx.settings.reverse);
     session.batchAnswers[session.testIndex] = {
@@ -1056,6 +1291,8 @@ export function createStudyView(ctx) {
 
   function recordAnswer(isCorrect, meta = null) {
     stopQuestionTimer();
+    stopAutoListenTimers();
+    stopSpeech();
     const card = getCurrentCard();
     if (!card) return;
 
@@ -1181,6 +1418,8 @@ export function createStudyView(ctx) {
 
   function showCompleteScreen() {
     clearPendingTimers();
+    stopSpeech();
+    releaseScreenWakeLock();
     resetCardTransform($('card-stage'), $('swipe-badge-left'), $('swipe-badge-right'), true);
     const deck = getSessionDeck();
     if (deck) clearSavedSession(ctx.appData, deck.id, ctx.settings.format);
@@ -1188,12 +1427,19 @@ export function createStudyView(ctx) {
     ctx.save();
 
     const totalJudged = session.sessionCorrect + session.sessionWrong;
-    const acc = totalJudged > 0 ? Math.round((session.sessionCorrect / totalJudged) * 100) : 0;
-    $('complete-summary').textContent = `${deck ? deck.title : ''} を完了しました（正答率 ${acc}%）`;
-    const cOk = $('complete-ok-count');
-    const cNg = $('complete-ng-count');
-    if (cOk) cOk.textContent = String(session.sessionCorrect);
-    if (cNg) cNg.textContent = String(session.sessionWrong);
+    const scoreRow = $('complete-score-row');
+    if (totalJudged === 0) {
+      $('complete-summary').textContent = `${deck ? deck.title : ''} の聞き流しを完了しました`;
+      scoreRow?.classList.add('hidden');
+    } else {
+      const acc = Math.round((session.sessionCorrect / totalJudged) * 100);
+      $('complete-summary').textContent = `${deck ? deck.title : ''} を完了しました（正答率 ${acc}%）`;
+      scoreRow?.classList.remove('hidden');
+      const cOk = $('complete-ok-count');
+      const cNg = $('complete-ng-count');
+      if (cOk) cOk.textContent = String(session.sessionCorrect);
+      if (cNg) cNg.textContent = String(session.sessionWrong);
+    }
     $('complete-interstitial').classList.remove('hidden');
     ctx.haptic(20);
   }
@@ -1346,6 +1592,9 @@ export function createStudyView(ctx) {
 
   function animateButtonJudge(isCorrect, allowSelfJudge = false) {
     if (!session.active || session.animatingJudge || (session.answeredCurrent && !allowSelfJudge)) return;
+    stopQuestionTimer();
+    stopAutoListenTimers();
+    stopSpeech();
     session.awaitingSelfJudge = false;
     session.animatingJudge = true;
     ctx.haptic(isCorrect ? 12 : 18);
@@ -1379,6 +1628,34 @@ export function createStudyView(ctx) {
     initSpeech((activeSide) => {
       $('btn-speak-front')?.classList.toggle('is-speaking', activeSide === 'front');
       $('btn-speak-back')?.classList.toggle('is-speaking', activeSide === 'back');
+
+      const st = autoListenSpeechState;
+      if (!st || st.runId !== autoListenRunId || !isAutoListenActive() || autoListenPaused) return;
+
+      if (activeSide === st.side) {
+        st.started = true;
+        clearTimeout(st.startWatchdog);
+      } else if (activeSide === null && st.started) {
+        st.onDone();
+      }
+    });
+
+    $('btn-study-autoplay')?.addEventListener('click', () => {
+      if (!isAutoListenActive()) return;
+      autoListenPaused = !autoListenPaused;
+      ctx.haptic(8);
+      if (autoListenPaused) {
+        stopSpeech();
+        stopQuestionTimer();
+        stopAutoListenTimers();
+        releaseScreenWakeLock();
+        syncAutoListenButton();
+        showToast('聞き流しを一時停止しました');
+      } else {
+        syncAutoListenButton();
+        startAutoListenForCurrentCard();
+        showToast('聞き流しを再開しました');
+      }
     });
 
     bindCardGestures({
@@ -1451,8 +1728,17 @@ export function createStudyView(ctx) {
         e.stopPropagation();
         const card = getCurrentCard();
         if (!card) return;
+        stopQuestionTimer();
+        stopAutoListenTimers();
+        stopSpeech();
         ctx.openCardEditModal(card, () => renderCurrentCard(session.isFlipped));
       });
+    });
+
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible' && isAutoListenActive() && !autoListenPaused) {
+        requestScreenWakeLock();
+      }
     });
 
     $('btn-hint')?.addEventListener('click', (e) => {

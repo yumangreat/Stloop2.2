@@ -21,9 +21,15 @@ import {
   compressImageFile,
   saveImage,
   getImageUrl,
-  deleteImage,
-  exportImageMap
+  deleteImage
 } from '../image-db.js';
+import {
+  collectFullBackupImageMap,
+  readImageFileFromClipboard,
+  copyImageSourceToClipboard,
+  extractPastedImageFile,
+  bindImageDrop
+} from '../media-utils.js';
 import { renderStatsTab } from './stats-view.js';
 import { showPrompt, showConfirm, showAlert, showToast, openLightbox } from './modal.js';
 
@@ -843,6 +849,8 @@ export function createDeckView(ctx) {
         c.correctCount = 0;
         c.wrongCount = 0;
         c.srsLevel = 0;
+        c.ease = 2.5;
+        c.interval = 0;
         c.nextReview = 0;
       });
       clearAllSavedSessionsForDeck(ctx.appData, deck.id);
@@ -897,37 +905,12 @@ export function createDeckView(ctx) {
       showToast('全データCSVを書き出しました');
     });
 
-    const appendBackImagesToMap = async (decks, imgMap) => {
-      for (const d of decks || []) {
-        for (const c of d.cards || []) {
-          if (!c.backImage || imgMap[c.backImage]) continue;
-          try {
-            const url = await getImageUrl(c.backImage);
-            if (!url) continue;
-            if (url.startsWith('data:image/')) {
-              imgMap[c.backImage] = url;
-            } else {
-              const blob = await fetch(url).then((r) => r.blob());
-              const dataUrl = await new Promise((resolve, reject) => {
-                const fr = new FileReader();
-                fr.onload = () => resolve(String(fr.result || ''));
-                fr.onerror = () => reject(fr.error);
-                fr.readAsDataURL(blob);
-              });
-              if (dataUrl.startsWith('data:image/')) imgMap[c.backImage] = dataUrl;
-            }
-          } catch (_) {}
-        }
-      }
-      return imgMap;
-    };
-
     $('btn-export-deck-json')?.addEventListener('click', async () => {
       const deck = ctx.getActiveDeck();
       if (!deck) return;
       const dateStr = new Date().toISOString().slice(0, 10);
       const safeTitle = String(deck.title || 'deck').replace(/[\\/:*?"<>|]/g, '_').trim() || 'deck';
-      const imgMap = await appendBackImagesToMap([deck], await exportImageMap([deck]));
+      const imgMap = await collectFullBackupImageMap([deck]);
       downloadTextFile(
         generateDeckBackupJsonText(ctx.appData, [deck], imgMap),
         `${safeTitle}_${dateStr}.json`,
@@ -938,7 +921,7 @@ export function createDeckView(ctx) {
 
     $('btn-export-json')?.addEventListener('click', async () => {
       const dateStr = new Date().toISOString().slice(0, 10);
-      const imgMap = await appendBackImagesToMap(ctx.appData.decks, await exportImageMap(ctx.appData.decks));
+      const imgMap = await collectFullBackupImageMap(ctx.appData.decks);
       downloadTextFile(
         generateFullBackupJsonText(ctx.appData, imgMap),
         `StudyLoop_backup_${dateStr}.json`,
@@ -972,127 +955,18 @@ export function createDeckView(ctx) {
       showToast(`${newCards.length}問を追加しました`);
     });
 
-    // Clipboard photo read / write helpers (OS clipboard + in-app fallback for mobile/PC)
-    const dataUrlToImageFile = (dataUrl, filename = 'pasted.png') => {
-      try {
-        const [head, b64] = String(dataUrl || '').split(',');
-        if (!b64) return null;
-        const mimeMatch = head.match(/data:(image\/[a-zA-Z0-9.+-]+);base64/i);
-        const mime = mimeMatch ? mimeMatch[1] : 'image/png';
-        const bin = atob(b64);
-        const arr = new Uint8Array(bin.length);
-        for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
-        return new File([arr], filename, { type: mime });
-      } catch (_) {
-        return null;
-      }
-    };
-
-    const readImageFileFromClipboard = async () => {
-      if (navigator.clipboard && typeof navigator.clipboard.read === 'function') {
-        try {
-          const items = await navigator.clipboard.read();
-          for (const item of items) {
-            const imgType = (item.types || []).find((t) => t.startsWith('image/'));
-            if (imgType) {
-              const blob = await item.getType(imgType);
-              const ext = imgType.split('/')[1]?.replace(/[^a-z0-9]/gi, '') || 'png';
-              return new File([blob], `clipboard.${ext}`, { type: imgType });
-            }
-          }
-          for (const item of items) {
-            if ((item.types || []).includes('text/html')) {
-              const htmlBlob = await item.getType('text/html');
-              const htmlText = await htmlBlob.text();
-              const m = htmlText.match(/src=["'](data:image\/[^"']+)["']/i);
-              if (m) {
-                const f = dataUrlToImageFile(m[1], 'clipboard.png');
-                if (f) return f;
-              }
-            }
-          }
-        } catch (_) {
-          // Fall through to in-app clipboard
-        }
-      }
-      if (window.__studyloopCopiedImageDataUrl) {
-        return dataUrlToImageFile(window.__studyloopCopiedImageDataUrl, 'copied-card.png');
-      }
-      return null;
-    };
-
-    const copyImageSourceToClipboard = async (refOrDataUrl) => {
-      if (!refOrDataUrl) {
-        showToast('コピーできる写真がありません');
-        return;
-      }
-      try {
-        const srcUrl = refOrDataUrl.startsWith('data:image/')
-          ? refOrDataUrl
-          : await getImageUrl(refOrDataUrl);
-        if (!srcUrl) {
-          showToast('写真の読み込みに失敗しました');
-          return;
-        }
-        const img = await new Promise((resolve, reject) => {
-          const el = new Image();
-          el.onload = () => resolve(el);
-          el.onerror = () => reject(new Error('Image load error'));
-          el.src = srcUrl;
-        });
-        const canvas = document.createElement('canvas');
-        canvas.width = img.naturalWidth || img.width || 1;
-        canvas.height = img.naturalHeight || img.height || 1;
-        canvas.getContext('2d').drawImage(img, 0, 0);
-        const pngDataUrl = canvas.toDataURL('image/png');
-        window.__studyloopCopiedImageDataUrl = pngDataUrl;
-
-        const pngBlob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));
-        if (pngBlob && navigator.clipboard && typeof navigator.clipboard.write === 'function' && typeof window.ClipboardItem === 'function') {
-          try {
-            await navigator.clipboard.write([new window.ClipboardItem({ 'image/png': pngBlob })]);
-            ctx.haptic(10);
-            showToast('写真をコピーしました（他のカードやアプリへ貼付できます）');
-            return;
-          } catch (_) {}
-        }
+    const copyPhotoWithToast = async (refOrDataUrl) => {
+      const res = await copyImageSourceToClipboard(refOrDataUrl);
+      if (res.ok) {
         ctx.haptic(10);
-        showToast('写真をコピーしました（「貼付」ボタンで別カードへ写せます）');
-      } catch (_) {
-        showToast('写真のコピーに失敗しました');
+        showToast(
+          res.mode === 'os'
+            ? '写真をコピーしました（他のカードやアプリへ貼付できます）'
+            : '写真をコピーしました（「貼付」ボタンで別カードへ写せます）'
+        );
+      } else {
+        showToast(res.mode === 'empty' ? 'コピーできる写真がありません' : '写真のコピーに失敗しました');
       }
-    };
-
-    const extractPastedImageFile = (e) => {
-      const items = Array.from(e.clipboardData?.items || []);
-      for (const item of items) {
-        if (item.type && item.type.startsWith('image/')) {
-          return item.getAsFile();
-        }
-      }
-      const files = Array.from(e.clipboardData?.files || []);
-      const imgFile = files.find((f) => f.type && f.type.startsWith('image/'));
-      if (imgFile) return imgFile;
-      return null;
-    };
-
-    const bindImageDrop = (el, onFile) => {
-      if (!el) return;
-      el.addEventListener('dragover', (e) => {
-        if (Array.from(e.dataTransfer?.types || []).includes('Files')) {
-          e.preventDefault();
-          el.classList.add('is-photo-dragover');
-        }
-      });
-      el.addEventListener('dragleave', () => el.classList.remove('is-photo-dragover'));
-      el.addEventListener('drop', async (e) => {
-        el.classList.remove('is-photo-dragover');
-        const files = Array.from(e.dataTransfer?.files || []);
-        const imgFile = files.find((f) => f.type && f.type.startsWith('image/'));
-        if (!imgFile) return;
-        e.preventDefault();
-        await onFile(imgFile);
-      });
     };
 
     // Single card add: Front (Q) & Back (A) photos + clipboard copy/paste + drag&drop
@@ -1145,7 +1019,7 @@ export function createDeckView(ctx) {
       e.target.value = '';
     });
     $('btn-clear-new-image')?.addEventListener('click', () => resetNewPhoto('front'));
-    $('btn-copy-new-front-image')?.addEventListener('click', () => copyImageSourceToClipboard(pendingNewImageDataUrl));
+    $('btn-copy-new-front-image')?.addEventListener('click', () => copyPhotoWithToast(pendingNewImageDataUrl));
     $('btn-paste-new-front-image')?.addEventListener('click', async () => {
       const imgFile = await readImageFileFromClipboard();
       if (!imgFile) {
@@ -1163,7 +1037,7 @@ export function createDeckView(ctx) {
       e.target.value = '';
     });
     $('btn-clear-new-back-image')?.addEventListener('click', () => resetNewPhoto('back'));
-    $('btn-copy-new-back-image')?.addEventListener('click', () => copyImageSourceToClipboard(pendingNewBackImageDataUrl));
+    $('btn-copy-new-back-image')?.addEventListener('click', () => copyPhotoWithToast(pendingNewBackImageDataUrl));
     $('btn-paste-new-back-image')?.addEventListener('click', async () => {
       const imgFile = await readImageFileFromClipboard();
       if (!imgFile) {
@@ -1373,7 +1247,7 @@ export function createDeckView(ctx) {
       e.target.value = '';
     });
 
-    $('btn-edit-copy-image')?.addEventListener('click', () => copyImageSourceToClipboard(editingImageRef));
+    $('btn-edit-copy-image')?.addEventListener('click', () => copyPhotoWithToast(editingImageRef));
     $('btn-edit-paste-image')?.addEventListener('click', async () => {
       const imgFile = await readImageFileFromClipboard();
       if (!imgFile) {
@@ -1400,7 +1274,7 @@ export function createDeckView(ctx) {
       e.target.value = '';
     });
 
-    $('btn-edit-copy-back-image')?.addEventListener('click', () => copyImageSourceToClipboard(editingBackImageRef));
+    $('btn-edit-copy-back-image')?.addEventListener('click', () => copyPhotoWithToast(editingBackImageRef));
     $('btn-edit-paste-back-image')?.addEventListener('click', async () => {
       const imgFile = await readImageFileFromClipboard();
       if (!imgFile) {

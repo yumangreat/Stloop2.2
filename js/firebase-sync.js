@@ -137,9 +137,11 @@ export function buildCloudPayload(appData) {
   const cleanDecks = (appData.decks || []).map((d) => ({
     id: d.id,
     folderId: d.folderId || '',
+    ...(d.collabSourceKey ? { collabSourceKey: String(d.collabSourceKey) } : {}),
     title: d.title,
     cards: (d.cards || []).map((c) => ({
       id: c.id,
+      ...(c.collabCardId ? { collabCardId: String(c.collabCardId) } : {}),
       category: c.category || '一般',
       front: c.front || '',
       back: c.back || '',
