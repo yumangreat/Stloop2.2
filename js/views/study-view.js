@@ -1118,15 +1118,21 @@ export function createStudyView(ctx) {
       lockBtn.type = 'button';
       lockBtn.className = 'input-lock-btn';
       lockBtn.addEventListener('click', () => {
-        if (session.answeredCurrent) return;
+        if (session.animatingJudge) return;
+        if (batch && session.answeredCurrent) return;
         ctx.haptic(8);
         if (lockedSet.has(i)) lockedSet.delete(i);
         else lockedSet.add(i);
         setCardLockedArray(card, reverse, Array.from(lockedSet).sort((a, b) => a - b));
         ctx.save();
-        applyRowLockVisual(i);
-        updateSubmitAndHints();
-        if (!lockedSet.has(i)) inp.focus();
+        if (session.answeredCurrent) {
+          renderGradedInputResult(card, { focusNext: false, vibrate: false });
+          showToast(lockedSet.has(i) ? 'この枠をロックしました（再採点済み）' : 'ロックを解除しました（再採点済み）');
+        } else {
+          applyRowLockVisual(i);
+          updateSubmitAndHints();
+          if (!lockedSet.has(i)) inp.focus();
+        }
       });
 
       const mark = document.createElement('span');
@@ -1170,14 +1176,8 @@ export function createStudyView(ctx) {
     advanceBatchTest();
   }
 
-  function checkTextAnswer() {
-    const card = getCurrentCard();
-    if (!card || session.answeredCurrent) return;
-    session.answeredCurrent = true;
-    stopQuestionTimer();
-
-    document.body.classList.remove('input-cloze-hide');
-
+  function renderGradedInputResult(card, { focusNext = false, vibrate = false } = {}) {
+    if (!card) return;
     const items = Array.from($('input-fields-list')?.querySelectorAll('.input-field-item') || []);
     const userValues = items.map((item) => item.querySelector('.cloze-answer-input')?.value || '');
     const graded = gradeClozeValues(card, userValues, ctx.appData, ctx.settings.reverse);
@@ -1185,16 +1185,31 @@ export function createStudyView(ctx) {
 
     graded.slotResults.forEach((res, idx) => {
       const item = items[idx];
-      const inp = item?.querySelector('.cloze-answer-input');
-      const lockBtn = item?.querySelector('.input-lock-btn');
-      const mark = item?.querySelector('.input-item-mark');
+      if (!item || !res) return;
+      const inp = item.querySelector('.cloze-answer-input');
+      const lockBtn = item.querySelector('.input-lock-btn');
+      const mark = item.querySelector('.input-item-mark');
 
-      if (lockBtn) lockBtn.disabled = true;
+      item.querySelectorAll('.input-item-correct-hint').forEach((el) => el.remove());
 
-      if (res.status === 'locked') {
+      const isLocked = res.status === 'locked';
+      if (lockBtn) {
+        lockBtn.disabled = false;
+        lockBtn.innerHTML = isLocked ? ICONS.lock : ICONS.unlock;
+        lockBtn.classList.toggle('is-locked', isLocked);
+        lockBtn.title = isLocked ? 'ロック解除' : '判定から除外（ロック）';
+        lockBtn.setAttribute('aria-pressed', String(isLocked));
+      }
+
+      if (inp) {
+        inp.disabled = true;
+        inp.classList.remove('is-ok', 'is-ng', 'is-locked', 'is-locked-result');
+      }
+
+      if (isLocked) {
         if (inp) {
-          inp.disabled = true;
           inp.classList.add('is-locked-result');
+          inp.placeholder = 'ロック中（判定除外）';
         }
         if (mark) {
           mark.classList.remove('hidden', 'ok', 'ng', 'locked');
@@ -1206,15 +1221,15 @@ export function createStudyView(ctx) {
 
       const ok = res.status === 'ok';
       if (inp) {
-        inp.disabled = true;
         inp.classList.add(ok ? 'is-ok' : 'is-ng');
+        inp.placeholder = isMulti ? `答え ${idx + 1}` : '答えを入力...';
       }
       if (mark) {
         mark.classList.remove('hidden', 'ok', 'ng', 'locked');
         mark.classList.add(ok ? 'ok' : 'ng');
         mark.textContent = ok ? '◯' : '×';
       }
-      if (!ok && item) {
+      if (!ok) {
         const hintLine = document.createElement('div');
         hintLine.className = 'input-item-correct-hint' + (isMulti ? '' : ' no-badge');
         hintLine.textContent = `正解: ${res.displayAnswer}`;
@@ -1222,34 +1237,45 @@ export function createStudyView(ctx) {
       }
     });
 
-    $('btn-submit-answer').classList.add('hidden');
-    $('card-flipper').classList.add('is-flipped');
+    $('btn-submit-answer')?.classList.add('hidden');
+    $('card-flipper')?.classList.add('is-flipped');
 
     const fb = $('input-feedback');
     const overrideBtn = $('btn-input-override');
-    fb.classList.remove('ok', 'ng');
+    const nextBtn = $('btn-input-next');
+    const selfJudge = $('input-self-judge');
+
+    session.awaitingSelfJudge = false;
+    fb?.classList.remove('ok', 'ng');
     overrideBtn?.classList.add('hidden');
+    nextBtn?.classList.add('hidden');
+    selfJudge?.classList.add('hidden');
 
     if (graded.activeTotal === 0) {
-      ctx.haptic(10);
+      if (vibrate) ctx.haptic(10);
       session.awaitingSelfJudge = true;
-      fb.classList.add('hidden');
-      const selfJudge = $('input-self-judge');
+      fb?.classList.add('hidden');
       selfJudge?.classList.remove('hidden');
-      $('btn-input-self-wrong').onclick = () => animateButtonJudge(false, true);
-      $('btn-input-self-correct').onclick = () => animateButtonJudge(true, true);
+      if ($('btn-input-self-wrong')) {
+        $('btn-input-self-wrong').onclick = () => animateButtonJudge(false, true);
+      }
+      if ($('btn-input-self-correct')) {
+        $('btn-input-self-correct').onclick = () => animateButtonJudge(true, true);
+      }
       return;
     }
 
     const isAllCorrect = graded.isAllCorrect;
-    ctx.haptic(isAllCorrect ? 14 : 30);
+    if (vibrate) ctx.haptic(isAllCorrect ? 14 : 30);
 
-    fb.classList.remove('hidden');
-    fb.classList.add(isAllCorrect ? 'ok' : 'ng');
-    const lockNote = graded.lockedCount > 0 ? `（${graded.lockedCount}除外）` : '';
-    fb.textContent = graded.activeTotal > 1
-      ? (isAllCorrect ? `◯ 全${graded.activeTotal}箇所 正解${lockNote}` : `× ${graded.activeCorrect}/${graded.activeTotal} 正解${lockNote}`)
-      : (isAllCorrect ? `◯ 正解${lockNote}` : `× 不正解${lockNote}`);
+    if (fb) {
+      fb.classList.remove('hidden');
+      fb.classList.add(isAllCorrect ? 'ok' : 'ng');
+      const lockNote = graded.lockedCount > 0 ? `（${graded.lockedCount}除外）` : '';
+      fb.textContent = graded.activeTotal > 1
+        ? (isAllCorrect ? `◯ 全${graded.activeTotal}箇所 正解${lockNote}` : `× ${graded.activeCorrect}/${graded.activeTotal} 正解${lockNote}`)
+        : (isAllCorrect ? `◯ 正解${lockNote}` : `× 不正解${lockNote}`);
+    }
 
     const meta = {
       userAnswer: userValues.filter((_, i) => graded.slotResults[i]?.status !== 'locked').join(' / '),
@@ -1259,9 +1285,10 @@ export function createStudyView(ctx) {
         .join(' / ')
     };
 
-    const nextBtn = $('btn-input-next');
-    nextBtn.classList.remove('hidden');
-    nextBtn.onclick = () => recordAnswer(isAllCorrect, meta);
+    if (nextBtn) {
+      nextBtn.classList.remove('hidden');
+      nextBtn.onclick = () => recordAnswer(isAllCorrect, meta);
+    }
 
     if (!isAllCorrect && overrideBtn) {
       overrideBtn.classList.remove('hidden');
@@ -1271,7 +1298,20 @@ export function createStudyView(ctx) {
       };
     }
 
-    schedule(() => nextBtn.focus(), 60);
+    if (focusNext && nextBtn) {
+      schedule(() => nextBtn.focus(), 60);
+    }
+  }
+
+  function checkTextAnswer() {
+    const card = getCurrentCard();
+    if (!card || session.answeredCurrent) return;
+    session.answeredCurrent = true;
+    session.isFlipped = true;
+    stopQuestionTimer();
+    document.body.classList.remove('input-cloze-hide');
+
+    renderGradedInputResult(card, { focusNext: true, vibrate: true });
   }
 
   function advanceBatchTest() {
