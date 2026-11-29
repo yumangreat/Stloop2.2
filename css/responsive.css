@@ -1,3 +1,28 @@
+/* ==================== Sticky Header Compatibility (Overrides base.css overflow-x: hidden) ==================== */
+html,
+body {
+  overflow: visible !important;
+  height: auto !important;
+}
+
+/* Only clip horizontal swipe fly-out while study view is active */
+body:has(#view-study:not(.hidden)) {
+  overflow-x: hidden !important;
+  overflow-x: clip !important;
+}
+
+#view-home.view-container,
+#view-deck.view-container {
+  overflow: visible !important;
+  contain: none !important;
+}
+
+.home-sticky-head.is-stuck,
+.deck-sticky-head.is-stuck {
+  border-bottom-color: var(--border);
+  box-shadow: 0 4px 12px -8px rgba(15, 23, 42, 0.22);
+}
+
 /* ==================== Multi-Device Responsive Polish (Phone / Tablet / PC) ==================== */
 
 /* Compact Smartphones (<= 480px) */

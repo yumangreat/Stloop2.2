@@ -1,4 +1,4 @@
-const CACHE_NAME = 'studyloop-v3.3.1';
+const CACHE_NAME = 'studyloop-v3.3.2';
 const APP_ASSETS = [
   './',
   './index.html',
@@ -50,7 +50,7 @@ const CDN_CACHE_PREFIXES = [
 self.addEventListener('install', (event) => {
   event.waitUntil(
     caches.open(CACHE_NAME)
-      .then((cache) => cache.addAll(APP_ASSETS))
+      .then((cache) => cache.addAll(APP_ASSETS.map((u) => new Request(u, { cache: 'no-cache' }))))
       .then(() => self.skipWaiting())
   );
 });
@@ -91,9 +91,9 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Strip query strings like ?share=... when falling back to index.html offline
+  // Revalidate with network (no-cache) so GitHub Pages updates apply immediately on iPad/Safari PWA
   event.respondWith(
-    fetch(req)
+    fetch(req.url, { cache: 'no-cache' })
       .then((res) => {
         if (res && res.ok) {
           const copy = res.clone();
@@ -101,7 +101,11 @@ self.addEventListener('fetch', (event) => {
         }
         return res;
       })
-      .catch(() => caches.match(req).then((cached) => cached || caches.match('./index.html')))
+      .catch(() =>
+        caches.match(req)
+          .then((cached) => cached || caches.match(req, { ignoreSearch: true }))
+          .then((cached) => cached || caches.match('./index.html'))
+      )
   );
 });
 

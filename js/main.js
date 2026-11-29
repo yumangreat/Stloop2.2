@@ -411,6 +411,15 @@ document.addEventListener('DOMContentLoaded', () => {
     if (document.visibilityState === 'hidden') flushProgress();
   });
 
+  const updateStickyHeaderState = () => {
+    const stuck = window.scrollY > 4;
+    document.querySelectorAll('.home-sticky-head, .deck-sticky-head').forEach((el) => {
+      el.classList.toggle('is-stuck', stuck);
+    });
+  };
+  window.addEventListener('scroll', updateStickyHeaderState, { passive: true });
+  updateStickyHeaderState();
+
   if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
     navigator.serviceWorker.register('./sw.js').catch((err) => {
       console.warn('SW register skipped:', err);
