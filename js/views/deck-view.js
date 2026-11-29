@@ -278,6 +278,7 @@ export function createDeckView(ctx) {
     document.querySelectorAll('.tab-panel').forEach((panel) => {
       panel.classList.toggle('active', panel.id === `panel-${tabName}`);
     });
+    $('deck-start-dock')?.classList.toggle('hidden', tabName !== 'setup');
     if (tabName === 'setup') updateStartButton();
     if (tabName === 'sheet') {
       sheetVisibleCount = CHUNK_SIZE;

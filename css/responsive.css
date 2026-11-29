@@ -156,7 +156,8 @@
     max-width: 760px;
   }
 
-  #panel-setup.tab-panel.active {
+  #panel-setup.tab-panel.active,
+  #deck-start-dock {
     max-width: 580px;
     width: 100%;
     margin-left: auto;

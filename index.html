@@ -29,6 +29,7 @@
 
   <!-- ==================== 第1段階：ホーム ==================== -->
   <div id="view-home" class="view-container">
+    <div class="home-sticky-head">
     <header class="app-header">
       <div class="brand-wrap">
         <span class="brand-mark">SL</span>
@@ -81,11 +82,6 @@
       </div>
     </div>
 
-    <button type="button" id="btn-folder-cross-test" class="folder-cross-test-btn hidden">
-      <span>このフォルダを横断テスト</span>
-      <span id="folder-cross-test-count" class="folder-cross-test-badge">0問</span>
-    </button>
-
     <div id="home-bulk-bar" class="home-bulk-bar hidden">
       <span id="home-bulk-selected" class="muted-small" style="font-weight: 700;">0冊選択</span>
       <div class="home-bulk-actions">
@@ -95,6 +91,12 @@
         <button type="button" id="btn-home-bulk-del" class="mini-link-btn danger-link">削除</button>
       </div>
     </div>
+    </div>
+
+    <button type="button" id="btn-folder-cross-test" class="folder-cross-test-btn hidden">
+      <span>このフォルダを横断テスト</span>
+      <span id="folder-cross-test-count" class="folder-cross-test-badge">0問</span>
+    </button>
 
     <div id="home-folder-list" class="folder-list"></div>
     <div id="home-deck-list" class="deck-list"></div>
@@ -133,6 +135,7 @@
 
   <!-- ==================== 第2段階：デッキ詳細 ==================== -->
   <div id="view-deck" class="view-container hidden">
+    <div class="deck-sticky-head">
     <header class="sub-header">
       <button type="button" id="btn-back-home" class="nav-back-btn" aria-label="一覧へ戻る">
         <svg class="ic" viewBox="0 0 24 24"><polyline points="15 18 9 12 15 6"/></svg>
@@ -162,18 +165,20 @@
       <button type="button" class="seg-tab" data-tab="manage">管理</button>
     </nav>
 
+    <!-- メインスタートボタン（学習タブ時のみ表示・上部固定） -->
+    <div id="deck-start-dock" class="start-dock">
+      <button type="button" id="btn-start-study" class="cta-start-btn">
+        <span id="start-btn-main" class="start-btn-main">学習をスタート</span>
+        <span id="start-btn-badge" class="start-btn-badge"><span id="start-target-count">0</span> 問</span>
+      </button>
+      <button type="button" id="btn-restart-fresh" class="restart-fresh-btn hidden">
+        最初からやり直す
+      </button>
+    </div>
+    </div>
+
     <!-- タブ1: 学習 / テスト設定 -->
     <main id="panel-setup" class="tab-panel active">
-      <!-- メインスタートボタン -->
-      <div class="start-dock">
-        <button type="button" id="btn-start-study" class="cta-start-btn">
-          <span id="start-btn-main" class="start-btn-main">学習をスタート</span>
-          <span id="start-btn-badge" class="start-btn-badge"><span id="start-target-count">0</span> 問</span>
-        </button>
-        <button type="button" id="btn-restart-fresh" class="restart-fresh-btn hidden">
-          最初からやり直す
-        </button>
-      </div>
 
       <!-- 単元フィルター -->
       <div class="filter-strip">
