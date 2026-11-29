@@ -1,4 +1,4 @@
-const CACHE_NAME = 'studyloop-v4.2.0';
+const CACHE_NAME = 'studyloop-v4.2.1';
 const APP_ASSETS = [
   './',
   './index.html',

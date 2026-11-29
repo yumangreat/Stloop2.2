@@ -81,9 +81,9 @@ export function extractClozeStructure(rawText, unorderedEnabled = true, delimite
 
   if (spans.length === 0) {
     return {
-      targets: [text],
-      groups: [{ indices: [0] }],
-      groupIndexBySlot: [0]
+      targets: [],
+      groups: [],
+      groupIndexBySlot: []
     };
   }
 

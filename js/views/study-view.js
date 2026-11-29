@@ -337,7 +337,7 @@ export function createStudyView(ctx) {
     const totalMs = limitSec * 1000;
 
     questionTimerInterval = setInterval(() => {
-      if (!session.active || session.answeredCurrent || (ensureValidFormat() === 'flip' && session.isFlipped)) {
+      if (!session.active || session.answeredCurrent || ((ensureValidFormat() === 'flip' || session.awaitingSelfJudge) && session.isFlipped)) {
         stopQuestionTimer();
         return;
       }
@@ -352,7 +352,7 @@ export function createStudyView(ctx) {
         clearInterval(questionTimerInterval);
         questionTimerInterval = null;
         ctx.haptic(14);
-        if (ensureValidFormat() === 'flip' && !session.isFlipped) {
+        if ((ensureValidFormat() === 'flip' || session.awaitingSelfJudge) && !session.isFlipped) {
           flipCard(true);
         }
       }
@@ -860,7 +860,7 @@ export function createStudyView(ctx) {
 
   function flipCard(forceState) {
     const fmt = ensureValidFormat();
-    if (isBatchTest() && fmt !== 'flip') return;
+    if (isBatchTest() && fmt !== 'flip' && !session.awaitingSelfJudge) return;
     if (fmt !== 'flip' && fmt !== 'input') return;
     stopAutoListenTimers();
     stopSpeech();
@@ -974,22 +974,41 @@ export function createStudyView(ctx) {
     const batchNextBtn = $('btn-batch-next');
     if (!list) return;
 
-    document.body.classList.add('input-cloze-hide');
-
     const batch = isBatchTest();
     const reverse = ctx.settings.reverse;
     const structure = getInputStructureForCard(card, ctx.appData, reverse);
     const { targets, groups, groupIndexBySlot } = structure;
-    const count = Math.max(1, targets.length);
-    const isMulti = count > 1;
-    const lockedSet = new Set(getCardLockedArray(card, reverse).filter((n) => n >= 0 && n < count));
-    const prevDraft = batch ? session.batchAnswers[session.testIndex] : null;
 
     list.innerHTML = '';
     fb.classList.add('hidden');
     overrideBtn?.classList.add('hidden');
     nextBtn.classList.add('hidden');
     selfJudge?.classList.add('hidden');
+
+    // No 【...】 red-sheet cloze targets on this card -> hide text inputs & use flip-style self-judge
+    if (targets.length === 0) {
+      document.body.classList.remove('input-cloze-hide');
+      list.classList.add('hidden');
+      submitBtn?.classList.add('hidden');
+      batchNav?.classList.add('hidden');
+      session.awaitingSelfJudge = true;
+      selfJudge?.classList.remove('hidden');
+      if ($('btn-input-self-wrong')) {
+        $('btn-input-self-wrong').onclick = () => animateButtonJudge(false, true);
+      }
+      if ($('btn-input-self-correct')) {
+        $('btn-input-self-correct').onclick = () => animateButtonJudge(true, true);
+      }
+      return;
+    }
+
+    document.body.classList.add('input-cloze-hide');
+    list.classList.remove('hidden');
+
+    const count = targets.length;
+    const isMulti = count > 1;
+    const lockedSet = new Set(getCardLockedArray(card, reverse).filter((n) => n >= 0 && n < count));
+    const prevDraft = batch ? session.batchAnswers[session.testIndex] : null;
 
     if (batch) {
       submitBtn.classList.add('hidden');
@@ -1853,7 +1872,10 @@ export function createStudyView(ctx) {
           animateButtonJudge(false);
         }
       } else if (session.awaitingSelfJudge) {
-        if (e.key === 'ArrowRight') {
+        if (e.key === ' ' || e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+          e.preventDefault();
+          flipCard();
+        } else if (e.key === 'ArrowRight') {
           e.preventDefault();
           animateButtonJudge(true, true);
         } else if (e.key === 'ArrowLeft') {
