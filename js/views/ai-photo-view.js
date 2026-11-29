@@ -60,7 +60,7 @@ export function createAiPhotoView(ctx) {
       }
       const del = document.createElement('button');
       del.type = 'button';
-      del.className = 'ai-thumb-del';
+      del.className = 'ai-photo-remove';
       del.textContent = '×';
       del.addEventListener('click', () => {
         attachments.splice(idx, 1);
@@ -86,19 +86,20 @@ export function createAiPhotoView(ctx) {
 
     drafts.forEach((d) => {
       const row = document.createElement('div');
-      row.className = 'ai-draft-card';
+      row.className = 'ai-draft-item' + (d.selected ? '' : ' is-unselected');
       row.innerHTML = `
-        <div class="row-between">
-          <label style="display:flex;align-items:center;gap:6px;flex:1;">
+        <div class="ai-draft-head">
+          <label class="ai-draft-check-label">
             <input type="checkbox" class="ai-draft-chk" ${d.selected ? 'checked' : ''}>
-            <input type="text" class="ai-draft-input ai-draft-cat-input" value="${escapeHtml(d.category)}">
           </label>
+          <input type="text" class="ai-draft-cat-input" value="${escapeHtml(d.category)}">
         </div>
-        <textarea class="ai-draft-input ai-draft-q" rows="2">${escapeHtml(d.front)}</textarea>
-        <textarea class="ai-draft-input ai-draft-a" rows="2">${escapeHtml(d.back)}</textarea>
+        <textarea class="ai-draft-textarea ai-draft-q" rows="2">${escapeHtml(d.front)}</textarea>
+        <textarea class="ai-draft-textarea ai-draft-a" rows="2">${escapeHtml(d.back)}</textarea>
       `;
       row.querySelector('.ai-draft-chk')?.addEventListener('change', (e) => {
         d.selected = e.target.checked;
+        row.classList.toggle('is-unselected', !d.selected);
         if (sum) sum.textContent = `${drafts.filter((x) => x.selected).length} / ${drafts.length} 問を選択中`;
       });
       row.querySelector('.ai-draft-cat-input')?.addEventListener('input', (e) => { d.category = e.target.value; });

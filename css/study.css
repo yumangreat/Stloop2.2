@@ -1,7 +1,8 @@
 .study-screen {
   max-width: 640px;
   margin: 0 auto;
-  height: calc(100dvh - max(12px, env(safe-area-inset-top)) - max(24px, env(safe-area-inset-bottom)));
+  height: 100dvh;
+  padding: max(12px, env(safe-area-inset-top)) max(14px, env(safe-area-inset-right)) max(20px, env(safe-area-inset-bottom)) max(14px, env(safe-area-inset-left));
   display: flex;
   flex-direction: column;
   justify-content: space-between;
@@ -873,4 +874,77 @@
   background: var(--amber-soft);
   border-color: rgba(217, 119, 6, 0.35);
   color: var(--amber);
+}
+
+/* Review & Complete Interstitial Overlays */
+.interstitial-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  background: rgba(15, 23, 42, 0.52);
+  backdrop-filter: blur(5px);
+  -webkit-backdrop-filter: blur(5px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+}
+
+.interstitial-overlay.solid-bg {
+  background: var(--bg);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+.interstitial-box {
+  width: 100%;
+  max-width: 380px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 22px;
+  padding: 24px 20px;
+  box-shadow: var(--shadow-lg);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 12px;
+}
+
+.interstitial-icon-svg {
+  width: 64px;
+  height: 64px;
+  border-radius: 50%;
+  background: var(--brand-soft);
+  color: var(--brand);
+  display: grid;
+  place-items: center;
+}
+
+.interstitial-icon-svg.success {
+  background: var(--correct-soft);
+  color: var(--correct);
+}
+
+.interstitial-title {
+  font-size: 1.25rem;
+  font-weight: 900;
+  letter-spacing: -0.02em;
+}
+
+.interstitial-sub {
+  font-size: 0.88rem;
+  color: var(--text-sub);
+  line-height: 1.5;
+}
+
+.interstitial-box .interstitial-actions {
+  width: 100%;
+  margin-top: 6px;
+}
+
+.result-score-wrap {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
 }
