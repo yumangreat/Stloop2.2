@@ -15,7 +15,7 @@
 #social-home-panels {
   display: flex;
   flex-direction: column;
-  flex: 1;
+  flex: 1 1 auto;
   min-height: 0;
 }
 
@@ -249,9 +249,16 @@
   position: relative;
   display: flex;
   flex-direction: column;
-  flex: 1;
-  min-height: 0;
-  height: min(64dvh, 520px);
+  flex: 0 1 auto;
+  height: min(68dvh, 560px);
+  min-height: 300px;
+  max-height: calc(82dvh - 76px);
+}
+
+@media (min-width: 640px) {
+  #social-modal .modal-card.wide {
+    max-width: 560px;
+  }
 }
 
 .social-room-head {
