@@ -40,6 +40,9 @@ export function createShareView(ctx) {
   const incomingSelectedIndexes = new Set();
 
   let searchDebounce = null;
+  let publicSearchItems = [];
+  const publicSelectedIds = new Set();
+  let publicBulkImporting = false;
 
   /* ==================== 共有モーダル ==================== */
   function openShareModal(initialDeckIds = null) {
@@ -529,34 +532,211 @@ ${card.hint || ''}`.toLowerCase();
     $('search-modal')?.classList.add('hidden');
   }
 
+  function buildDeckFingerprint(deck) {
+    const cards = (deck?.cards || []).filter((c) => c && c.front && c.back);
+    if (cards.length === 0) return `EMPTY::${String(deck?.title || '').trim().toLowerCase()}`;
+    return cards
+      .map((c) => `${String(c.front).trim()}|||${String(c.back).trim()}`)
+      .sort()
+      .join('\n');
+  }
+
+  function importPayloadDecks(payload, selectedIndexes = null, { skipExactDuplicates = false } = {}) {
+    const allDecks = Array.isArray(payload?.decks) ? payload.decks : [];
+    const targetDecks = selectedIndexes
+      ? allDecks.filter((_, idx) => selectedIndexes.has(idx))
+      : allDecks;
+
+    const existingFingerprints = new Set(
+      skipExactDuplicates ? (ctx.appData.decks || []).map(buildDeckFingerprint) : []
+    );
+
+    const folderIdMap = new Map();
+    const usedFolderIds = new Set(targetDecks.map((d) => d.folderId).filter(Boolean));
+    (payload?.folders || []).forEach((f) => {
+      if (!usedFolderIds.has(f.id)) return;
+      const existing = (ctx.appData.folders || []).find((ef) => ef.name === f.name);
+      if (existing) {
+        folderIdMap.set(f.id, existing.id);
+      } else {
+        const nf = { id: uid('folder'), name: f.name };
+        ctx.appData.folders.push(nf);
+        folderIdMap.set(f.id, nf.id);
+      }
+    });
+
+    const createdDecks = [];
+    let skippedCount = 0;
+
+    targetDecks.forEach((d) => {
+      const normalizedCards = (d.cards || [])
+        .filter((c) => c && c.front && c.back)
+        .map((c) => normalizeCard({
+          category: c.category || '一般',
+          front: c.front,
+          back: c.back,
+          hint: c.hint || ''
+        }));
+      const candidate = {
+        id: uid('deck'),
+        folderId: d.folderId ? (folderIdMap.get(d.folderId) || '') : '',
+        title: String(d.title || '共有単語帳').trim(),
+        cards: normalizedCards
+      };
+      if (skipExactDuplicates) {
+        const fp = buildDeckFingerprint(candidate);
+        if (existingFingerprints.has(fp)) {
+          skippedCount += 1;
+          return;
+        }
+        existingFingerprints.add(fp);
+      }
+      ctx.appData.decks.push(candidate);
+      createdDecks.push(candidate);
+    });
+
+    return { createdDecks, skippedCount };
+  }
+
+  function updatePublicSelectionUI() {
+    const toolbar = $('public-select-toolbar');
+    const summaryEl = $('public-selected-summary');
+    const footer = $('public-bulk-footer');
+    const importBtn = $('btn-public-bulk-import');
+
+    const visibleIds = new Set(publicSearchItems.map((it) => it.id));
+    for (const id of Array.from(publicSelectedIds)) {
+      if (!visibleIds.has(id)) publicSelectedIds.delete(id);
+    }
+
+    const selectedItems = publicSearchItems.filter((it) => publicSelectedIds.has(it.id));
+    const count = selectedItems.length;
+    const totalDecks = selectedItems.reduce((s, it) => s + (Number(it.deckCount) || 1), 0);
+    const totalCards = selectedItems.reduce((s, it) => s + (Number(it.cardCount) || 0), 0);
+
+    const topBtn = $('btn-public-bulk-import-top');
+    if (toolbar) toolbar.classList.toggle('hidden', publicSearchItems.length === 0);
+    if (summaryEl) summaryEl.textContent = `${count}件選択中`;
+    if (footer) footer.classList.toggle('hidden', count === 0);
+    if (topBtn) {
+      topBtn.classList.toggle('hidden', count === 0);
+      if (!publicBulkImporting) {
+        topBtn.disabled = count === 0;
+        topBtn.textContent = `${count}件を取り込む`;
+      }
+    }
+    if (importBtn && !publicBulkImporting) {
+      importBtn.disabled = count === 0;
+      importBtn.textContent = `選択した ${count}件（${totalDecks}冊 / ${totalCards}問）をまとめて取り込む`;
+    }
+  }
+
+  async function handlePublicBulkImport() {
+    if (publicBulkImporting || publicSelectedIds.size === 0) return;
+    const ids = publicSearchItems
+      .filter((it) => publicSelectedIds.has(it.id))
+      .map((it) => it.id);
+    if (ids.length === 0) return;
+
+    const btn = $('btn-public-bulk-import');
+    const topBtn = $('btn-public-bulk-import-top');
+    publicBulkImporting = true;
+    if (btn) btn.disabled = true;
+    if (topBtn) { topBtn.disabled = true; topBtn.textContent = '取込中...'; }
+
+    let totalCreated = 0;
+    let totalSkipped = 0;
+    let failCount = 0;
+
+    try {
+      for (let i = 0; i < ids.length; i++) {
+        if (btn) btn.textContent = `取り込み中 (${i + 1}/${ids.length})...`;
+        try {
+          const res = await fetchShareById(ids[i]);
+          if (res && res.payload && Array.isArray(res.payload.decks)) {
+            const { createdDecks, skippedCount } = importPayloadDecks(res.payload, null, { skipExactDuplicates: true });
+            totalCreated += createdDecks.length;
+            totalSkipped += skippedCount;
+          }
+        } catch (err) {
+          console.warn('Bulk public import error:', ids[i], err);
+          failCount += 1;
+        }
+      }
+
+      if (totalCreated > 0) {
+        ctx.save();
+        ctx.showHomeView(null);
+      }
+      publicSelectedIds.clear();
+      closeSearchModal();
+
+      const parts = [];
+      if (totalCreated > 0) parts.push(`${totalCreated}冊を取り込みました`);
+      if (totalSkipped > 0) parts.push(`重複${totalSkipped}冊スキップ`);
+      if (failCount > 0) parts.push(`取得失敗${failCount}件`);
+      showToast(parts.length > 0 ? parts.join('（') + (parts.length > 1 ? '）' : '') : '新しく取り込める単語帳はありませんでした');
+    } finally {
+      publicBulkImporting = false;
+      updatePublicSelectionUI();
+    }
+  }
+
   async function runPublicSearch(query = '') {
     const listEl = $('public-search-list');
     if (!listEl) return;
     listEl.innerHTML = '<div class="cloud-status-msg">読み込み中...</div>';
+    $('public-select-toolbar')?.classList.add('hidden');
+    $('public-bulk-footer')?.classList.add('hidden');
 
     try {
       const items = await searchPublicShares(query, 30);
+      publicSearchItems = items;
       listEl.innerHTML = '';
       if (items.length === 0) {
+        publicSelectedIds.clear();
+        updatePublicSelectionUI();
         listEl.innerHTML = `<div class="cloud-status-msg">${query ? '一致する公開単語帳が見つかりませんでした' : 'まだ公開されている単語帳はありません'}</div>`;
         return;
       }
 
       items.forEach((item) => {
+        const isChecked = publicSelectedIds.has(item.id);
         const card = document.createElement('div');
-        card.className = 'cloud-item-card';
+        card.className = 'cloud-item-card public-pick-card' + (isChecked ? ' is-selected' : '');
 
         const metaParts = [`${item.deckCount}冊 / ${item.cardCount}問`];
         if (item.author) metaParts.push(`by ${item.author}`);
         if (item.updatedAt) metaParts.push(formatDateShort(item.updatedAt));
 
         card.innerHTML = `
-          <div class="cloud-item-top">
+          <div class="cloud-item-top public-pick-top">
+            <input type="checkbox" class="public-pick-chk" ${isChecked ? 'checked' : ''} aria-label="選択">
             <div class="cloud-item-title">${escapeHtml(item.title)}</div>
           </div>
           <div class="cloud-item-meta">${metaParts.map((m) => `<span>${escapeHtml(m)}</span>`).join('')}</div>
           ${item.categories ? `<div class="cloud-item-cats">${escapeHtml(item.categories)}</div>` : ''}
         `;
+
+        const chk = card.querySelector('.public-pick-chk');
+        const togglePick = (nextState) => {
+          const checked = typeof nextState === 'boolean' ? nextState : !publicSelectedIds.has(item.id);
+          if (checked) publicSelectedIds.add(item.id);
+          else publicSelectedIds.delete(item.id);
+          if (chk) chk.checked = checked;
+          card.classList.toggle('is-selected', checked);
+          updatePublicSelectionUI();
+        };
+
+        chk?.addEventListener('click', (e) => e.stopPropagation());
+        chk?.addEventListener('change', (e) => {
+          ctx.haptic(6);
+          togglePick(e.target.checked);
+        });
+        card.addEventListener('click', () => {
+          ctx.haptic(6);
+          togglePick();
+        });
 
         const actions = document.createElement('div');
         actions.className = 'cloud-item-actions';
@@ -564,8 +744,9 @@ ${card.hint || ''}`.toLowerCase();
         const openBtn = document.createElement('button');
         openBtn.type = 'button';
         openBtn.className = 'mini-link-btn';
-        openBtn.textContent = '内容を見る / 取り込む';
-        openBtn.addEventListener('click', () => {
+        openBtn.textContent = '内容を見る';
+        openBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
           closeSearchModal();
           openIncomingShare(item.id, false);
         });
@@ -574,7 +755,12 @@ ${card.hint || ''}`.toLowerCase();
         card.appendChild(actions);
         listEl.appendChild(card);
       });
+
+      updatePublicSelectionUI();
     } catch (err) {
+      publicSearchItems = [];
+      publicSelectedIds.clear();
+      updatePublicSelectionUI();
       listEl.innerHTML = `<div class="cloud-status-msg">${escapeHtml(err.message || '検索に失敗しました')}</div>`;
     }
   }
@@ -699,42 +885,7 @@ ${card.hint || ''}`.toLowerCase();
 
   function confirmIncomingImport() {
     if (!incomingShare || incomingSelectedIndexes.size === 0) return;
-    const payload = incomingShare.payload;
-    const selectedDecks = (payload.decks || []).filter((_, idx) => incomingSelectedIndexes.has(idx));
-
-    // Reuse or create referenced folders
-    const folderIdMap = new Map();
-    const usedFolderIds = new Set(selectedDecks.map((d) => d.folderId).filter(Boolean));
-    (payload.folders || []).forEach((f) => {
-      if (!usedFolderIds.has(f.id)) return;
-      const existing = (ctx.appData.folders || []).find((ef) => ef.name === f.name);
-      if (existing) {
-        folderIdMap.set(f.id, existing.id);
-      } else {
-        const nf = { id: uid('folder'), name: f.name };
-        ctx.appData.folders.push(nf);
-        folderIdMap.set(f.id, nf.id);
-      }
-    });
-
-    const createdDecks = [];
-    selectedDecks.forEach((d) => {
-      const newDeck = {
-        id: uid('deck'),
-        folderId: d.folderId ? (folderIdMap.get(d.folderId) || '') : '',
-        title: String(d.title || '共有単語帳').trim(),
-        cards: (d.cards || [])
-          .filter((c) => c && c.front && c.back)
-          .map((c) => normalizeCard({
-            category: c.category || '一般',
-            front: c.front,
-            back: c.back,
-            hint: c.hint || ''
-          }))
-      };
-      ctx.appData.decks.push(newDeck);
-      createdDecks.push(newDeck);
-    });
+    const { createdDecks } = importPayloadDecks(incomingShare.payload, incomingSelectedIndexes, { skipExactDuplicates: false });
 
     ctx.save();
     closeImportShareModal();
@@ -807,6 +958,30 @@ ${card.hint || ''}`.toLowerCase();
     $('btn-public-search-go')?.addEventListener('click', () => {
       runPublicSearch($('public-search-input')?.value || '');
     });
+
+    $('btn-public-select-all')?.addEventListener('click', () => {
+      publicSearchItems.forEach((it) => publicSelectedIds.add(it.id));
+      document.querySelectorAll('#public-search-list .public-pick-card').forEach((el) => {
+        el.classList.add('is-selected');
+        const cb = el.querySelector('.public-pick-chk');
+        if (cb) cb.checked = true;
+      });
+      ctx.haptic(8);
+      updatePublicSelectionUI();
+    });
+
+    $('btn-public-clear-all')?.addEventListener('click', () => {
+      publicSelectedIds.clear();
+      document.querySelectorAll('#public-search-list .public-pick-card').forEach((el) => {
+        el.classList.remove('is-selected');
+        const cb = el.querySelector('.public-pick-chk');
+        if (cb) cb.checked = false;
+      });
+      updatePublicSelectionUI();
+    });
+
+    $('btn-public-bulk-import')?.addEventListener('click', handlePublicBulkImport);
+    $('btn-public-bulk-import-top')?.addEventListener('click', handlePublicBulkImport);
 
     $('public-search-input')?.addEventListener('keydown', (e) => {
       if (e.key === 'Enter') {

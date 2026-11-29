@@ -24,16 +24,19 @@ import {
   exportImageMap
 } from '../image-db.js';
 import { renderStatsTab } from './stats-view.js';
-import { showPrompt, showConfirm, showAlert, showToast } from './modal.js';
+import { showPrompt, showConfirm, showAlert, showToast, openLightbox } from './modal.js';
 
 const $ = (id) => document.getElementById(id);
 const CHUNK_SIZE = 50;
 
 export function createDeckView(ctx) {
   let pendingNewImageDataUrl = '';
+  let pendingNewBackImageDataUrl = '';
   let editingCardId = null;
   let editingImageRef = '';
   let editingImageChanged = false;
+  let editingBackImageRef = '';
+  let editingBackImageChanged = false;
   let editingOnSavedCallback = null;
 
   let sheetVisibleCount = CHUNK_SIZE;
@@ -72,7 +75,11 @@ export function createDeckView(ctx) {
     document.querySelectorAll('.mode-chip').forEach((b) => {
       b.classList.toggle('active', b.dataset.mode === activeChipMode);
     });
-    document.querySelectorAll('.fmt-seg-btn').forEach((b) => {
+    if (!['flip', 'choice', 'input'].includes(s.format)) {
+      s.format = 'flip';
+      ctx.savePreferences();
+    }
+    document.querySelectorAll('.fmt-seg-btn[data-format]').forEach((b) => {
       b.classList.toggle('active', b.dataset.format === s.format);
     });
     const presets = ['10', '20', '50', 'ALL'];
@@ -281,6 +288,22 @@ export function createDeckView(ctx) {
     container.innerHTML = '';
     const slice = deck.cards.slice(0, sheetVisibleCount);
     const frag = document.createDocumentFragment();
+    const attachSheetThumb = (parent, ref, alt) => {
+      if (!ref) return;
+      const img = document.createElement('img');
+      img.className = 'sheet-thumb hidden';
+      img.alt = alt;
+      img.addEventListener('click', () => {
+        if (img.src) openLightbox(img.src);
+      });
+      parent.appendChild(img);
+      getImageUrl(ref).then((src) => {
+        if (!src) return;
+        img.src = src;
+        img.classList.remove('hidden');
+      }).catch(() => {});
+    };
+
     slice.forEach((card) => {
       const row = document.createElement('div');
       row.className = 'sheet-item';
@@ -288,8 +311,18 @@ export function createDeckView(ctx) {
       qDiv.className = 'sheet-q';
       const aDiv = document.createElement('div');
       aDiv.className = 'sheet-a';
-      renderContent(qDiv, card.front);
-      renderContent(aDiv, card.back);
+      if (card.front) {
+        const qt = document.createElement('div');
+        renderContent(qt, card.front);
+        qDiv.appendChild(qt);
+      }
+      attachSheetThumb(qDiv, card.image, '問題画像');
+      if (card.back) {
+        const at = document.createElement('div');
+        renderContent(at, card.back);
+        aDiv.appendChild(at);
+      }
+      attachSheetThumb(aDiv, card.backImage, '解答画像');
       row.appendChild(qDiv);
       row.appendChild(aDiv);
       frag.appendChild(row);
@@ -374,7 +407,10 @@ export function createDeckView(ctx) {
       const info = document.createElement('div');
       info.className = 'manage-item-text';
       const starPrefix = card.pinned ? '<span class="manage-star-mark">★</span> ' : '';
-      info.innerHTML = `${starPrefix}<strong>[${escapeHtml(card.category)}]</strong> ${escapeHtml(card.front)}<br><span class="muted-small">${escapeHtml(card.back)}</span>`;
+      const imgBadge = (card.image || card.backImage) ? '<span class="manage-img-tag">写真</span> ' : '';
+      const frontDisp = card.front ? escapeHtml(card.front) : '<span class="muted-small">(写真のみ)</span>';
+      const backDisp = card.back ? escapeHtml(card.back) : '(写真のみ)';
+      info.innerHTML = `${starPrefix}${imgBadge}<strong>[${escapeHtml(card.category)}]</strong> ${frontDisp}<br><span class="muted-small">${backDisp}</span>`;
 
       if (bulkSelectMode) {
         info.style.cursor = 'pointer';
@@ -476,11 +512,29 @@ export function createDeckView(ctx) {
     ta.dispatchEvent(new Event('input', { bubbles: true }));
   }
 
+  async function hydrateEditThumb(ref, thumbEl, remBtnEl) {
+    if (!thumbEl || !remBtnEl) return;
+    if (ref) {
+      const url = await getImageUrl(ref);
+      if (url) {
+        thumbEl.src = url;
+        thumbEl.classList.remove('hidden');
+        remBtnEl.classList.remove('hidden');
+        return;
+      }
+    }
+    thumbEl.src = '';
+    thumbEl.classList.add('hidden');
+    remBtnEl.classList.add('hidden');
+  }
+
   async function openEditModal(card, onSaved = null) {
     editingCardId = card.id;
     assistTargets.edit = $('edit-card-back');
     editingImageRef = card.image || '';
     editingImageChanged = false;
+    editingBackImageRef = card.backImage || '';
+    editingBackImageChanged = false;
     editingOnSavedCallback = onSaved;
 
     $('edit-card-cat').value = card.category || '';
@@ -488,23 +542,10 @@ export function createDeckView(ctx) {
     $('edit-card-back').value = card.back || '';
     $('edit-card-hint').value = card.hint || '';
 
-    const thumb = $('edit-card-image-preview');
-    const remBtn = $('btn-edit-remove-image');
-    if (card.image) {
-      const url = await getImageUrl(card.image);
-      if (url) {
-        thumb.src = url;
-        thumb.classList.remove('hidden');
-        remBtn.classList.remove('hidden');
-      } else {
-        thumb.classList.add('hidden');
-        remBtn.classList.add('hidden');
-      }
-    } else {
-      thumb.src = '';
-      thumb.classList.add('hidden');
-      remBtn.classList.add('hidden');
-    }
+    await Promise.all([
+      hydrateEditThumb(card.image, $('edit-card-image-preview'), $('btn-edit-remove-image')),
+      hydrateEditThumb(card.backImage, $('edit-card-back-image-preview'), $('btn-edit-remove-back-image'))
+    ]);
 
     $('edit-modal').classList.remove('hidden');
   }
@@ -513,6 +554,8 @@ export function createDeckView(ctx) {
     editingCardId = null;
     editingImageRef = '';
     editingImageChanged = false;
+    editingBackImageRef = '';
+    editingBackImageChanged = false;
     editingOnSavedCallback = null;
     $('edit-modal')?.classList.add('hidden');
   }
@@ -556,6 +599,7 @@ export function createDeckView(ctx) {
       // Clean up IDB images in deleted deck
       for (const c of deck.cards) {
         if (c.image) deleteImage(c.image);
+        if (c.backImage) deleteImage(c.backImage);
       }
       clearAllSavedSessionsForDeck(ctx.appData, deck.id);
       ctx.appData.decks = ctx.appData.decks.filter((d) => d.id !== deck.id);
@@ -630,10 +674,12 @@ export function createDeckView(ctx) {
       });
     });
 
-    document.querySelectorAll('.fmt-seg-btn').forEach((btn) => {
+    document.querySelectorAll('.fmt-seg-btn[data-format]').forEach((btn) => {
       btn.addEventListener('click', () => {
+        const nextFmt = btn.dataset.format;
+        if (!['flip', 'choice', 'input'].includes(nextFmt)) return;
         ctx.haptic(8);
-        ctx.settings.format = btn.dataset.format;
+        ctx.settings.format = nextFmt;
         ctx.savePreferences();
         syncControlsFromSettings();
         updateStartButton();
@@ -829,9 +875,34 @@ export function createDeckView(ctx) {
       showToast('全データCSVを書き出しました');
     });
 
+    const appendBackImagesToMap = async (decks, imgMap) => {
+      for (const d of decks || []) {
+        for (const c of d.cards || []) {
+          if (!c.backImage || imgMap[c.backImage]) continue;
+          try {
+            const url = await getImageUrl(c.backImage);
+            if (!url) continue;
+            if (url.startsWith('data:image/')) {
+              imgMap[c.backImage] = url;
+            } else {
+              const blob = await fetch(url).then((r) => r.blob());
+              const dataUrl = await new Promise((resolve, reject) => {
+                const fr = new FileReader();
+                fr.onload = () => resolve(String(fr.result || ''));
+                fr.onerror = () => reject(fr.error);
+                fr.readAsDataURL(blob);
+              });
+              if (dataUrl.startsWith('data:image/')) imgMap[c.backImage] = dataUrl;
+            }
+          } catch (_) {}
+        }
+      }
+      return imgMap;
+    };
+
     $('btn-export-json')?.addEventListener('click', async () => {
       const dateStr = new Date().toISOString().slice(0, 10);
-      const imgMap = await exportImageMap(ctx.appData.decks);
+      const imgMap = await appendBackImagesToMap(ctx.appData.decks, await exportImageMap(ctx.appData.decks));
       downloadTextFile(
         generateFullBackupJsonText(ctx.appData, imgMap),
         `StudyLoop_backup_${dateStr}.json`,
@@ -847,48 +918,101 @@ export function createDeckView(ctx) {
       e.target.value = '';
     });
 
-    // AI prompt copy (CSV & Text 2-slot) & bulk text import
-    $('btn-copy-prompt-csv')?.addEventListener('click', () => {
-      ctx.copyExternalAiPrompt('csv');
-    });
-    $('btn-copy-prompt-text')?.addEventListener('click', () => {
-      ctx.copyExternalAiPrompt('text');
-    });
-
+    // Bulk text import (inside AI / External AI modal)
     $('btn-import')?.addEventListener('click', async () => {
       const raw = $('import-text')?.value || '';
       const newCards = parseImportText(raw);
       if (newCards.length === 0) {
-        await showAlert('読み込みエラー', '「カテゴリ | 問題 | 答え | ヒント」の形式で入力してください。');
+        await showAlert('読み込みエラー', '「カテゴリ | 問題 | 答え | ヒント」またはタブ区切りで入力してください。');
         return;
       }
       const deck = ctx.getActiveDeck();
       deck.cards.push(...newCards);
       ctx.save();
       $('import-text').value = '';
+      $('ai-photo-modal')?.classList.add('hidden');
       refreshHeaderAndFilters();
       renderManageTab();
       showToast(`${newCards.length}問を追加しました`);
     });
 
-    // Single card add with image
-    $('new-card-image')?.addEventListener('change', async (e) => {
-      const file = e.target.files?.[0];
+    // Single card add: Front (Q) & Back (A) photos + clipboard paste support
+    const applyNewPhoto = async (file, side) => {
       if (!file) return;
       try {
-        pendingNewImageDataUrl = await compressImageFile(file);
-        $('new-card-image-preview').textContent = file.name;
-        $('btn-clear-new-image')?.classList.remove('hidden');
+        const dataUrl = await compressImageFile(file);
+        const label = file.name || '貼り付け画像';
+        if (side === 'back') {
+          pendingNewBackImageDataUrl = dataUrl;
+          const thumb = $('new-card-back-thumb');
+          if (thumb) { thumb.src = dataUrl; thumb.classList.remove('hidden'); }
+          if ($('new-card-back-image-preview')) $('new-card-back-image-preview').textContent = label;
+          $('btn-clear-new-back-image')?.classList.remove('hidden');
+        } else {
+          pendingNewImageDataUrl = dataUrl;
+          const thumb = $('new-card-front-thumb');
+          if (thumb) { thumb.src = dataUrl; thumb.classList.remove('hidden'); }
+          if ($('new-card-image-preview')) $('new-card-image-preview').textContent = label;
+          $('btn-clear-new-image')?.classList.remove('hidden');
+        }
       } catch (_) {
         showToast('画像の読み込みに失敗しました');
       }
+    };
+
+    const resetNewPhoto = (side) => {
+      if (side === 'back') {
+        pendingNewBackImageDataUrl = '';
+        const thumb = $('new-card-back-thumb');
+        if (thumb) { thumb.src = ''; thumb.classList.add('hidden'); }
+        if ($('new-card-back-image-preview')) $('new-card-back-image-preview').textContent = '画像なし';
+        $('btn-clear-new-back-image')?.classList.add('hidden');
+      } else {
+        pendingNewImageDataUrl = '';
+        const thumb = $('new-card-front-thumb');
+        if (thumb) { thumb.src = ''; thumb.classList.add('hidden'); }
+        if ($('new-card-image-preview')) $('new-card-image-preview').textContent = '画像なし';
+        $('btn-clear-new-image')?.classList.add('hidden');
+      }
+    };
+
+    const extractPastedImageFile = (e) => {
+      const items = Array.from(e.clipboardData?.items || []);
+      for (const item of items) {
+        if (item.type && item.type.startsWith('image/')) {
+          return item.getAsFile();
+        }
+      }
+      return null;
+    };
+
+    $('new-card-image')?.addEventListener('change', async (e) => {
+      const file = e.target.files?.[0];
+      if (file) await applyNewPhoto(file, 'front');
       e.target.value = '';
     });
+    $('btn-clear-new-image')?.addEventListener('click', () => resetNewPhoto('front'));
 
-    $('btn-clear-new-image')?.addEventListener('click', () => {
-      pendingNewImageDataUrl = '';
-      $('new-card-image-preview').textContent = '画像なし';
-      $('btn-clear-new-image')?.classList.add('hidden');
+    $('new-card-back-image')?.addEventListener('change', async (e) => {
+      const file = e.target.files?.[0];
+      if (file) await applyNewPhoto(file, 'back');
+      e.target.value = '';
+    });
+    $('btn-clear-new-back-image')?.addEventListener('click', () => resetNewPhoto('back'));
+
+    $('new-card-front')?.addEventListener('paste', async (e) => {
+      const imgFile = extractPastedImageFile(e);
+      if (!imgFile) return;
+      e.preventDefault();
+      await applyNewPhoto(imgFile, 'front');
+      showToast('問題(Q)に写真を貼り付けました');
+    });
+    $('new-card-back')?.addEventListener('paste', async (e) => {
+      const imgFile = extractPastedImageFile(e);
+      if (!imgFile) return;
+      e.preventDefault();
+      await applyNewPhoto(imgFile, 'back');
+      showToast('答え(A)に写真を貼り付けました');
     });
 
     // Card input assist bars (【 】 / ・ / →)
@@ -914,26 +1038,27 @@ export function createDeckView(ctx) {
     $('btn-add-single')?.addEventListener('click', async () => {
       const front = ($('new-card-front')?.value || '').trim();
       const back = ($('new-card-back')?.value || '').trim();
-      if (!front || !back) {
-        showToast('表面と裏面を入力してください');
+      if ((!front && !pendingNewImageDataUrl) || (!back && !pendingNewBackImageDataUrl)) {
+        showToast('表面と裏面に文字または写真を入力してください');
         return;
       }
       const deck = ctx.getActiveDeck();
       const imageRef = pendingNewImageDataUrl ? await saveImage(pendingNewImageDataUrl) : '';
+      const backImageRef = pendingNewBackImageDataUrl ? await saveImage(pendingNewBackImageDataUrl) : '';
       deck.cards.push(normalizeCard({
         category: $('new-card-cat')?.value || '一般',
         front,
         back,
         hint: $('new-card-hint')?.value || '',
-        image: imageRef
+        image: imageRef,
+        backImage: backImageRef
       }));
       ctx.save();
       $('new-card-front').value = '';
       $('new-card-back').value = '';
       $('new-card-hint').value = '';
-      $('new-card-image-preview').textContent = '画像なし';
-      $('btn-clear-new-image')?.classList.add('hidden');
-      pendingNewImageDataUrl = '';
+      resetNewPhoto('front');
+      resetNewPhoto('back');
       refreshHeaderAndFilters();
       renderManageTab();
       showToast('カードを追加しました');
@@ -1034,21 +1159,32 @@ export function createDeckView(ctx) {
       });
     });
 
-    // Edit modal events
-    $('edit-card-image')?.addEventListener('change', async (e) => {
-      const file = e.target.files?.[0];
+    // Edit modal events (Front Q + Back A photos + paste)
+    const applyEditPhoto = async (file, side) => {
       if (!file) return;
       try {
         const dataUrl = await compressImageFile(file);
-        editingImageRef = dataUrl;
-        editingImageChanged = true;
-        const thumb = $('edit-card-image-preview');
-        thumb.src = dataUrl;
-        thumb.classList.remove('hidden');
-        $('btn-edit-remove-image')?.classList.remove('hidden');
+        if (side === 'back') {
+          editingBackImageRef = dataUrl;
+          editingBackImageChanged = true;
+          const thumb = $('edit-card-back-image-preview');
+          if (thumb) { thumb.src = dataUrl; thumb.classList.remove('hidden'); }
+          $('btn-edit-remove-back-image')?.classList.remove('hidden');
+        } else {
+          editingImageRef = dataUrl;
+          editingImageChanged = true;
+          const thumb = $('edit-card-image-preview');
+          if (thumb) { thumb.src = dataUrl; thumb.classList.remove('hidden'); }
+          $('btn-edit-remove-image')?.classList.remove('hidden');
+        }
       } catch (_) {
         showToast('画像の読み込みに失敗しました');
       }
+    };
+
+    $('edit-card-image')?.addEventListener('change', async (e) => {
+      const file = e.target.files?.[0];
+      if (file) await applyEditPhoto(file, 'front');
       e.target.value = '';
     });
 
@@ -1058,6 +1194,36 @@ export function createDeckView(ctx) {
       $('edit-card-image-preview').src = '';
       $('edit-card-image-preview').classList.add('hidden');
       $('btn-edit-remove-image').classList.add('hidden');
+    });
+
+    $('edit-card-back-image')?.addEventListener('change', async (e) => {
+      const file = e.target.files?.[0];
+      if (file) await applyEditPhoto(file, 'back');
+      e.target.value = '';
+    });
+
+    $('btn-edit-remove-back-image')?.addEventListener('click', () => {
+      editingBackImageRef = '';
+      editingBackImageChanged = true;
+      $('edit-card-back-image-preview').src = '';
+      $('edit-card-back-image-preview').classList.add('hidden');
+      $('btn-edit-remove-back-image').classList.add('hidden');
+    });
+
+    $('edit-card-front')?.addEventListener('paste', async (e) => {
+      const imgFile = extractPastedImageFile(e);
+      if (!imgFile) return;
+      e.preventDefault();
+      await applyEditPhoto(imgFile, 'front');
+      showToast('問題(Q)に写真を貼り付けました');
+    });
+
+    $('edit-card-back')?.addEventListener('paste', async (e) => {
+      const imgFile = extractPastedImageFile(e);
+      if (!imgFile) return;
+      e.preventDefault();
+      await applyEditPhoto(imgFile, 'back');
+      showToast('答え(A)に写真を貼り付けました');
     });
 
     $('btn-edit-cancel')?.addEventListener('click', closeEditModal);
@@ -1071,8 +1237,10 @@ export function createDeckView(ctx) {
       if (!card) return;
       const nextFront = $('edit-card-front').value.trim();
       const nextBack = $('edit-card-back').value.trim();
-      if (!nextFront || !nextBack) {
-        showToast('表面と裏面は必須です');
+      const hasFrontPhoto = editingImageChanged ? Boolean(editingImageRef) : Boolean(card.image);
+      const hasBackPhoto = editingBackImageChanged ? Boolean(editingBackImageRef) : Boolean(card.backImage);
+      if ((!nextFront && !hasFrontPhoto) || (!nextBack && !hasBackPhoto)) {
+        showToast('表面と裏面に文字または写真が必要です');
         return;
       }
       card.category = $('edit-card-cat').value.trim() || '一般';
@@ -1085,12 +1253,18 @@ export function createDeckView(ctx) {
         card.image = editingImageRef ? await saveImage(editingImageRef) : '';
         if (oldRef && oldRef !== card.image) deleteImage(oldRef);
       }
+      if (editingBackImageChanged) {
+        const oldBackRef = card.backImage;
+        card.backImage = editingBackImageRef ? await saveImage(editingBackImageRef) : '';
+        if (oldBackRef && oldBackRef !== card.backImage) deleteImage(oldBackRef);
+      }
 
       const cb = editingOnSavedCallback;
       ctx.save();
       closeEditModal();
       refreshHeaderAndFilters();
       if (!$('panel-manage').classList.contains('hidden')) renderManageTab();
+      if ($('panel-sheet')?.classList.contains('active')) renderSheetTab();
       if (typeof cb === 'function') cb(card);
       showToast('カードを保存しました');
     });

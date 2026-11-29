@@ -109,6 +109,12 @@
           <input type="file" id="home-import-file" accept=".csv,.json,text/csv,application/json" hidden>
         </label>
       </div>
+
+      <button type="button" id="btn-home-dedupe" class="outline-pill-btn home-dedupe-btn">
+        <svg class="ic sm" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></svg>
+        <span>重複単語帳を整理</span>
+        <span id="home-dedupe-badge" class="home-dedupe-badge hidden">0</span>
+      </button>
     </div>
   </div>
 
@@ -333,9 +339,9 @@
     <!-- タブ4: 追加・CSV管理 -->
     <section id="panel-manage" class="tab-panel">
       <div class="group-block">
-        <div class="group-heading">写真・PDF・AIから単語帳を作成</div>
+        <div class="group-heading">写真・PDF・AI・テキストから作成</div>
         <button type="button" id="btn-open-ai-photo" class="solid-action-btn primary" style="width: 100%;">
-          写真・PDFからAI自動作成 / 外部AIプロンプト
+          AI自動作成 / 外部AI・テキスト一括追加
         </button>
       </div>
 
@@ -351,7 +357,7 @@
             <input type="file" id="import-csv-file" accept=".csv,.json,text/csv,application/json" hidden>
           </label>
           <button type="button" id="btn-export-csv" class="solid-action-btn">
-            この単語帳をCSV保存
+            この単語帳をCSV
           </button>
         </div>
 
@@ -386,41 +392,41 @@
       </div>
 
       <div class="group-block">
-        <div class="row-between">
-          <div class="group-heading" style="margin: 0;">テキスト一括追加</div>
-          <div class="prompt-btn-pair">
-            <button type="button" id="btn-copy-prompt-csv" class="mini-link-btn">AI(CSV用)</button>
-            <button type="button" id="btn-copy-prompt-text" class="mini-link-btn">AI(テキスト用)</button>
-          </div>
-        </div>
-        <textarea id="import-text" class="clean-textarea" rows="4" placeholder="カテゴリ | 問題(Q) | 【重要語句】を含む答え(A) | ヒント（タブ区切り・Quizlet貼付も可）"></textarea>
-        <button type="button" id="btn-import" class="solid-action-btn primary" style="width: 100%;">一括追加</button>
-      </div>
-
-      <div class="group-block">
         <div class="group-heading">1問ずつ追加</div>
         <div class="form-stack">
           <input type="text" id="new-card-cat" class="clean-input" placeholder="カテゴリ">
-          <textarea id="new-card-front" class="clean-textarea" rows="2" placeholder="表面（Q）"></textarea>
+          <textarea id="new-card-front" class="clean-textarea" rows="2" placeholder="表面（Q）※写真のみ・画像貼付(Ctrl+V)も可"></textarea>
+          <div class="card-photo-bar">
+            <label class="pill-action-btn file-trigger">
+              問題に写真を添付
+              <input type="file" id="new-card-image" accept="image/*" hidden>
+            </label>
+            <div class="image-preview-inline">
+              <img id="new-card-front-thumb" class="card-photo-mini-thumb hidden" alt="問題画像">
+              <span id="new-card-image-preview" class="muted-small">画像なし</span>
+              <button type="button" id="btn-clear-new-image" class="mini-link-btn danger-link hidden">削除</button>
+            </div>
+          </div>
           <div class="input-assist-bar" data-assist-scope="new" aria-label="入力補助">
             <span class="input-assist-label">入力補助</span>
             <button type="button" class="assist-key-btn" data-assist-action="cloze" title="選択文字を【 】で囲む">【 】</button>
             <button type="button" class="assist-key-btn" data-assist-action="insert" data-assist-text="・" title="中点を挿入">・</button>
             <button type="button" class="assist-key-btn" data-assist-action="insert" data-assist-text="→" title="矢印を挿入">→</button>
           </div>
-          <textarea id="new-card-back" class="clean-textarea" rows="2" placeholder="裏面（A）※【 】で赤シート対象"></textarea>
-          <input type="text" id="new-card-hint" class="clean-input" placeholder="ヒント（任意）">
-          <div class="row-between">
+          <textarea id="new-card-back" class="clean-textarea" rows="2" placeholder="裏面（A）※【 】で赤シート対象・写真も可"></textarea>
+          <div class="card-photo-bar">
             <label class="pill-action-btn file-trigger">
-              画像添付
-              <input type="file" id="new-card-image" accept="image/*" hidden>
+              答えに写真を添付
+              <input type="file" id="new-card-back-image" accept="image/*" hidden>
             </label>
             <div class="image-preview-inline">
-              <span id="new-card-image-preview" class="muted-small">画像なし</span>
-              <button type="button" id="btn-clear-new-image" class="mini-link-btn hidden">削除</button>
+              <img id="new-card-back-thumb" class="card-photo-mini-thumb hidden" alt="解答画像">
+              <span id="new-card-back-image-preview" class="muted-small">画像なし</span>
+              <button type="button" id="btn-clear-new-back-image" class="mini-link-btn danger-link hidden">削除</button>
             </div>
           </div>
-          <button type="button" id="btn-add-single" class="solid-action-btn" style="width: 100%;">追加</button>
+          <input type="text" id="new-card-hint" class="clean-input" placeholder="ヒント（任意）">
+          <button type="button" id="btn-add-single" class="solid-action-btn primary" style="width: 100%;">追加</button>
         </div>
       </div>
 
@@ -673,13 +679,23 @@
         <textarea id="edit-card-back" class="clean-textarea" rows="3" placeholder="裏面（A）"></textarea>
         <input type="text" id="edit-card-hint" class="clean-input" placeholder="ヒント（任意）">
         <div id="edit-card-image-wrap" class="edit-image-row">
-          <img id="edit-card-image-preview" class="edit-image-thumb hidden" alt="添付画像">
+          <img id="edit-card-image-preview" class="edit-image-thumb hidden" alt="問題画像">
           <div class="edit-image-actions">
             <label class="pill-action-btn file-trigger">
-              画像を変更
+              問題(Q)の写真
               <input type="file" id="edit-card-image" accept="image/*" hidden>
             </label>
-            <button type="button" id="btn-edit-remove-image" class="mini-link-btn danger-link hidden">画像を削除</button>
+            <button type="button" id="btn-edit-remove-image" class="mini-link-btn danger-link hidden">削除</button>
+          </div>
+        </div>
+        <div id="edit-card-back-image-wrap" class="edit-image-row">
+          <img id="edit-card-back-image-preview" class="edit-image-thumb hidden" alt="解答画像">
+          <div class="edit-image-actions">
+            <label class="pill-action-btn file-trigger">
+              答え(A)の写真
+              <input type="file" id="edit-card-back-image" accept="image/*" hidden>
+            </label>
+            <button type="button" id="btn-edit-remove-back-image" class="mini-link-btn danger-link hidden">削除</button>
           </div>
         </div>
       </div>
@@ -806,7 +822,18 @@
           <input type="search" id="public-search-input" class="clean-input" placeholder="公開タイトル・単元・問題文で検索...">
           <button type="button" id="btn-public-search-go" class="solid-action-btn primary" style="white-space: nowrap;">検索</button>
         </div>
+        <div id="public-select-toolbar" class="select-toolbar hidden">
+          <span id="public-selected-summary" class="muted-small">0件選択中</span>
+          <div class="select-toolbar-btns">
+            <button type="button" id="btn-public-bulk-import-top" class="mini-link-btn primary-pill hidden">取り込む</button>
+            <button type="button" id="btn-public-select-all" class="mini-link-btn">全選択</button>
+            <button type="button" id="btn-public-clear-all" class="mini-link-btn">解除</button>
+          </div>
+        </div>
         <div id="public-search-list" class="cloud-item-list"></div>
+        <div id="public-bulk-footer" class="public-bulk-footer hidden">
+          <button type="button" id="btn-public-bulk-import" class="solid-action-btn primary" style="width: 100%;">選択した単語帳を取り込む</button>
+        </div>
       </div>
     </div>
   </div>
@@ -897,7 +924,7 @@
 
       <div class="modal-tabs">
         <button type="button" id="btn-ai-tab-direct" class="modal-tab-btn active">サイト内で自動作成</button>
-        <button type="button" id="btn-ai-tab-external" class="modal-tab-btn">外部AIで作成（キー不要）</button>
+        <button type="button" id="btn-ai-tab-external" class="modal-tab-btn">外部AI・テキスト追加</button>
       </div>
 
       <!-- 作成スタイル（共通） -->
@@ -967,8 +994,12 @@
 
         <div class="ai-ext-card">
           <div class="ai-ext-card-title">② テキスト作成用（全AI対応・コピペ向け）</div>
-          <p class="ai-ext-card-desc">文字出力のみのAIやスマホで数問だけ作りたいときに使えます。出力結果をそのまま「テキスト一括追加」に貼り付けて追加できます。</p>
+          <p class="ai-ext-card-desc">文字出力のみのAIやスマホで数問だけ作りたいときに使えます。出力結果を下の欄にそのまま貼り付けて追加できます。</p>
           <button type="button" id="btn-ai-copy-text-prompt" class="solid-action-btn" style="width: 100%;">テキスト作成用プロンプトをコピー</button>
+          <div class="ai-ext-divider"></div>
+          <div class="ai-ext-subhead">テキスト一括追加（AI出力・Quizlet・タブ区切り対応）</div>
+          <textarea id="import-text" class="clean-textarea" rows="4" placeholder="カテゴリ | 問題(Q) | 【重要語句】を含む答え(A) | ヒント"></textarea>
+          <button type="button" id="btn-import" class="solid-action-btn primary" style="width: 100%;">この単語帳に一括追加</button>
         </div>
       </div>
     </div>
@@ -1366,6 +1397,29 @@
         </div>
 
         <button type="button" id="btn-ft-start" class="solid-action-btn primary" style="width: 100%;">横断テストを開始</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== 重複単語帳の整理モーダル ==================== -->
+  <div id="dedupe-modal" class="modal-backdrop hidden">
+    <div class="modal-card wide">
+      <div class="modal-header-row">
+        <div class="modal-title">重複単語帳の整理</div>
+        <button type="button" id="btn-dedupe-close" class="modal-close-btn" aria-label="閉じる">
+          <svg class="ic sm" viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
+
+      <div id="dedupe-summary" class="muted-small"></div>
+
+      <div class="modal-scroll-body">
+        <div id="dedupe-group-list" class="dedupe-group-list"></div>
+      </div>
+
+      <div class="interstitial-actions">
+        <button type="button" id="btn-dedupe-cancel" class="solid-action-btn">閉じる</button>
+        <button type="button" id="btn-dedupe-delete" class="solid-action-btn danger-solid" disabled>選択を削除</button>
       </div>
     </div>
   </div>

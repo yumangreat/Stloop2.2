@@ -126,7 +126,7 @@ export function createStudyView(ctx) {
     const totalMs = limitSec * 1000;
 
     questionTimerInterval = setInterval(() => {
-      if (!session.active || session.answeredCurrent || (ctx.settings.format === 'flip' && session.isFlipped)) {
+      if (!session.active || session.answeredCurrent || (ensureValidFormat() === 'flip' && session.isFlipped)) {
         stopQuestionTimer();
         return;
       }
@@ -141,7 +141,7 @@ export function createStudyView(ctx) {
         clearInterval(questionTimerInterval);
         questionTimerInterval = null;
         ctx.haptic(14);
-        if (ctx.settings.format === 'flip' && !session.isFlipped) {
+        if (ensureValidFormat() === 'flip' && !session.isFlipped) {
           flipCard(true);
         }
       }
@@ -306,7 +306,16 @@ export function createStudyView(ctx) {
     return true;
   }
 
+  function ensureValidFormat() {
+    if (!['flip', 'choice', 'input'].includes(ctx.settings.format)) {
+      ctx.settings.format = 'flip';
+      ctx.savePreferences();
+    }
+    return ctx.settings.format;
+  }
+
   function startMemorize(forceFresh = false) {
+    ensureValidFormat();
     const deck = ctx.getActiveDeck();
     if (!deck || deck.cards.length === 0) return;
 
@@ -471,7 +480,7 @@ export function createStudyView(ctx) {
       return;
     }
 
-    const fmt = ctx.settings.format;
+    const fmt = ensureValidFormat();
     const batch = isBatchTest();
 
     session.isFlipped = !batch && Boolean(initialFlipped) && (fmt === 'flip' || fmt === 'input');
@@ -549,20 +558,36 @@ export function createStudyView(ctx) {
 
     const frontText = ctx.settings.reverse ? card.back : card.front;
     const backText = ctx.settings.reverse ? card.front : card.back;
-    renderContent($('front-content'), frontText);
-    renderContent($('back-content'), backText);
+    const frontEl = $('front-content');
+    const backEl = $('back-content');
+    renderContent(frontEl, frontText);
+    renderContent(backEl, backText);
+    frontEl?.classList.toggle('hidden', !String(frontText || '').trim());
+    backEl?.classList.toggle('hidden', !String(backText || '').trim());
 
-    // Async image hydration with sequence guard
+    // Async image hydration for both Q (card.image) and A (card.backImage)
     const fImg = $('front-image');
     const bImg = $('back-image');
     fImg.classList.add('hidden');
     bImg.classList.add('hidden');
-    if (card.image) {
-      getImageUrl(card.image).then((src) => {
+    fImg.removeAttribute('src');
+    bImg.removeAttribute('src');
+
+    const frontImgRef = ctx.settings.reverse ? card.backImage : card.image;
+    const backImgRef = ctx.settings.reverse ? card.image : card.backImage;
+
+    if (frontImgRef) {
+      getImageUrl(frontImgRef).then((src) => {
         if (seq !== renderSeq || !src) return;
-        const target = ctx.settings.reverse ? bImg : fImg;
-        target.src = src;
-        target.classList.remove('hidden');
+        fImg.src = src;
+        fImg.classList.remove('hidden');
+      });
+    }
+    if (backImgRef) {
+      getImageUrl(backImgRef).then((src) => {
+        if (seq !== renderSeq || !src) return;
+        bImg.src = src;
+        bImg.classList.remove('hidden');
       });
     }
 
@@ -603,7 +628,7 @@ export function createStudyView(ctx) {
   }
 
   function flipCard(forceState) {
-    const fmt = ctx.settings.format;
+    const fmt = ensureValidFormat();
     if (isBatchTest() && fmt !== 'flip') return;
     if (fmt !== 'flip' && fmt !== 'input') return;
     stopSpeech();
@@ -616,9 +641,10 @@ export function createStudyView(ctx) {
 
   function getChoiceOptionsForCurrent(card) {
     const deck = getSessionDeck();
-    const correctLabel = ctx.settings.reverse
+    const rawCorrect = ctx.settings.reverse
       ? card.front
       : extractClozeTargets(card.back).join(' / ');
+    const correctLabel = rawCorrect || '(写真)';
 
     if (isBatchTest() && session.batchChoiceMap.has(session.testIndex)) {
       return { correctLabel, options: session.batchChoiceMap.get(session.testIndex) };
@@ -1522,7 +1548,7 @@ export function createStudyView(ctx) {
         return;
       }
 
-      if (ctx.settings.format === 'flip') {
+      if (ensureValidFormat() === 'flip') {
         if (e.key === ' ' || e.key === 'ArrowUp' || e.key === 'ArrowDown') {
           e.preventDefault();
           flipCard();
@@ -1532,6 +1558,14 @@ export function createStudyView(ctx) {
         } else if (e.key === 'ArrowLeft') {
           e.preventDefault();
           animateButtonJudge(false);
+        }
+      } else if (session.awaitingSelfJudge) {
+        if (e.key === 'ArrowRight') {
+          e.preventDefault();
+          animateButtonJudge(true, true);
+        } else if (e.key === 'ArrowLeft') {
+          e.preventDefault();
+          animateButtonJudge(false, true);
         }
       }
     });

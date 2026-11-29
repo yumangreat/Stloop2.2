@@ -50,7 +50,7 @@ export function defaultPreferences() {
     reverse: false,
     shuffle: false,
     redsheet: 'mark', // 'hide' | 'mark' | 'plain'
-    questionTimerSec: 0, // 0 | 5 | 10 | 15
+    questionTimerSec: 0, // 0 (OFF) or 1..300 sec
     testCount: '10',       // 'ALL' or positive integer string
     testGrading: 'instant',// 'instant' | 'batch'
     testTimer: false
@@ -70,6 +70,7 @@ export function normalizeCard(raw) {
     back: String(raw.back || raw.a || '').trim(),
     hint: String(raw.hint || '').trim(),
     image: String(raw.image || ''),
+    backImage: String(raw.backImage || ''),
     correctCount: Math.max(0, Number(raw.correctCount ?? raw.correct ?? 0) || 0),
     wrongCount: Math.max(0, Number(raw.wrongCount ?? raw.wrong ?? 0) || 0),
     pinned: Boolean(raw.pinned),
@@ -177,8 +178,8 @@ function hydrateData(parsed) {
   prefs.filterWrong = Boolean(prefs.filterWrong);
   prefs.filterUnstudied = Boolean(prefs.filterUnstudied);
   prefs.redsheet = normalizeRedsheetMode(prefs.redsheet);
-  const qt = Number(prefs.questionTimerSec || 0);
-  prefs.questionTimerSec = [0, 5, 10, 15].includes(qt) ? qt : 0;
+  const qt = Math.round(Number(prefs.questionTimerSec || 0));
+  prefs.questionTimerSec = Number.isFinite(qt) && qt > 0 ? Math.min(300, qt) : 0;
   prefs.testCount = normalizeTestCount(prefs.testCount);
   if (!['instant', 'batch'].includes(prefs.testGrading)) prefs.testGrading = 'instant';
 
@@ -216,7 +217,9 @@ export function replaceAppDataInPlace(target, incomingRaw, cloudUpdatedAt = Date
   const localImagesByCardId = new Map();
   for (const d of target.decks || []) {
     for (const c of d.cards || []) {
-      if (c.id && c.image) localImagesByCardId.set(c.id, c.image);
+      if (c.id && (c.image || c.backImage)) {
+        localImagesByCardId.set(c.id, { image: c.image || '', backImage: c.backImage || '' });
+      }
     }
   }
 
@@ -225,8 +228,10 @@ export function replaceAppDataInPlace(target, incomingRaw, cloudUpdatedAt = Date
 
   for (const d of hydrated.decks) {
     for (const c of d.cards) {
-      if (!c.image && localImagesByCardId.has(c.id)) {
-        c.image = localImagesByCardId.get(c.id);
+      const savedImg = localImagesByCardId.get(c.id);
+      if (savedImg) {
+        if (!c.image && savedImg.image) c.image = savedImg.image;
+        if (!c.backImage && savedImg.backImage) c.backImage = savedImg.backImage;
       }
     }
   }
@@ -264,7 +269,7 @@ function migrateLegacyData() {
       const hydrated = hydrateData(parsed);
       if (hydrated) {
         hydrated.decks.forEach((d) => {
-          d.cards = d.cards.filter((c) => c.front && c.back);
+          d.cards = d.cards.filter((c) => (c.front || c.image) && (c.back || c.backImage));
         });
         return hydrated;
       }

@@ -172,7 +172,8 @@ document.addEventListener('DOMContentLoaded', () => {
         cards: (d.cards || []).map((c) => ({
           ...c,
           id: uid('c'),
-          image: c.image && imgRefMap.has(c.image) ? imgRefMap.get(c.image) : (c.image || '')
+          image: c.image && imgRefMap.has(c.image) ? imgRefMap.get(c.image) : (c.image || ''),
+          backImage: c.backImage && imgRefMap.has(c.backImage) ? imgRefMap.get(c.backImage) : (c.backImage || '')
         }))
       };
       appData.decks.push(newDeck);
@@ -315,6 +316,7 @@ document.addEventListener('DOMContentLoaded', () => {
     deckView.closeEditModal();
     homeView.closeFolderMoveModal();
     homeView.closeFolderTestModal();
+    homeView.closeDedupeModal();
     shareView.closeShareModal();
     shareView.closeSearchModal();
     shareView.closeImportShareModal();

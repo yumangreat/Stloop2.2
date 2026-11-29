@@ -627,3 +627,53 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+/* ==================== 公開単語帳 複数選択取り込み ==================== */
+.public-pick-card {
+  cursor: pointer;
+  transition: border-color 0.14s, background 0.14s;
+}
+
+.public-pick-card.is-selected {
+  border-color: var(--brand);
+  background: var(--brand-soft);
+}
+
+.public-pick-top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.public-pick-chk {
+  width: 17px;
+  height: 17px;
+  margin: 0;
+  accent-color: var(--brand);
+  flex-shrink: 0;
+  cursor: pointer;
+}
+
+.public-bulk-footer {
+  position: sticky;
+  bottom: 0;
+  padding-top: 8px;
+  background: linear-gradient(to top, var(--surface) 80%, transparent);
+  z-index: 2;
+}
+
+.ai-ext-divider {
+  height: 1px;
+  background: var(--border);
+  margin: 4px 0;
+}
+
+.ai-ext-subhead {
+  font-size: 0.78rem;
+  font-weight: 800;
+  color: var(--text-sub);
+}
+
+.modal-tab-btn {
+  white-space: nowrap;
+}

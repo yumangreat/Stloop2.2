@@ -1,4 +1,11 @@
 import { escapeHtml } from '../math-renderer.js';
+import {
+  loadSharePrefs,
+  upsertMyShare,
+  buildShareUrl,
+  buildSharePayload,
+  publishShare
+} from '../share-service.js';
 import { uid, normalizeCard } from '../store.js';
 import {
   watchAuthState,
@@ -927,15 +934,54 @@ export function createSocialView(ctx) {
         picker.classList.add('hidden');
         try {
           await sendDeckMessage(activeChatId, myProfile, deck);
+          ctx.haptic(10);
           const activeChat = chats.find((c) => c.id === activeChatId);
           if (activeChat?.discordWebhookUrl) {
-            relayToDiscordWebhook(activeChat.discordWebhookUrl, {
-              username: `${myProfile.displayName} (StudyLoop)`,
-              content: `📘 単語帳「${deck.title}」（${deck.cards.length}問）を StudyLoop で共有しました`
-            }).catch((e) => console.warn('Discord relay skipped:', e));
+            showToast(`「${deck.title}」を送信しました（Discordへ共有URL発行中...）`);
+            const webhookUrl = activeChat.discordWebhookUrl;
+            const senderLabel = `${myProfile.displayName} (StudyLoop)`;
+            const baseMsg = `📘 単語帳「${deck.title}」（${deck.cards.length}問）を StudyLoop で共有しました`;
+            (async () => {
+              let relayContent = baseMsg;
+              try {
+                const sharePrefs = loadSharePrefs();
+                const payload = buildSharePayload(ctx.appData, [deck.id]);
+                const pub = await publishShare({
+                  payload,
+                  title: deck.title || '共有単語帳',
+                  author: myProfile.displayName || sharePrefs.author || '',
+                  visibility: 'unlisted',
+                  passcode: sharePrefs.passcode || ''
+                });
+                const shareUrl = buildShareUrl(pub.id);
+                upsertMyShare({
+                  id: pub.id,
+                  editKey: pub.editKey,
+                  title: deck.title || '共有単語帳',
+                  author: myProfile.displayName || sharePrefs.author || '',
+                  visibility: 'unlisted',
+                  deckCount: 1,
+                  cardCount: deck.cards.length,
+                  updatedAt: pub.updatedAt || new Date().toISOString()
+                });
+                relayContent = `${baseMsg}
+🔗 取り込みURL: ${shareUrl}`;
+                await relayToDiscordWebhook(webhookUrl, {
+                  username: senderLabel,
+                  content: relayContent
+                });
+                showToast('Discordへ共有URL付きで転送しました');
+              } catch (pubErr) {
+                console.warn('Discord share URL publish failed, falling back to plain relay:', pubErr);
+                await relayToDiscordWebhook(webhookUrl, {
+                  username: senderLabel,
+                  content: baseMsg
+                }).catch((e) => console.warn('Discord relay skipped:', e));
+              }
+            })();
+          } else {
+            showToast(`「${deck.title}」を送信しました`);
           }
-          ctx.haptic(10);
-          showToast(`「${deck.title}」を送信しました`);
         } catch (err) {
           await showAlert('送信エラー', formatSocialError(err));
         }

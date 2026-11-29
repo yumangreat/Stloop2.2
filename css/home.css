@@ -468,3 +468,123 @@
   font-size: 0.78rem;
   font-weight: 700;
 }
+
+/* ==================== 重複単語帳の整理 ==================== */
+.home-dedupe-btn {
+  width: 100%;
+  justify-content: center;
+}
+
+.home-dedupe-btn.has-dupes {
+  border-color: rgba(225, 29, 72, 0.35);
+  color: var(--wrong);
+}
+
+.home-dedupe-badge {
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--wrong);
+  color: #ffffff;
+  font-size: 0.7rem;
+  font-weight: 800;
+}
+
+.dedupe-group-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.dedupe-group-card {
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border);
+  background: var(--surface);
+  overflow: hidden;
+}
+
+.dedupe-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--border);
+}
+
+.dedupe-row:last-child {
+  border-bottom: none;
+}
+
+.dedupe-row.is-keep {
+  background: var(--surface-muted);
+}
+
+.dedupe-row.is-dupe {
+  cursor: pointer;
+}
+
+.dedupe-row.is-dupe.is-checked {
+  background: var(--wrong-soft);
+}
+
+.dedupe-chk {
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  accent-color: var(--wrong);
+  flex-shrink: 0;
+  cursor: pointer;
+}
+
+.dedupe-row-info {
+  flex: 1;
+  min-width: 0;
+}
+
+.dedupe-row-title {
+  font-size: 0.86rem;
+  font-weight: 800;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dedupe-row-meta {
+  font-size: 0.74rem;
+  color: var(--muted);
+  margin-top: 2px;
+}
+
+.dedupe-tag {
+  padding: 2px 7px;
+  border-radius: 6px;
+  font-size: 0.68rem;
+  font-weight: 800;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.dedupe-tag.keep {
+  background: rgba(16, 185, 129, 0.16);
+  color: var(--cta);
+}
+
+.dedupe-tag.exact {
+  background: var(--wrong-soft);
+  color: var(--wrong);
+}
+
+.dedupe-tag.title {
+  background: var(--amber-soft);
+  color: var(--amber);
+}
+
+.solid-action-btn.danger-solid {
+  background: var(--wrong);
+  border-color: var(--wrong);
+  color: #ffffff;
+}
+
+.solid-action-btn.danger-solid:disabled {
+  opacity: 0.45;
+  pointer-events: none;
+}
