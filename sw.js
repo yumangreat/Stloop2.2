@@ -1,4 +1,4 @@
-const CACHE_NAME = 'studyloop-v3.3.3';
+const CACHE_NAME = 'studyloop-v3.3.4';
 const APP_ASSETS = [
   './',
   './index.html',
@@ -50,7 +50,9 @@ const CDN_CACHE_PREFIXES = [
 self.addEventListener('install', (event) => {
   event.waitUntil(
     caches.open(CACHE_NAME)
-      .then((cache) => cache.addAll(APP_ASSETS.map((u) => new Request(u, { cache: 'no-cache' }))))
+      .then((cache) => Promise.allSettled(
+        APP_ASSETS.map((u) => cache.add(new Request(u, { cache: 'no-cache' })))
+      ))
       .then(() => self.skipWaiting())
   );
 });

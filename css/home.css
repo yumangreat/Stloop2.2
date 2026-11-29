@@ -648,8 +648,8 @@
   flex-direction: column;
   gap: 10px;
   background: var(--bg);
-  margin: calc(-1 * max(12px, env(safe-area-inset-top))) -8px 0;
-  padding: max(12px, env(safe-area-inset-top)) 8px 10px;
+  margin: calc(-1 * max(12px, env(safe-area-inset-top))) 0 0;
+  padding: max(12px, env(safe-area-inset-top)) 0 10px;
   border-bottom: 1px solid transparent;
   transition: border-color 0.15s ease, box-shadow 0.15s ease;
 }

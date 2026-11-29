@@ -275,14 +275,20 @@ export function stopSpeech() {
     pendingSegmentTimer = null;
   }
   activeUtteranceRef = null;
+  let didCancel = false;
   if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
     try {
-      window.speechSynthesis.cancel();
+      const synth = window.speechSynthesis;
+      if (synth.speaking || synth.pending || currentSide !== null) {
+        synth.cancel();
+        didCancel = true;
+      }
     } catch (_) {}
   }
   if (currentSide !== null) {
     notifyState(null);
   }
+  return didCancel;
 }
 
 export function speakText(side, rawText, onUnsupported = null, options = {}) {
@@ -297,7 +303,7 @@ export function speakText(side, rawText, onUnsupported = null, options = {}) {
     return false;
   }
 
-  stopSpeech();
+  const wasSpeaking = stopSpeech();
 
   const cleaned = cleanTextForSpeech(rawText);
   if (!cleaned) {
@@ -366,6 +372,14 @@ export function speakText(side, rawText, onUnsupported = null, options = {}) {
     }
   };
 
-  speakSegmentAt(0);
+  if (wasSpeaking) {
+    // Brief yield after cancel() prevents Chrome/Safari from cancelling the newly queued utterance
+    pendingSegmentTimer = setTimeout(() => {
+      pendingSegmentTimer = null;
+      speakSegmentAt(0);
+    }, 35);
+  } else {
+    speakSegmentAt(0);
+  }
   return true;
 }

@@ -1,20 +1,20 @@
 /* ==================== Sticky Header Compatibility (Overrides base.css overflow-x: hidden) ==================== */
 html,
 body {
-  overflow: visible !important;
-  height: auto !important;
-}
-
-/* Only clip horizontal swipe fly-out while study view is active */
-body:has(#view-study:not(.hidden)) {
-  overflow-x: hidden !important;
+  overflow-y: visible !important;
   overflow-x: clip !important;
+  height: auto !important;
 }
 
 #view-home.view-container,
 #view-deck.view-container {
   overflow: visible !important;
   contain: none !important;
+}
+
+/* Guarantee .hidden always hides even against ID-scoped display rules */
+.hidden {
+  display: none !important;
 }
 
 .home-sticky-head.is-stuck,
@@ -159,8 +159,8 @@ body:has(#view-study:not(.hidden)) {
     max-width: 840px;
   }
 
-  #view-home .folder-list,
-  #view-home .deck-list {
+  #view-home .folder-list:not(.hidden),
+  #view-home .deck-list:not(.hidden) {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 12px;
