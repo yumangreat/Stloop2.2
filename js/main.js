@@ -27,7 +27,8 @@ function haptic(ms = 12) {
   }
 }
 
-document.addEventListener('DOMContentLoaded', () => {
+function bootApp() {
+  try {
   const appData = loadData();
   const settings = { ...appData.preferences };
   const state = { currentFolderId: null };
@@ -454,4 +455,17 @@ document.addEventListener('DOMContentLoaded', () => {
 
   homeView.show(null);
   syncView.autoCheckOnStartup();
-});
+  } catch (err) {
+    console.error('StudyLoop boot error:', err);
+    const banner = document.createElement('div');
+    banner.className = 'boot-error-banner';
+    banner.textContent = `起動エラーが発生しました: ${err?.message || err}`;
+    document.body.prepend(banner);
+  }
+}
+
+if (document.readyState === 'loading') {
+  document.addEventListener('DOMContentLoaded', bootApp, { once: true });
+} else {
+  bootApp();
+}

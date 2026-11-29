@@ -1,150 +1,125 @@
 const $ = (id) => document.getElementById(id);
 
-let activeDialogResolve = null;
+let activeDialogResolver = null;
+let onEscapeAllModals = null;
 
-export function showToast(message, options = {}) {
-  const container = $('toast-container');
-  if (!container) return;
-  const { actionLabel = '', onAction = null, duration = 2600 } = options;
-
-  const item = document.createElement('div');
-  item.className = 'toast-item';
-  const textSpan = document.createElement('span');
-  textSpan.textContent = message;
-  item.appendChild(textSpan);
-
-  if (actionLabel && typeof onAction === 'function') {
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.className = 'toast-action';
-    btn.textContent = actionLabel;
-    btn.addEventListener('click', () => {
-      onAction();
-      item.remove();
-    });
-    item.appendChild(btn);
-  }
-
-  container.appendChild(item);
-  setTimeout(() => {
-    item.remove();
-  }, duration);
-}
-
-function settlePendingDialog(result) {
-  if (typeof activeDialogResolve === 'function') {
-    const fn = activeDialogResolve;
-    activeDialogResolve = null;
-    fn(result);
-  }
-}
-
-function closeAppDialog(result) {
+function closeDialog(result) {
   const modal = $('app-dialog-modal');
-  if (modal) modal.classList.add('hidden');
-  settlePendingDialog(result);
+  modal?.classList.add('hidden');
+  const resolve = activeDialogResolver;
+  activeDialogResolver = null;
+  if (resolve) resolve(result);
 }
 
-export function showAlert(title, message = '') {
-  settlePendingDialog(null);
+export function showAlert(title, message = '', { confirmLabel = 'OK' } = {}) {
   return new Promise((resolve) => {
+    if (activeDialogResolver) closeDialog(null);
+    activeDialogResolver = resolve;
+
     const modal = $('app-dialog-modal');
-    if (!modal) { resolve(true); return; }
-    activeDialogResolve = resolve;
-
-    $('dialog-title').textContent = title;
+    const titleEl = $('dialog-title');
     const msgEl = $('dialog-message');
-    msgEl.textContent = message;
-    msgEl.classList.toggle('hidden', !message);
-    $('dialog-input').classList.add('hidden');
+    const inputEl = $('dialog-input');
+    const actionsEl = $('dialog-actions');
+    if (!modal || !actionsEl) {
+      resolve(true);
+      return;
+    }
 
-    const actions = $('dialog-actions');
-    actions.className = 'dialog-actions';
-    actions.innerHTML = '';
+    if (titleEl) titleEl.textContent = title || '';
+    if (msgEl) {
+      msgEl.textContent = message || '';
+      msgEl.classList.toggle('hidden', !message);
+    }
+    inputEl?.classList.add('hidden');
 
+    actionsEl.className = 'dialog-actions';
+    actionsEl.innerHTML = '';
     const okBtn = document.createElement('button');
     okBtn.type = 'button';
     okBtn.className = 'solid-action-btn primary';
-    okBtn.textContent = 'OK';
-    okBtn.addEventListener('click', () => closeAppDialog(true));
-    actions.appendChild(okBtn);
+    okBtn.textContent = confirmLabel;
+    okBtn.addEventListener('click', () => closeDialog(true));
+    actionsEl.appendChild(okBtn);
 
     modal.classList.remove('hidden');
-    okBtn.focus();
   });
 }
 
-export function showConfirm(title, message = '', options = {}) {
-  settlePendingDialog(false);
-  const { confirmLabel = 'OK', cancelLabel = 'キャンセル', danger = false } = options;
+export function showConfirm(title, message = '', { confirmLabel = 'OK', cancelLabel = 'キャンセル', danger = false } = {}) {
   return new Promise((resolve) => {
+    if (activeDialogResolver) closeDialog(false);
+    activeDialogResolver = resolve;
+
     const modal = $('app-dialog-modal');
-    if (!modal) { resolve(false); return; }
-    activeDialogResolve = resolve;
-
-    $('dialog-title').textContent = title;
+    const titleEl = $('dialog-title');
     const msgEl = $('dialog-message');
-    msgEl.textContent = message;
-    msgEl.classList.toggle('hidden', !message);
-    $('dialog-input').classList.add('hidden');
+    const inputEl = $('dialog-input');
+    const actionsEl = $('dialog-actions');
+    if (!modal || !actionsEl) {
+      resolve(false);
+      return;
+    }
 
-    const actions = $('dialog-actions');
-    actions.className = 'dialog-actions row';
-    actions.innerHTML = '';
+    if (titleEl) titleEl.textContent = title || '';
+    if (msgEl) {
+      msgEl.textContent = message || '';
+      msgEl.classList.toggle('hidden', !message);
+    }
+    inputEl?.classList.add('hidden');
+
+    actionsEl.className = 'dialog-actions row';
+    actionsEl.innerHTML = '';
 
     const cancelBtn = document.createElement('button');
     cancelBtn.type = 'button';
     cancelBtn.className = 'solid-action-btn';
     cancelBtn.textContent = cancelLabel;
-    cancelBtn.addEventListener('click', () => closeAppDialog(false));
+    cancelBtn.addEventListener('click', () => closeDialog(false));
 
     const okBtn = document.createElement('button');
     okBtn.type = 'button';
-    okBtn.className = `solid-action-btn ${danger ? 'danger' : 'primary'}`;
+    okBtn.className = `solid-action-btn ${danger ? 'danger-solid' : 'primary'}`;
     okBtn.textContent = confirmLabel;
-    okBtn.addEventListener('click', () => closeAppDialog(true));
+    okBtn.addEventListener('click', () => closeDialog(true));
 
-    actions.appendChild(cancelBtn);
-    actions.appendChild(okBtn);
+    actionsEl.appendChild(cancelBtn);
+    actionsEl.appendChild(okBtn);
     modal.classList.remove('hidden');
-    okBtn.focus();
   });
 }
 
-export function showPrompt(title, defaultValue = '', options = {}) {
-  settlePendingDialog(null);
-  const { placeholder = '', confirmLabel = '決定' } = options;
+export function showPrompt(title, defaultValue = '', { placeholder = '', confirmLabel = 'OK', cancelLabel = 'キャンセル' } = {}) {
   return new Promise((resolve) => {
+    if (activeDialogResolver) closeDialog(null);
+    activeDialogResolver = resolve;
+
     const modal = $('app-dialog-modal');
-    if (!modal) { resolve(null); return; }
-    activeDialogResolve = resolve;
+    const titleEl = $('dialog-title');
+    const msgEl = $('dialog-message');
+    const inputEl = $('dialog-input');
+    const actionsEl = $('dialog-actions');
+    if (!modal || !inputEl || !actionsEl) {
+      resolve(null);
+      return;
+    }
 
-    $('dialog-title').textContent = title;
-    $('dialog-message').classList.add('hidden');
+    if (titleEl) titleEl.textContent = title || '';
+    msgEl?.classList.add('hidden');
+    inputEl.classList.remove('hidden');
+    inputEl.value = String(defaultValue ?? '');
+    inputEl.placeholder = placeholder || '';
 
-    const input = $('dialog-input');
-    input.classList.remove('hidden');
-    input.value = defaultValue;
-    input.placeholder = placeholder;
+    const submit = () => closeDialog(inputEl.value);
 
-    const actions = $('dialog-actions');
-    actions.className = 'dialog-actions row';
-    actions.innerHTML = '';
-
-    const submit = () => closeAppDialog(input.value);
-
-    input.onkeydown = (e) => {
-      if (e.key === 'Enter') {
-        e.preventDefault();
-        submit();
-      }
-    };
+    actionsEl.className = 'dialog-actions row';
+    actionsEl.innerHTML = '';
 
     const cancelBtn = document.createElement('button');
     cancelBtn.type = 'button';
     cancelBtn.className = 'solid-action-btn';
-    cancelBtn.textContent = 'キャンセル';
-    cancelBtn.addEventListener('click', () => closeAppDialog(null));
+    cancelBtn.textContent = cancelLabel;
+    cancelBtn.addEventListener('click', () => closeDialog(null));
 
     const okBtn = document.createElement('button');
     okBtn.type = 'button';
@@ -152,108 +127,154 @@ export function showPrompt(title, defaultValue = '', options = {}) {
     okBtn.textContent = confirmLabel;
     okBtn.addEventListener('click', submit);
 
-    actions.appendChild(cancelBtn);
-    actions.appendChild(okBtn);
+    inputEl.onkeydown = (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        submit();
+      }
+    };
+
+    actionsEl.appendChild(cancelBtn);
+    actionsEl.appendChild(okBtn);
     modal.classList.remove('hidden');
     setTimeout(() => {
-      input.focus();
-      input.select();
+      inputEl.focus();
+      inputEl.select?.();
     }, 30);
   });
 }
 
-export function showChoiceDialog(title, message, choices) {
-  settlePendingDialog(null);
+export function showChoiceDialog(title, message = '', choices = []) {
   return new Promise((resolve) => {
+    if (activeDialogResolver) closeDialog(null);
+    activeDialogResolver = resolve;
+
     const modal = $('app-dialog-modal');
-    if (!modal) { resolve(null); return; }
-    activeDialogResolve = resolve;
-
-    $('dialog-title').textContent = title;
+    const titleEl = $('dialog-title');
     const msgEl = $('dialog-message');
-    msgEl.textContent = message || '';
-    msgEl.classList.toggle('hidden', !message);
-    $('dialog-input').classList.add('hidden');
+    const inputEl = $('dialog-input');
+    const actionsEl = $('dialog-actions');
+    if (!modal || !actionsEl) {
+      resolve(null);
+      return;
+    }
 
-    const actions = $('dialog-actions');
-    actions.className = 'dialog-actions';
-    actions.innerHTML = '';
+    if (titleEl) titleEl.textContent = title || '';
+    if (msgEl) {
+      msgEl.textContent = message || '';
+      msgEl.classList.toggle('hidden', !message);
+    }
+    inputEl?.classList.add('hidden');
 
-    choices.forEach((choice) => {
+    actionsEl.className = 'dialog-actions';
+    actionsEl.innerHTML = '';
+
+    choices.forEach((ch) => {
       const btn = document.createElement('button');
       btn.type = 'button';
-      btn.className = `solid-action-btn ${choice.variant || ''}`.trim();
-      btn.textContent = choice.label;
-      btn.addEventListener('click', () => closeAppDialog(choice.value));
-      actions.appendChild(btn);
+      const variantCls = ch.variant === 'primary' ? 'primary' : (ch.variant === 'danger' ? 'danger-solid' : '');
+      btn.className = `solid-action-btn ${variantCls}`.trim();
+      btn.textContent = ch.label;
+      btn.addEventListener('click', () => closeDialog(ch.value));
+      actionsEl.appendChild(btn);
     });
 
     const cancelBtn = document.createElement('button');
     cancelBtn.type = 'button';
-    cancelBtn.className = 'text-subtle-btn';
+    cancelBtn.className = 'outline-full-btn';
     cancelBtn.textContent = 'キャンセル';
-    cancelBtn.addEventListener('click', () => closeAppDialog(null));
-    actions.appendChild(cancelBtn);
+    cancelBtn.addEventListener('click', () => closeDialog(null));
+    actionsEl.appendChild(cancelBtn);
 
     modal.classList.remove('hidden');
   });
 }
 
-export function openLightbox(src) {
-  const box = $('image-lightbox');
-  const img = $('lightbox-img');
-  if (!box || !img || !src) return;
-  img.src = src;
-  box.classList.remove('hidden');
+export function showToast(message, options = {}) {
+  const container = $('toast-container');
+  if (!container || !message) return;
+
+  const duration = Number(options?.duration || 2600);
+  const el = document.createElement('div');
+  el.className = 'toast-item';
+
+  const span = document.createElement('span');
+  span.textContent = message;
+  el.appendChild(span);
+
+  let timer = null;
+  const dismiss = () => {
+    clearTimeout(timer);
+    if (el.parentNode) el.parentNode.removeChild(el);
+  };
+
+  if (options?.actionLabel && typeof options?.onAction === 'function') {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'toast-action-btn';
+    btn.textContent = options.actionLabel;
+    btn.addEventListener('click', () => {
+      dismiss();
+      options.onAction();
+    });
+    el.appendChild(btn);
+  }
+
+  container.appendChild(el);
+  timer = setTimeout(dismiss, duration);
 }
 
-export function closeLightbox() {
+export function openLightbox(src) {
+  if (!src) return;
   const box = $('image-lightbox');
-  if (box) box.classList.add('hidden');
+  const img = $('lightbox-img');
+  if (!box || !img) return;
+  img.src = src;
+  box.classList.remove('hidden');
 }
 
 export function openShortcutsModal() {
   $('shortcuts-modal')?.classList.remove('hidden');
 }
 
-export function closeShortcutsModal() {
-  $('shortcuts-modal')?.classList.add('hidden');
-}
-
 export function isAnyModalOpen() {
-  const ids = ['app-dialog-modal', 'edit-modal', 'folder-move-modal', 'image-lightbox', 'shortcuts-modal', 'search-modal', 'share-modal', 'import-share-modal', 'sync-modal'];
-  return ids.some((id) => {
-    const el = $(id);
-    return el && !el.classList.contains('hidden');
-  });
+  const modals = document.querySelectorAll('.modal-backdrop:not(.hidden), .lightbox-backdrop:not(.hidden)');
+  return modals.length > 0;
 }
 
-export function initModalListeners(onExtraEscape) {
-  $('app-dialog-modal')?.addEventListener('click', (e) => {
-    if (e.target === $('app-dialog-modal')) closeAppDialog(null);
+export function initModalListeners(onCloseAll = null) {
+  onEscapeAllModals = onCloseAll;
+
+  $('image-lightbox')?.addEventListener('click', () => {
+    $('image-lightbox')?.classList.add('hidden');
   });
 
-  $('image-lightbox')?.addEventListener('click', closeLightbox);
+  $('btn-shortcuts-close')?.addEventListener('click', () => {
+    $('shortcuts-modal')?.classList.add('hidden');
+  });
 
-  $('btn-shortcuts-close')?.addEventListener('click', closeShortcutsModal);
   $('shortcuts-modal')?.addEventListener('click', (e) => {
-    if (e.target === $('shortcuts-modal')) closeShortcutsModal();
+    if (e.target === $('shortcuts-modal')) $('shortcuts-modal')?.classList.add('hidden');
+  });
+
+  $('app-dialog-modal')?.addEventListener('click', (e) => {
+    if (e.target === $('app-dialog-modal')) closeDialog(null);
   });
 
   document.addEventListener('keydown', (e) => {
     if (e.key !== 'Escape') return;
-    if (!$('image-lightbox')?.classList.contains('hidden')) {
-      closeLightbox();
+    if (activeDialogResolver) {
+      closeDialog(null);
       return;
     }
-    if (!$('app-dialog-modal')?.classList.contains('hidden')) {
-      closeAppDialog(null);
+    if (!$('image-lightbox')?.classList.contains('hidden')) {
+      $('image-lightbox')?.classList.add('hidden');
       return;
     }
     if (!$('shortcuts-modal')?.classList.contains('hidden')) {
-      closeShortcutsModal();
+      $('shortcuts-modal')?.classList.add('hidden');
       return;
     }
-    if (typeof onExtraEscape === 'function') onExtraEscape();
+    if (typeof onEscapeAllModals === 'function') onEscapeAllModals();
   });
 }

@@ -1,216 +1,142 @@
-import { escapeHtml } from '../math-renderer.js';
 import { normalizeCard } from '../store.js';
+import { escapeHtml } from '../math-renderer.js';
+import { compressImageFile } from '../image-db.js';
 import {
-  MAX_AI_REQUEST_BYTES,
   loadGeminiApiKey,
   saveGeminiApiKey,
-  buildExternalAiPrompt,
-  prepareAttachmentForAi,
-  estimateAttachmentsPayloadBytes,
-  generateCardsFromPhotos
+  buildExternalPrompt,
+  generateCardsFromAttachments
 } from '../ai-photo.js';
-import { showAlert, showPrompt, showToast } from './modal.js';
+import { showAlert, showToast } from './modal.js';
 
 const $ = (id) => document.getElementById(id);
 
-function formatSizeMb(bytes) {
-  const mb = bytes / (1024 * 1024);
-  if (mb < 0.1) return `${Math.max(1, Math.round(bytes / 1024))} KB`;
-  return `${mb.toFixed(1)} MB`;
-}
-
 export function createAiPhotoView(ctx) {
-  let activeTab = 'direct'; // 'direct' | 'external'
-  let styleMode = 'cloze';  // 'cloze' | 'qa' | 'vocab'
-  let selectedFiles = [];   // [{ kind: 'image'|'pdf', name, mimeType, base64, byteSize, previewUrl }]
-  let draftCards = [];      // [{ category, front, back, hint, selected }]
-  let isGenerating = false;
+  let activeTab = 'direct';
+  let activeStyle = 'cloze';
+  let attachments = []; // [{ name, mimeType, base64, previewUrl, isPdf, size }]
+  let drafts = [];      // [{ selected, category, front, back, hint }]
 
-  function switchTab(tab) {
-    activeTab = tab;
-    $('btn-ai-tab-direct')?.classList.toggle('active', tab === 'direct');
-    $('btn-ai-tab-external')?.classList.toggle('active', tab === 'external');
-    $('ai-panel-direct')?.classList.toggle('hidden', tab !== 'direct');
-    $('ai-panel-external')?.classList.toggle('hidden', tab !== 'external');
-  }
-
-  function syncStyleButtons() {
-    document.querySelectorAll('.ai-style-btn').forEach((btn) => {
-      btn.classList.toggle('active', btn.dataset.aiStyle === styleMode);
-    });
-  }
-
-  function renderKeyState() {
+  function syncKeyUI() {
     const key = loadGeminiApiKey();
-    const input = $('ai-gemini-key-input');
+    const inp = $('ai-gemini-key-input');
     const status = $('ai-key-status');
     const clearBtn = $('btn-ai-clear-key');
-    if (input && document.activeElement !== input) {
-      input.value = key;
-    }
-    if (status) {
-      status.textContent = key ? 'APIキー保存済み（この端末のみ）' : '未設定（Google AI Studio で無料取得できます）';
-      status.classList.toggle('is-set', Boolean(key));
-    }
+    if (inp) inp.value = key ? '••••••••••••' : '';
+    if (status) status.textContent = key ? 'APIキー保存済み（この端末のみ）' : '未設定';
     clearBtn?.classList.toggle('hidden', !key);
   }
 
+  function switchTab(tab) {
+    activeTab = tab === 'external' ? 'external' : 'direct';
+    $('btn-ai-tab-direct')?.classList.toggle('active', activeTab === 'direct');
+    $('btn-ai-tab-external')?.classList.toggle('active', activeTab === 'external');
+    $('ai-panel-direct')?.classList.toggle('hidden', activeTab !== 'direct');
+    $('ai-panel-external')?.classList.toggle('hidden', activeTab !== 'external');
+  }
+
   function renderAttachments() {
-    const list = $('ai-photo-preview-list');
     const meta = $('ai-attachment-meta');
     const summary = $('ai-attachment-summary');
+    const list = $('ai-photo-preview-list');
     if (!list) return;
 
     list.innerHTML = '';
-    if (selectedFiles.length === 0) {
-      list.classList.add('hidden');
-      meta?.classList.add('hidden');
-      return;
-    }
+    const hasFiles = attachments.length > 0;
+    meta?.classList.toggle('hidden', !hasFiles);
+    list.classList.toggle('hidden', !hasFiles);
+    if (!hasFiles) return;
 
-    list.classList.remove('hidden');
-    meta?.classList.remove('hidden');
+    const totalKb = Math.round(attachments.reduce((s, a) => s + (a.size || 0), 0) / 1024);
+    if (summary) summary.textContent = `${attachments.length}件添付中（約${totalKb}KB）`;
 
-    const payloadBytes = estimateAttachmentsPayloadBytes(selectedFiles);
-    const isNearLimit = payloadBytes > MAX_AI_REQUEST_BYTES;
-    if (summary) {
-      summary.textContent = isNearLimit
-        ? `${selectedFiles.length}件（送信サイズ ${formatSizeMb(payloadBytes)}・20MB超過の恐れ）`
-        : `${selectedFiles.length}件選択中（送信サイズ ${formatSizeMb(payloadBytes)}）`;
-      summary.classList.toggle('ai-size-warn', isNearLimit);
-    }
-
-    selectedFiles.forEach((item, idx) => {
-      const chip = document.createElement('div');
-      if (item.kind === 'pdf') {
-        chip.className = 'ai-photo-thumb ai-pdf-thumb';
-        chip.title = item.name;
-        chip.innerHTML = `
-          <span class="ai-pdf-badge">PDF</span>
-          <span class="ai-pdf-name">${escapeHtml(item.name)}</span>
-          <button type="button" class="ai-photo-remove" aria-label="削除">×</button>
-        `;
+    attachments.forEach((att, idx) => {
+      const box = document.createElement('div');
+      box.className = att.isPdf ? 'ai-pdf-thumb' : 'ai-photo-thumb';
+      if (att.isPdf) {
+        box.innerHTML = `<span>PDF</span><small>${escapeHtml(att.name)}</small>`;
       } else {
-        chip.className = 'ai-photo-thumb';
-        chip.innerHTML = `
-          <img src="${item.previewUrl}" alt="${escapeHtml(item.name)}">
-          <button type="button" class="ai-photo-remove" aria-label="削除">×</button>
-        `;
+        box.innerHTML = `<img src="${att.previewUrl}" alt="${escapeHtml(att.name)}">`;
       }
-      chip.querySelector('.ai-photo-remove')?.addEventListener('click', () => {
-        selectedFiles.splice(idx, 1);
+      const del = document.createElement('button');
+      del.type = 'button';
+      del.className = 'ai-thumb-del';
+      del.textContent = '×';
+      del.addEventListener('click', () => {
+        attachments.splice(idx, 1);
         renderAttachments();
       });
-      list.appendChild(chip);
+      box.appendChild(del);
+      list.appendChild(box);
     });
   }
 
-  async function handleFilesAdded(fileList) {
-    const files = Array.from(fileList || []);
-    if (files.length === 0) return;
-
-    let addedCount = 0;
-    for (const file of files) {
-      try {
-        const item = await prepareAttachmentForAi(file, { currentCount: selectedFiles.length });
-        selectedFiles.push(item);
-        addedCount += 1;
-      } catch (err) {
-        showToast(err.message || 'ファイルの読み込みに失敗しました');
-      }
-    }
-    if (addedCount > 0) {
-      ctx.haptic(8);
-    }
-    renderAttachments();
-  }
-
-  function renderDraftCards() {
-    const section = $('ai-draft-section');
+  function renderDrafts() {
+    const sec = $('ai-draft-section');
     const list = $('ai-draft-list');
-    const addBtn = $('btn-ai-add-selected');
-    const summaryEl = $('ai-draft-summary');
-    if (!section || !list) return;
+    const sum = $('ai-draft-summary');
+    if (!sec || !list) return;
 
-    if (draftCards.length === 0) {
-      section.classList.add('hidden');
-      return;
-    }
-    section.classList.remove('hidden');
+    sec.classList.toggle('hidden', drafts.length === 0);
+    if (drafts.length === 0) return;
+
+    const selCount = drafts.filter((d) => d.selected).length;
+    if (sum) sum.textContent = `${selCount} / ${drafts.length} 問を選択中`;
     list.innerHTML = '';
 
-    const selectedCount = draftCards.filter((c) => c.selected).length;
-    if (summaryEl) summaryEl.textContent = `${selectedCount} / ${draftCards.length} 問を選択中`;
-    if (addBtn) {
-      addBtn.disabled = selectedCount === 0;
-      addBtn.textContent = `選択した ${selectedCount}問 を単語帳に追加`;
-    }
-
-    draftCards.forEach((draft, idx) => {
+    drafts.forEach((d) => {
       const row = document.createElement('div');
-      row.className = 'ai-draft-item' + (draft.selected ? '' : ' is-unselected');
+      row.className = 'ai-draft-card';
       row.innerHTML = `
-        <div class="ai-draft-head">
-          <label class="ai-draft-check-label">
-            <input type="checkbox" class="ai-draft-chk" ${draft.selected ? 'checked' : ''}>
-            <span class="ai-draft-num">#${idx + 1}</span>
+        <div class="row-between">
+          <label style="display:flex;align-items:center;gap:6px;flex:1;">
+            <input type="checkbox" class="ai-draft-chk" ${d.selected ? 'checked' : ''}>
+            <input type="text" class="ai-draft-input ai-draft-cat-input" value="${escapeHtml(d.category)}">
           </label>
-          <input type="text" class="ai-draft-cat-input" value="${escapeHtml(draft.category)}" placeholder="カテゴリ">
         </div>
-        <textarea class="ai-draft-textarea ai-draft-front" rows="2" placeholder="問題（表面）">${escapeHtml(draft.front)}</textarea>
-        <textarea class="ai-draft-textarea ai-draft-back" rows="2" placeholder="答え（裏面）">${escapeHtml(draft.back)}</textarea>
-        <input type="text" class="ai-draft-hint-input" value="${escapeHtml(draft.hint)}" placeholder="ヒント（任意）">
+        <textarea class="ai-draft-input ai-draft-q" rows="2">${escapeHtml(d.front)}</textarea>
+        <textarea class="ai-draft-input ai-draft-a" rows="2">${escapeHtml(d.back)}</textarea>
       `;
-
       row.querySelector('.ai-draft-chk')?.addEventListener('change', (e) => {
-        draft.selected = e.target.checked;
-        row.classList.toggle('is-unselected', !draft.selected);
-        const cnt = draftCards.filter((c) => c.selected).length;
-        if (summaryEl) summaryEl.textContent = `${cnt} / ${draftCards.length} 問を選択中`;
-        if (addBtn) {
-          addBtn.disabled = cnt === 0;
-          addBtn.textContent = `選択した ${cnt}問 を単語帳に追加`;
-        }
+        d.selected = e.target.checked;
+        if (sum) sum.textContent = `${drafts.filter((x) => x.selected).length} / ${drafts.length} 問を選択中`;
       });
-      row.querySelector('.ai-draft-cat-input')?.addEventListener('input', (e) => {
-        draft.category = e.target.value;
-      });
-      row.querySelector('.ai-draft-front')?.addEventListener('input', (e) => {
-        draft.front = e.target.value;
-      });
-      row.querySelector('.ai-draft-back')?.addEventListener('input', (e) => {
-        draft.back = e.target.value;
-      });
-      row.querySelector('.ai-draft-hint-input')?.addEventListener('input', (e) => {
-        draft.hint = e.target.value;
-      });
+      row.querySelector('.ai-draft-cat-input')?.addEventListener('input', (e) => { d.category = e.target.value; });
+      row.querySelector('.ai-draft-q')?.addEventListener('input', (e) => { d.front = e.target.value; });
+      row.querySelector('.ai-draft-a')?.addEventListener('input', (e) => { d.back = e.target.value; });
       list.appendChild(row);
     });
   }
 
-  async function copyExternalPrompt(mode) {
-    const promptText = buildExternalAiPrompt({
-      mode,
-      style: styleMode,
-      unorderedEnabled: ctx.appData.unorderedEnabled !== false,
-      unorderedDelimiters: ctx.appData.unorderedDelimiters
-    });
-    const label = mode === 'csv' ? 'CSV作成用プロンプト' : 'テキスト作成用プロンプト';
-    try {
-      await navigator.clipboard.writeText(promptText);
-      showToast(`${label}をコピーしました`);
-    } catch (_) {
-      await showPrompt(`${label}（コピーしてください）`, promptText, { confirmLabel: '閉じる' });
+  async function addFiles(fileList) {
+    const files = Array.from(fileList || []);
+    for (const f of files) {
+      if (f.type === 'application/pdf' || f.name.toLowerCase().endsWith('.pdf')) {
+        const b64 = await new Promise((resolve, reject) => {
+          const fr = new FileReader();
+          fr.onload = () => resolve(String(fr.result || '').split(',')[1] || '');
+          fr.onerror = () => reject(fr.error);
+          fr.readAsDataURL(f);
+        });
+        attachments.push({ name: f.name, mimeType: 'application/pdf', base64: b64, previewUrl: '', isPdf: true, size: f.size });
+      } else if (f.type.startsWith('image/')) {
+        const dataUrl = await compressImageFile(f, { maxDim: 1280, quality: 0.8 });
+        const b64 = dataUrl.split(',')[1] || '';
+        const mime = (dataUrl.match(/^data:(image\/[^;]+);/i) || [])[1] || 'image/jpeg';
+        attachments.push({ name: f.name || 'image.jpg', mimeType: mime, base64: b64, previewUrl: dataUrl, isPdf: false, size: Math.round(b64.length * 0.75) });
+      }
     }
+    renderAttachments();
   }
 
-  function open(initialTab = 'direct') {
-    switchTab(initialTab);
-    syncStyleButtons();
-    renderKeyState();
-    renderAttachments();
-    renderDraftCards();
-    $('ai-photo-modal')?.classList.remove('hidden');
+  async function copyExternalPrompt(mode = 'csv') {
+    const text = buildExternalPrompt(mode, activeStyle);
+    try {
+      await navigator.clipboard.writeText(text);
+      showToast(mode === 'text' ? 'テキスト作成用プロンプトをコピーしました' : 'CSV作成用プロンプトをコピーしました');
+    } catch (_) {
+      await showAlert('プロンプトをコピーしてください', text);
+    }
   }
 
   function close() {
@@ -220,8 +146,10 @@ export function createAiPhotoView(ctx) {
   function bindEvents() {
     $('btn-open-ai-photo')?.addEventListener('click', () => {
       ctx.haptic(8);
-      open('direct');
+      syncKeyUI();
+      $('ai-photo-modal')?.classList.remove('hidden');
     });
+
     $('btn-ai-photo-close')?.addEventListener('click', close);
     $('ai-photo-modal')?.addEventListener('click', (e) => {
       if (e.target === $('ai-photo-modal')) close();
@@ -232,133 +160,104 @@ export function createAiPhotoView(ctx) {
 
     document.querySelectorAll('.ai-style-btn').forEach((btn) => {
       btn.addEventListener('click', () => {
-        ctx.haptic(8);
-        styleMode = btn.dataset.aiStyle || 'cloze';
-        syncStyleButtons();
+        activeStyle = btn.dataset.aiStyle || 'cloze';
+        document.querySelectorAll('.ai-style-btn').forEach((b) => {
+          b.classList.toggle('active', b === btn);
+        });
       });
     });
 
     $('btn-ai-save-key')?.addEventListener('click', () => {
       const val = ($('ai-gemini-key-input')?.value || '').trim();
-      if (!val) {
+      if (!val || val.startsWith('••')) {
         showToast('APIキーを入力してください');
         return;
       }
       saveGeminiApiKey(val);
-      renderKeyState();
-      ctx.haptic(10);
-      showToast('APIキーをこの端末に保存しました');
+      syncKeyUI();
+      showToast('Gemini APIキーを保存しました');
     });
 
     $('btn-ai-clear-key')?.addEventListener('click', () => {
       saveGeminiApiKey('');
-      const inp = $('ai-gemini-key-input');
-      if (inp) inp.value = '';
-      renderKeyState();
+      syncKeyUI();
       showToast('APIキーを削除しました');
     });
 
     $('ai-camera-file-input')?.addEventListener('change', async (e) => {
-      const files = e.target.files;
-      await handleFilesAdded(files);
+      await addFiles(e.target.files);
       e.target.value = '';
     });
 
     $('ai-photo-file-input')?.addEventListener('change', async (e) => {
-      const files = e.target.files;
-      await handleFilesAdded(files);
+      await addFiles(e.target.files);
       e.target.value = '';
     });
 
     $('btn-ai-clear-files')?.addEventListener('click', () => {
-      selectedFiles = [];
+      attachments = [];
       renderAttachments();
     });
 
     $('btn-ai-generate')?.addEventListener('click', async () => {
-      if (isGenerating) return;
-      const inputVal = ($('ai-gemini-key-input')?.value || '').trim();
-      const apiKey = inputVal || loadGeminiApiKey();
-      if (!apiKey) {
-        await showAlert('APIキーが必要です', 'Google AI Studio で取得した無料の Gemini API キーを入力するか、「外部AIで作成（キー不要）」タブをご利用ください。');
-        return;
-      }
-      if (inputVal && inputVal !== loadGeminiApiKey()) {
-        saveGeminiApiKey(inputVal);
-        renderKeyState();
-      }
-      if (selectedFiles.length === 0) {
-        showToast('まずは写真またはPDFを選択してください');
-        return;
-      }
-
-      isGenerating = true;
       const btn = $('btn-ai-generate');
-      if (btn) {
-        btn.disabled = true;
-        btn.textContent = 'AIが資料を解析中...';
+      const apiKey = loadGeminiApiKey();
+      if (!apiKey) {
+        showToast('先にGemini APIキーを保存してください');
+        return;
       }
-
+      if (attachments.length === 0) {
+        showToast('写真またはPDFを選んでください');
+        return;
+      }
+      const orig = btn.textContent;
+      btn.disabled = true;
+      btn.textContent = 'AIで問題を作成中...';
       try {
-        const extraNote = ($('ai-extra-note')?.value || '').trim();
-        const { cards } = await generateCardsFromPhotos({
+        const cards = await generateCardsFromAttachments({
           apiKey,
-          photos: selectedFiles,
-          style: styleMode,
-          extraNote,
-          unorderedEnabled: ctx.appData.unorderedEnabled !== false,
-          unorderedDelimiters: ctx.appData.unorderedDelimiters
+          attachments,
+          style: activeStyle,
+          extraNote: ($('ai-extra-note')?.value || '').trim()
         });
-        draftCards = cards;
-        renderDraftCards();
-        ctx.haptic(14);
-        showToast(`${cards.length}問の候補を作成しました`);
+        drafts = cards.map((c) => ({ ...c, selected: true }));
+        renderDrafts();
+        showToast(`${drafts.length}問の候補を作成しました`);
       } catch (err) {
-        await showAlert('AI生成エラー', err.message || '生成に失敗しました');
+        await showAlert('AI生成エラー', err.message || '問題生成に失敗しました');
       } finally {
-        isGenerating = false;
-        if (btn) {
-          btn.disabled = false;
-          btn.textContent = 'AIで問題を生成';
-        }
+        btn.disabled = false;
+        btn.textContent = orig;
       }
     });
 
     $('btn-ai-select-all')?.addEventListener('click', () => {
-      draftCards.forEach((c) => { c.selected = true; });
-      renderDraftCards();
+      drafts.forEach((d) => { d.selected = true; });
+      renderDrafts();
     });
 
     $('btn-ai-clear-all')?.addEventListener('click', () => {
-      draftCards.forEach((c) => { c.selected = false; });
-      renderDraftCards();
+      drafts.forEach((d) => { d.selected = false; });
+      renderDrafts();
     });
 
     $('btn-ai-add-selected')?.addEventListener('click', () => {
-      const deck = ctx.getActiveDeck();
-      if (!deck) return;
-      const chosen = draftCards
-        .filter((c) => c.selected && c.front.trim() && c.back.trim())
-        .map((c) => normalizeCard({
-          category: c.category || '一般',
-          front: c.front,
-          back: c.back,
-          hint: c.hint
-        }));
-      if (chosen.length === 0) {
+      const picked = drafts.filter((d) => d.selected && d.front.trim() && d.back.trim());
+      if (picked.length === 0) {
         showToast('追加する問題を選択してください');
         return;
       }
-      deck.cards.push(...chosen);
+      const deck = ctx.getActiveDeck();
+      if (!deck) return;
+      picked.forEach((d) => deck.cards.push(normalizeCard(d)));
       ctx.save();
-      ctx.refreshDeckAfterAiImport();
-      selectedFiles = [];
-      draftCards = [];
+      drafts = [];
+      attachments = [];
       renderAttachments();
-      renderDraftCards();
+      renderDrafts();
       close();
-      ctx.haptic(14);
-      showToast(`${chosen.length}問を単語帳に追加しました`);
+      ctx.refreshDeckAfterAiImport();
+      showToast(`${picked.length}問を単語帳に追加しました`);
     });
 
     $('btn-ai-copy-csv-prompt')?.addEventListener('click', () => copyExternalPrompt('csv'));
@@ -366,9 +265,8 @@ export function createAiPhotoView(ctx) {
   }
 
   return {
-    open,
+    bindEvents,
     close,
-    copyExternalPrompt,
-    bindEvents
+    copyExternalPrompt
   };
 }

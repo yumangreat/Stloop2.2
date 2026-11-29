@@ -1,12 +1,11 @@
-import { escapeHtml } from '../math-renderer.js';
 import { createFocusEngine } from '../focus-audio.js';
-import { setSpeechDuckHandler } from '../speech.js';
-import { showAlert, showToast } from './modal.js';
+import { escapeHtml } from '../math-renderer.js';
+import { showToast } from './modal.js';
 
 const $ = (id) => document.getElementById(id);
 
 function formatMMSS(sec) {
-  const s = Math.max(0, Math.floor(sec));
+  const s = Math.max(0, Math.floor(Number(sec) || 0));
   const m = String(Math.floor(s / 60)).padStart(2, '0');
   const r = String(s % 60).padStart(2, '0');
   return `${m}:${r}`;
@@ -20,39 +19,16 @@ function formatTrackTime(sec) {
 }
 
 export function createFocusView(ctx) {
+  const engine = createFocusEngine();
   let activeTab = 'timer';
-  let isSeeking = false;
-  let lastDuration = 0;
-
-  const engine = createFocusEngine({
-    haptic: ctx.haptic,
-    onStateChange: (st) => render(st),
-    onTimeUpdate: ({ currentTime, duration, hasTrack }) => {
-      lastDuration = duration;
-      const seekEl = $('input-music-seek');
-      const curEl = $('focus-music-cur');
-      const durEl = $('focus-music-dur');
-      if (durEl) durEl.textContent = formatTrackTime(duration);
-      if (!seekEl) return;
-      seekEl.disabled = !hasTrack || duration <= 0;
-      if (!isSeeking) {
-        if (curEl) curEl.textContent = formatTrackTime(currentTime);
-        seekEl.value = duration > 0 ? String(Math.round((currentTime / duration) * 1000)) : '0';
-      }
-    },
-    onPhaseComplete: (finishedPhase) => {
-      showToast(finishedPhase === 'focus' ? '集中タイム終了！休憩に入りましょう' : '休憩終了！次の集中タイムを始めましょう');
-    }
-  });
-
-  setSpeechDuckHandler((speaking) => engine.setDucked(speaking));
+  let seeking = false;
 
   function switchTab(tab) {
-    activeTab = tab;
-    $('btn-focus-tab-timer')?.classList.toggle('active', tab === 'timer');
-    $('btn-focus-tab-audio')?.classList.toggle('active', tab === 'audio');
-    $('focus-panel-timer')?.classList.toggle('hidden', tab !== 'timer');
-    $('focus-panel-audio')?.classList.toggle('hidden', tab !== 'audio');
+    activeTab = tab === 'audio' ? 'audio' : 'timer';
+    $('btn-focus-tab-timer')?.classList.toggle('active', activeTab === 'timer');
+    $('btn-focus-tab-audio')?.classList.toggle('active', activeTab === 'audio');
+    $('focus-panel-timer')?.classList.toggle('hidden', activeTab !== 'timer');
+    $('focus-panel-audio')?.classList.toggle('hidden', activeTab !== 'audio');
   }
 
   function render(st) {
@@ -89,88 +65,83 @@ export function createFocusView(ctx) {
     if (bInp && document.activeElement !== bInp) bInp.value = String(st.prefs.breakMin);
 
     document.querySelectorAll('.focus-preset-btn').forEach((btn) => {
-      btn.classList.toggle('active', Number(btn.dataset.focus) === st.prefs.focusMin && Number(btn.dataset.break) === st.prefs.breakMin);
+      const match = Number(btn.dataset.focus) === st.prefs.focusMin && Number(btn.dataset.break) === st.prefs.breakMin;
+      btn.classList.toggle('active', match);
     });
 
-    if ($('opt-focus-auto')) $('opt-focus-auto').checked = Boolean(st.prefs.autoContinue);
-    if ($('opt-focus-sync-audio')) $('opt-focus-sync-audio').checked = Boolean(st.prefs.syncAudio);
+    const autoOpt = $('opt-focus-auto');
+    if (autoOpt) autoOpt.checked = st.prefs.autoNext !== false;
+    const syncAudioOpt = $('opt-focus-sync-audio');
+    if (syncAudioOpt) syncAudioOpt.checked = Boolean(st.prefs.syncAudio);
 
     document.querySelectorAll('.ambient-chip-btn').forEach((btn) => {
-      const t = btn.dataset.ambient;
-      const isOn = (t === 'off' && !st.ambientPlaying) || (st.ambientPlaying && st.prefs.ambientType === t);
-      btn.classList.toggle('active', isOn);
+      btn.classList.toggle('active', btn.dataset.ambient === st.ambientType);
     });
-    if ($('input-ambient-vol')) $('input-ambient-vol').value = String(Math.round(st.prefs.ambientVol * 100));
+    const ambVol = $('input-ambient-vol');
+    if (ambVol) ambVol.value = String(st.prefs.ambientVol);
 
-    const enabledCount = st.tracks.filter((t) => t.enabled !== false).length;
-    const nowPlaying = $('focus-music-now');
+    const hasTracks = st.tracks.length > 0;
+    const nowTrack = hasTracks && st.currentTrackIndex >= 0 ? st.tracks[st.currentTrackIndex] : null;
+    const nowEl = $('focus-music-now');
+    if (nowEl) nowEl.textContent = nowTrack ? nowTrack.name : '音楽ファイル未登録';
+
     const playBtn = $('btn-music-play');
-    const loopBtn = $('btn-music-loop');
-    const shufBtn = $('btn-music-shuffle');
-    const syncBtn = $('btn-music-sync');
-    const summaryEl = $('focus-playlist-summary');
-
-    const curTrack = st.tracks[st.currentTrackIndex];
-    if (nowPlaying) {
-      if (curTrack) {
-        nowPlaying.textContent = `${st.musicPlaying ? '▶ ' : ''}${curTrack.name}`;
-      } else if (st.tracks.length === 0) {
-        nowPlaying.textContent = '音楽ファイル未登録';
-      } else if (enabledCount === 0) {
-        nowPlaying.textContent = '再生リストがすべてOFFです';
-      } else {
-        nowPlaying.textContent = '曲を選択または再生';
+    if (playBtn) {
+      playBtn.disabled = !hasTracks;
+      playBtn.textContent = st.musicPlaying ? '一時停止' : '再生';
+    }
+    const seek = $('input-music-seek');
+    if (seek) {
+      seek.disabled = !hasTracks || st.musicDuration <= 0;
+      if (!seeking && st.musicDuration > 0) {
+        seek.value = String(Math.round((st.musicCurrentTime / st.musicDuration) * 1000));
+      } else if (!hasTracks) {
+        seek.value = '0';
       }
     }
-    if (playBtn) {
-      playBtn.textContent = st.musicPlaying ? '一時停止' : '再生';
-      playBtn.disabled = !st.musicPlaying && enabledCount === 0;
-    }
-    if (syncBtn) {
-      syncBtn.disabled = Boolean(st.musicSyncing);
-      syncBtn.textContent = st.musicSyncing ? '同期中...' : '同期';
-    }
+    if ($('focus-music-cur')) $('focus-music-cur').textContent = formatTrackTime(st.musicCurrentTime);
+    if ($('focus-music-dur')) $('focus-music-dur').textContent = formatTrackTime(st.musicDuration);
+
+    const loopBtn = $('btn-music-loop');
     if (loopBtn) {
-      loopBtn.textContent = st.prefs.musicLoop === 'one' ? '1曲リピート' : '全曲リピート';
-      loopBtn.classList.toggle('active', st.prefs.musicLoop === 'one');
+      loopBtn.classList.toggle('active', st.prefs.loopMode !== 'off');
+      loopBtn.textContent = st.prefs.loopMode === 'one' ? '1曲リピート' : (st.prefs.loopMode === 'all' ? '全曲リピート' : 'リピートOFF');
     }
-    if (shufBtn) shufBtn.classList.toggle('active', Boolean(st.prefs.musicShuffle));
-    if ($('input-music-vol')) $('input-music-vol').value = String(Math.round(st.prefs.musicVol * 100));
-    if (summaryEl) {
-      summaryEl.textContent = st.tracks.length > 0 ? `再生リスト ${enabledCount} / ${st.tracks.length}曲` : '';
+    $('btn-music-shuffle')?.classList.toggle('active', Boolean(st.prefs.shuffle));
+
+    const mVol = $('input-music-vol');
+    if (mVol) mVol.value = String(st.prefs.musicVol);
+    if ($('focus-playlist-summary')) {
+      $('focus-playlist-summary').textContent = hasTracks ? `${st.tracks.length}曲登録済み` : '';
+    }
+    if ($('focus-music-sync-status')) {
+      $('focus-music-sync-status').textContent = st.syncStatus || '';
     }
 
     const listEl = $('focus-track-list');
     if (listEl) {
       listEl.innerHTML = '';
       st.tracks.forEach((trk, idx) => {
-        const isEnabled = trk.enabled !== false;
         const row = document.createElement('div');
-        row.className = 'focus-track-row'
-          + (idx === st.currentTrackIndex ? ' active' : '')
-          + (isEnabled ? '' : ' is-excluded');
+        row.className = 'focus-track-item' + (idx === st.currentTrackIndex ? ' active' : '');
         row.innerHTML = `
-          <input type="checkbox" class="focus-track-chk" ${isEnabled ? 'checked' : ''} aria-label="再生リストに含める" title="再生リストON/OFF">
-          <button type="button" class="focus-track-play-btn">${idx === st.currentTrackIndex && st.musicPlaying ? '▶ ' : ''}${escapeHtml(trk.name)}</button>
-          <button type="button" class="mini-link-btn danger-link focus-track-del" aria-label="削除">×</button>
+          <span class="focus-track-name">${idx === st.currentTrackIndex && st.musicPlaying ? '♪ ' : ''}${escapeHtml(trk.name)}</span>
+          <button type="button" class="mini-link-btn danger-link btn-del-trk">削除</button>
         `;
-        row.querySelector('.focus-track-chk')?.addEventListener('change', () => {
-          ctx.haptic(6);
-          engine.toggleTrackEnabled(trk.id);
+        row.addEventListener('click', (e) => {
+          if (e.target.closest('.btn-del-trk')) return;
+          engine.selectTrack(idx);
         });
-        row.querySelector('.focus-track-play-btn')?.addEventListener('click', () => engine.loadAndPlayTrack(idx));
-        row.querySelector('.focus-track-del')?.addEventListener('click', async () => {
-          await engine.removeTrack(trk.id);
-          showToast('曲を削除しました');
+        row.querySelector('.btn-del-trk')?.addEventListener('click', (e) => {
+          e.stopPropagation();
+          engine.removeTrack(idx);
         });
         listEl.appendChild(row);
       });
     }
   }
 
-  function open(tab = activeTab) {
-    switchTab(tab);
-    render(engine.getState());
+  function open() {
     $('focus-modal')?.classList.remove('hidden');
   }
 
@@ -179,108 +150,74 @@ export function createFocusView(ctx) {
   }
 
   function bindEvents() {
+    engine.subscribe(render);
+
     $('btn-open-focus')?.addEventListener('click', () => { ctx.haptic(8); open(); });
     $('btn-study-focus')?.addEventListener('click', () => { ctx.haptic(8); open(); });
     $('btn-focus-close')?.addEventListener('click', close);
-    $('focus-modal')?.addEventListener('click', (e) => { if (e.target === $('focus-modal')) close(); });
+    $('focus-modal')?.addEventListener('click', (e) => {
+      if (e.target === $('focus-modal')) close();
+    });
 
     $('btn-focus-tab-timer')?.addEventListener('click', () => switchTab('timer'));
     $('btn-focus-tab-audio')?.addEventListener('click', () => switchTab('audio'));
 
-    $('btn-focus-toggle')?.addEventListener('click', () => {
-      ctx.haptic(10);
-      if (engine.getState().running) engine.pauseTimer();
-      else engine.startTimer();
-    });
+    $('btn-focus-toggle')?.addEventListener('click', () => { ctx.haptic(10); engine.toggleTimer(); });
     $('btn-focus-reset')?.addEventListener('click', () => { ctx.haptic(8); engine.resetTimer(); });
     $('btn-focus-skip')?.addEventListener('click', () => { ctx.haptic(8); engine.skipPhase(); });
 
     document.querySelectorAll('.focus-preset-btn').forEach((btn) => {
       btn.addEventListener('click', () => {
         ctx.haptic(8);
-        engine.updateDurations(Number(btn.dataset.focus), Number(btn.dataset.break));
+        engine.setDurations(Number(btn.dataset.focus), Number(btn.dataset.break));
       });
     });
 
-    const applyCustomMin = () => {
-      engine.updateDurations(Number($('input-focus-min')?.value || 25), Number($('input-break-min')?.value || 5));
+    const onCustomTimeChange = () => {
+      engine.setDurations($('input-focus-min')?.value, $('input-break-min')?.value);
     };
-    $('input-focus-min')?.addEventListener('change', applyCustomMin);
-    $('input-break-min')?.addEventListener('change', applyCustomMin);
+    $('input-focus-min')?.addEventListener('change', onCustomTimeChange);
+    $('input-break-min')?.addEventListener('change', onCustomTimeChange);
 
-    $('opt-focus-auto')?.addEventListener('change', (e) => engine.setOption('autoContinue', e.target.checked));
+    $('opt-focus-auto')?.addEventListener('change', (e) => engine.setOption('autoNext', e.target.checked));
     $('opt-focus-sync-audio')?.addEventListener('change', (e) => engine.setOption('syncAudio', e.target.checked));
 
     document.querySelectorAll('.ambient-chip-btn').forEach((btn) => {
-      btn.addEventListener('click', () => { ctx.haptic(8); engine.startAmbient(btn.dataset.ambient || 'off'); });
-    });
-    $('input-ambient-vol')?.addEventListener('input', (e) => engine.setAmbientVolume(Number(e.target.value) / 100));
-
-    // Seek bar
-    const seekEl = $('input-music-seek');
-    if (seekEl) {
-      const startSeek = () => { isSeeking = true; };
-      const endSeek = () => {
-        if (!isSeeking) return;
-        isSeeking = false;
-        engine.seekToRatio(Number(seekEl.value) / 1000);
-      };
-      seekEl.addEventListener('pointerdown', startSeek);
-      seekEl.addEventListener('touchstart', startSeek, { passive: true });
-      seekEl.addEventListener('input', () => {
-        const ratio = Number(seekEl.value) / 1000;
-        const curEl = $('focus-music-cur');
-        if (curEl && lastDuration > 0) {
-          curEl.textContent = formatTrackTime(ratio * lastDuration);
-        }
+      btn.addEventListener('click', () => {
+        ctx.haptic(8);
+        engine.setAmbient(btn.dataset.ambient || 'off');
       });
-      seekEl.addEventListener('change', endSeek);
-      seekEl.addEventListener('pointerup', endSeek);
-      seekEl.addEventListener('touchend', endSeek);
-    }
+    });
 
-    // Cloud music sync
-    $('btn-music-sync')?.addEventListener('click', async () => {
-      const statusEl = $('focus-music-sync-status');
-      try {
-        ctx.haptic(10);
-        const res = await engine.syncTracksWithCloud((msg) => {
-          if (statusEl) statusEl.textContent = msg;
-        });
-        if (!res) return;
-        const mb = (res.cloudTotalBytes / (1024 * 1024)).toFixed(1);
-        if (statusEl) statusEl.textContent = `クラウド ${mb} / 150 MB`;
-        const notes = [];
-        if (res.uploaded > 0) notes.push(`↑${res.uploaded}曲`);
-        if (res.downloaded > 0) notes.push(`↓${res.downloaded}曲`);
-        if (res.skippedLarge > 0) notes.push(`10MB超スキップ:${res.skippedLarge}`);
-        if (res.skippedQuota > 0) notes.push(`上限スキップ:${res.skippedQuota}`);
-        showToast(notes.length > 0 ? `曲の同期完了（${notes.join(' / ')}）` : '曲は最新の状態です');
-      } catch (err) {
-        if (statusEl) statusEl.textContent = '';
-        await showAlert('曲の同期エラー', err.message || '同期に失敗しました');
-      }
+    $('input-ambient-vol')?.addEventListener('input', (e) => engine.setAmbientVolume(e.target.value));
+    $('input-music-vol')?.addEventListener('input', (e) => engine.setMusicVolume(e.target.value));
+
+    $('btn-music-play')?.addEventListener('click', () => engine.toggleMusicPlay());
+    $('btn-music-prev')?.addEventListener('click', () => engine.prevTrack());
+    $('btn-music-next')?.addEventListener('click', () => engine.nextTrack());
+    $('btn-music-loop')?.addEventListener('click', () => engine.cycleLoopMode());
+    $('btn-music-shuffle')?.addEventListener('click', () => engine.toggleShuffle());
+
+    $('input-music-seek')?.addEventListener('pointerdown', () => { seeking = true; });
+    $('input-music-seek')?.addEventListener('pointerup', () => { seeking = false; });
+    $('input-music-seek')?.addEventListener('input', (e) => {
+      engine.seekRatio(Number(e.target.value) / 1000);
     });
 
     $('focus-music-file-input')?.addEventListener('change', async (e) => {
-      const files = e.target.files;
-      if (!files || files.length === 0) return;
-      const count = await engine.addTracksFromFiles(files);
+      const added = await engine.addMusicFiles(e.target.files);
+      if (added > 0) showToast(`${added}曲を追加しました`);
       e.target.value = '';
-      if (count > 0) {
-        ctx.haptic(10);
-        showToast(`${count}曲を追加しました`);
-      }
     });
-    $('btn-music-play')?.addEventListener('click', () => { ctx.haptic(8); engine.toggleMusicPlay(); });
-    $('btn-music-prev')?.addEventListener('click', () => { ctx.haptic(8); engine.playPrevTrack(); });
-    $('btn-music-next')?.addEventListener('click', () => { ctx.haptic(8); engine.playNextTrack(); });
-    $('btn-music-loop')?.addEventListener('click', () => { ctx.haptic(8); engine.toggleMusicLoop(); });
-    $('btn-music-shuffle')?.addEventListener('click', () => { ctx.haptic(8); engine.toggleMusicShuffle(); });
-    $('input-music-vol')?.addEventListener('input', (e) => engine.setMusicVolume(Number(e.target.value) / 100));
 
-    render(engine.getState());
+    $('btn-music-sync')?.addEventListener('click', () => {
+      showToast('音楽ファイルはこの端末内に保存されています');
+    });
   }
 
-  return { open, close, bindEvents };
+  return {
+    bindEvents,
+    open,
+    close
+  };
 }

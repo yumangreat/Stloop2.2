@@ -1,20 +1,18 @@
 export function resetCardTransform(cardEl, leftBadge, rightBadge, instant = false) {
   if (!cardEl) return;
-  cardEl.classList.remove('swiping-left', 'swiping-right', 'btn-fly-out');
-
   if (instant) {
-    cardEl.classList.remove('spring-back');
+    cardEl.classList.remove('spring-back', 'btn-fly-out', 'swiping-left', 'swiping-right');
     cardEl.style.transition = 'none';
-    cardEl.style.transform = 'translate3d(0, 0, 0) rotate(0deg)';
+    cardEl.style.transform = '';
     cardEl.style.opacity = '1';
     void cardEl.offsetWidth;
     cardEl.style.transition = '';
   } else {
+    cardEl.classList.remove('btn-fly-out', 'swiping-left', 'swiping-right');
     cardEl.classList.add('spring-back');
-    cardEl.style.transform = 'translate3d(0, 0, 0) rotate(0deg)';
+    cardEl.style.transform = '';
     cardEl.style.opacity = '1';
   }
-
   if (leftBadge) {
     leftBadge.style.opacity = '0';
     leftBadge.classList.remove('is-ready');
@@ -39,142 +37,148 @@ export function bindCardGestures({
 }) {
   if (!cardEl) return;
 
+  let tracking = false;
   let startX = 0;
   let startY = 0;
-  let currentX = 0;
-  let currentY = 0;
-  let tracking = false;
-  let axis = null; // 'x' | 'y'
-  let thresholdPassed = false;
+  let startTime = 0;
+  let dx = 0;
+  let dy = 0;
+  let gestureMode = null; // 'horizontal' | 'vertical' | null
   let suppressClickUntil = 0;
 
-  const isInteractive = (target) => {
-    if (!target) return false;
-    if (target.closest('button, input, textarea, select, .card-img')) return true;
-    if (
-      target.closest('.cloze-blank') &&
-      (document.body.classList.contains('redsheet-on') || document.body.classList.contains('input-cloze-hide'))
-    ) {
-      return true;
-    }
-    return false;
+  const isInteractiveTarget = (target) => {
+    if (!target || !target.closest) return false;
+    return Boolean(target.closest('button, input, textarea, select, a, label'));
   };
 
-  cardEl.addEventListener('touchstart', (e) => {
-    if (e.touches.length !== 1 || isInteractive(e.target)) return;
-    const t = e.touches[0];
-    startX = t.clientX;
-    startY = t.clientY;
-    currentX = 0;
-    currentY = 0;
+  const handleTapAction = (target) => {
+    const imgEl = target?.closest?.('.card-img');
+    if (imgEl && imgEl.src) {
+      onTapImage?.(imgEl.src);
+      return;
+    }
+    const clozeEl = target?.closest?.('.cloze-blank');
+    if (clozeEl && onTapCloze?.(clozeEl)) {
+      return;
+    }
+    onTapFlip?.();
+  };
+
+  const onStart = (x, y, target) => {
+    if (isInteractiveTarget(target)) return;
     tracking = true;
-    axis = null;
-    thresholdPassed = false;
-    cardEl.classList.remove('spring-back');
-  }, { passive: true });
+    startX = x;
+    startY = y;
+    startTime = Date.now();
+    dx = 0;
+    dy = 0;
+    gestureMode = null;
+    cardEl.classList.remove('spring-back', 'btn-fly-out');
+  };
 
-  cardEl.addEventListener('touchmove', (e) => {
-    if (!tracking || e.touches.length !== 1) return;
-    const t = e.touches[0];
-    const dx = t.clientX - startX;
-    const dy = t.clientY - startY;
+  const onMove = (x, y, preventDefaultFn) => {
+    if (!tracking) return;
+    dx = x - startX;
+    dy = y - startY;
 
-    if (!axis) {
-      if (Math.abs(dy) > 14 && Math.abs(dy) > Math.abs(dx) * 1.2) {
-        // Allow scroll inside card-scroll-body if scrollable
-        const scroller = e.target.closest('.card-scroll-body');
-        if (scroller && scroller.scrollTop > 2) {
+    if (!gestureMode) {
+      if (Math.abs(dx) > 12 && Math.abs(dx) > Math.abs(dy) * 1.15) {
+        if (canSwipeJudge?.()) {
+          gestureMode = 'horizontal';
+        } else {
           tracking = false;
           return;
         }
-        axis = 'y';
-      } else if (Math.abs(dx) > 14 && Math.abs(dx) > Math.abs(dy) * 1.2) {
-        if (!canSwipeJudge()) {
-          tracking = false;
-          return;
-        }
-        axis = 'x';
+      } else if (dy > 16 && Math.abs(dy) > Math.abs(dx) * 1.3) {
+        gestureMode = 'vertical';
       } else {
         return;
       }
     }
 
-    if (axis === 'y') {
-      currentY = dy;
-      return;
-    }
-
-    if (axis === 'x') {
-      e.preventDefault();
-      currentX = dx;
-      const threshold = Math.max(96, cardEl.clientWidth * 0.27);
-      const ratio = Math.min(1, Math.abs(dx) / threshold);
-      const isReady = ratio >= 1;
-
-      if (isReady && !thresholdPassed) {
-        thresholdPassed = true;
-        haptic(14);
-      } else if (!isReady) {
-        thresholdPassed = false;
-      }
-
-      cardEl.style.transform = `translate3d(${dx}px, ${Math.abs(dx) * 0.03}px, 0) rotate(${dx * 0.03}deg)`;
-      cardEl.classList.toggle('swiping-right', dx > 12);
-      cardEl.classList.toggle('swiping-left', dx < -12);
-
+    if (gestureMode === 'horizontal') {
+      preventDefaultFn?.();
+      const rot = Math.max(-16, Math.min(16, dx * 0.045));
+      cardEl.style.transform = `translate3d(${dx}px, ${dy * 0.12}px, 0) rotate(${rot}deg)`;
+      const ratio = Math.min(1, Math.abs(dx) / 96);
+      const isRight = dx > 0;
+      cardEl.classList.toggle('swiping-right', isRight && ratio > 0.15);
+      cardEl.classList.toggle('swiping-left', !isRight && ratio > 0.15);
       if (rightBadge) {
-        rightBadge.style.opacity = dx > 0 ? String(ratio) : '0';
-        rightBadge.classList.toggle('is-ready', dx > 0 && isReady);
+        rightBadge.style.opacity = isRight ? String(ratio) : '0';
+        rightBadge.classList.toggle('is-ready', isRight && Math.abs(dx) >= 84);
       }
       if (leftBadge) {
-        leftBadge.style.opacity = dx < 0 ? String(ratio) : '0';
-        leftBadge.classList.toggle('is-ready', dx < 0 && isReady);
+        leftBadge.style.opacity = !isRight ? String(ratio) : '0';
+        leftBadge.classList.toggle('is-ready', !isRight && Math.abs(dx) >= 84);
       }
     }
-  }, { passive: false });
-
-  const finishTouch = () => {
-    if (!tracking) return;
-    tracking = false;
-
-    if (axis === 'y' && currentY > 95) {
-      suppressClickUntil = Date.now() + 300;
-      onSwipeDownUndo();
-      return;
-    }
-
-    if (axis === 'x') {
-      suppressClickUntil = Date.now() + 320;
-      const threshold = Math.max(96, cardEl.clientWidth * 0.27);
-      if (canSwipeJudge() && Math.abs(currentX) >= threshold) {
-        const isRight = currentX > 0;
-        haptic(16);
-        cardEl.classList.add('btn-fly-out');
-        cardEl.style.transform = `translate3d(${isRight ? 480 : -480}px, 24px, 0) rotate(${isRight ? 15 : -15}deg)`;
-        cardEl.style.opacity = '0.12';
-        onSwipeJudge(isRight);
-        return;
-      }
-    }
-    resetCardTransform(cardEl, leftBadge, rightBadge, false);
   };
 
-  cardEl.addEventListener('touchend', finishTouch);
-  cardEl.addEventListener('touchcancel', finishTouch);
+  const onEnd = (target, fromTouch = false) => {
+    if (!tracking) return;
+    tracking = false;
+    const elapsed = Date.now() - startTime;
 
-  cardEl.addEventListener('click', (e) => {
-    if (Date.now() < suppressClickUntil) return;
-    const imgEl = e.target.closest('.card-img');
-    if (imgEl && imgEl.src) {
-      e.stopPropagation();
-      onTapImage(imgEl.src);
+    if (gestureMode === 'horizontal') {
+      suppressClickUntil = Date.now() + 300;
+      const threshold = 84;
+      if (Math.abs(dx) >= threshold && canSwipeJudge?.()) {
+        const isRight = dx > 0;
+        const dir = isRight ? 1 : -1;
+        haptic?.(isRight ? 12 : 18);
+        cardEl.classList.add('btn-fly-out');
+        cardEl.style.transform = `translate3d(${dir * 460}px, 24px, 0) rotate(${dir * 16}deg)`;
+        cardEl.style.opacity = '0.08';
+        onSwipeJudge?.(isRight);
+      } else {
+        resetCardTransform(cardEl, leftBadge, rightBadge, false);
+      }
+      gestureMode = null;
       return;
     }
-    const cloze = e.target.closest('.cloze-blank');
-    if (cloze) {
-      if (onTapCloze(cloze)) return;
+
+    if (gestureMode === 'vertical') {
+      gestureMode = null;
+      if (dy > 95 && Math.abs(dx) < 60 && elapsed < 600) {
+        const scrollBody = target?.closest?.('.card-scroll-body');
+        if (!scrollBody || scrollBody.scrollTop <= 0) {
+          suppressClickUntil = Date.now() + 300;
+          onSwipeDownUndo?.();
+        }
+      }
+      return;
     }
-    if (isInteractive(e.target)) return;
-    onTapFlip();
+
+    if (fromTouch && Math.hypot(dx, dy) < 12 && elapsed < 450) {
+      suppressClickUntil = Date.now() + 350;
+      handleTapAction(target);
+    }
+  };
+
+  cardEl.addEventListener('touchstart', (e) => {
+    if (e.touches.length !== 1) return;
+    const t = e.touches[0];
+    onStart(t.clientX, t.clientY, e.target);
+  }, { passive: true });
+
+  cardEl.addEventListener('touchmove', (e) => {
+    if (e.touches.length !== 1) return;
+    const t = e.touches[0];
+    onMove(t.clientX, t.clientY, () => e.preventDefault());
+  }, { passive: false });
+
+  cardEl.addEventListener('touchend', (e) => onEnd(e.target, true));
+  cardEl.addEventListener('touchcancel', () => {
+    tracking = false;
+    gestureMode = null;
+    resetCardTransform(cardEl, leftBadge, rightBadge, false);
+  });
+
+  // Desktop click to flip / zoom / reveal cloze
+  cardEl.addEventListener('click', (e) => {
+    if (Date.now() < suppressClickUntil) return;
+    if (isInteractiveTarget(e.target)) return;
+    handleTapAction(e.target);
   });
 }

@@ -1,127 +1,120 @@
-export const DEFAULT_UNORDERED_DELIMITERS = '・ 、 , ／ / と や および 及び ならびに 並びに または 又は';
+export const DEFAULT_UNORDERED_DELIMITERS = '・、,／/';
 
 export function escapeHtml(str) {
-  return String(str || '')
+  return String(str ?? '')
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;');
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
 }
 
-export function formatCardHtml(rawText) {
-  const escaped = escapeHtml(rawText || '');
-  const withCloze = escaped.replace(/【([\s\S]*?)】/g, (_, inner) => {
-    return `<span class="cloze-blank" tabindex="0"><span class="cloze-inner">${inner}</span></span>`;
-  });
-  return withCloze.replace(/\n/g, '<br>');
-}
-
-export function renderMathIfReady(element, displayMode = true) {
-  if (!element || typeof window.renderMathInElement !== 'function') return;
+export function renderMathIfReady(el, displayDefault = false) {
+  if (!el || typeof window === 'undefined' || typeof window.renderMathInElement !== 'function') return;
   try {
-    window.renderMathInElement(element, {
+    window.renderMathInElement(el, {
       delimiters: [
-        { left: '$$', right: '$$', display: displayMode },
-        { left: '$', right: '$', display: false }
+        { left: '$$', right: '$$', display: true },
+        { left: '$', right: '$', display: displayDefault },
+        { left: '\\(', right: '\\)', display: false },
+        { left: '\\[', right: '\\]', display: true }
       ],
-      throwOnError: false
+      throwOnError: false,
+      strict: false
     });
-  } catch (err) {
-    console.warn('KaTeX render warning:', err);
+  } catch (_) {}
+}
+
+export function renderContent(el, rawText) {
+  if (!el) return;
+  const text = String(rawText ?? '');
+  if (!text) {
+    el.innerHTML = '';
+    return;
   }
-}
 
-export function renderContent(element, rawText) {
-  if (!element) return;
-  element.innerHTML = formatCardHtml(rawText);
-  renderMathIfReady(element, true);
-}
-
-function normalizeDelimiterToken(str) {
-  return String(str || '')
-    .replace(/[！-～]/g, (ch) => String.fromCharCode(ch.charCodeAt(0) - 0xFEE0))
-    .replace(/･/g, '・')
-    .replace(/、/g, ',')
-    .replace(/[\s　]+/g, '')
-    .toLowerCase();
-}
-
-function parseDelimiterSet(delimitersStr) {
-  const tokens = String(delimitersStr || '')
-    .split(/[\s　]+/)
-    .map((t) => t.trim())
-    .filter(Boolean);
-  const normSet = new Set();
-  tokens.forEach((t) => {
-    const n = normalizeDelimiterToken(t);
-    if (n) normSet.add(n);
-  });
-  return normSet;
-}
-
-export function extractClozeStructure(
-  backText,
-  unorderedEnabled = true,
-  delimitersStr = DEFAULT_UNORDERED_DELIMITERS
-) {
-  const source = String(backText || '');
-  const regex = /【([\s\S]*?)】/g;
-  const rawMatches = [];
+  let html = '';
+  const regex = /【([^【】]+)】/g;
+  let last = 0;
   let m;
-  while ((m = regex.exec(source)) !== null) {
+  while ((m = regex.exec(text)) !== null) {
+    if (m.index > last) {
+      html += escapeHtml(text.slice(last, m.index));
+    }
+    html += `<span class="cloze-blank">${escapeHtml(m[1])}</span>`;
+    last = m.index + m[0].length;
+  }
+  if (last < text.length) {
+    html += escapeHtml(text.slice(last));
+  }
+  el.innerHTML = html.replace(/\r?\n/g, '<br>');
+  renderMathIfReady(el, false);
+}
+
+export function extractClozeTargets(rawText) {
+  const text = String(rawText ?? '').trim();
+  if (!text) return [];
+  const matches = [];
+  const regex = /【([^【】]+)】/g;
+  let m;
+  while ((m = regex.exec(text)) !== null) {
+    const val = m[1].trim();
+    if (val) matches.push(val);
+  }
+  if (matches.length > 0) return matches;
+  return [text];
+}
+
+export function extractClozeStructure(rawText, unorderedEnabled = true, delimiters = DEFAULT_UNORDERED_DELIMITERS) {
+  const text = String(rawText ?? '').trim();
+  if (!text) return { targets: [], groups: [], groupIndexBySlot: [] };
+
+  const spans = [];
+  const regex = /【([^【】]+)】/g;
+  let m;
+  while ((m = regex.exec(text)) !== null) {
     const val = m[1].trim();
     if (val) {
-      rawMatches.push({
-        text: val,
-        start: m.index,
-        end: m.index + m[0].length
-      });
+      spans.push({ text: val, start: m.index, end: m.index + m[0].length });
     }
   }
 
-  if (rawMatches.length === 0) {
-    const fallback = source.trim();
+  if (spans.length === 0) {
     return {
-      targets: [fallback],
-      groups: [{ indices: [0], separator: '' }],
+      targets: [text],
+      groups: [{ indices: [0] }],
       groupIndexBySlot: [0]
     };
   }
 
-  const targets = rawMatches.map((item) => item.text);
-  const delimSet = unorderedEnabled ? parseDelimiterSet(delimitersStr) : new Set();
-
+  const targets = spans.map((s) => s.text);
   const groups = [];
-  const groupIndexBySlot = [];
+  const groupIndexBySlot = new Array(targets.length).fill(0);
 
-  rawMatches.forEach((item, idx) => {
-    if (idx === 0) {
-      groups.push({ indices: [0], separator: '' });
-      groupIndexBySlot.push(0);
-      return;
+  const delimChars = String(delimiters || DEFAULT_UNORDERED_DELIMITERS);
+  const isOnlyDelims = (between) => {
+    const trimmed = between.trim();
+    if (!trimmed) return false;
+    for (const ch of trimmed) {
+      if (/\s/.test(ch)) continue;
+      if (!delimChars.includes(ch)) return false;
     }
+    return true;
+  };
 
-    const prev = rawMatches[idx - 1];
-    const betweenRaw = source.slice(prev.end, item.start);
-    const betweenTrimmed = betweenRaw.trim();
-    const betweenNorm = normalizeDelimiterToken(betweenTrimmed);
-
-    if (unorderedEnabled && betweenNorm.length > 0 && delimSet.has(betweenNorm)) {
-      const currentGroupIdx = groups.length - 1;
-      groups[currentGroupIdx].indices.push(idx);
-      if (!groups[currentGroupIdx].separator) {
-        groups[currentGroupIdx].separator = betweenTrimmed;
-      }
-      groupIndexBySlot.push(currentGroupIdx);
+  for (let i = 0; i < spans.length; i++) {
+    const prev = i > 0 ? spans[i - 1] : null;
+    const canJoin = unorderedEnabled && prev && isOnlyDelims(text.slice(prev.end, spans[i].start));
+    if (canJoin && groups.length > 0) {
+      const gIdx = groups.length - 1;
+      groups[gIdx].indices.push(i);
+      groupIndexBySlot[i] = gIdx;
     } else {
-      const newGroupIdx = groups.length;
-      groups.push({ indices: [idx], separator: '' });
-      groupIndexBySlot.push(newGroupIdx);
+      const gIdx = groups.length;
+      groups.push({ indices: [i] });
+      groupIndexBySlot[i] = gIdx;
     }
-  });
+  }
 
   return { targets, groups, groupIndexBySlot };
-}
-
-export function extractClozeTargets(backText) {
-  return extractClozeStructure(backText, false).targets;
 }

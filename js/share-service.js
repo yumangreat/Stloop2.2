@@ -1,190 +1,158 @@
-export const DEFAULT_GAS_URL =
-  'https://script.google.com/macros/s/AKfycbzkiJgjXoYY1hifkeG64eR6O-JyUIgi3Y6YAy_e_Y-6m1glaS95Ca-caE1X36sfrVF2/exec';
+// URL Sharing backend (Google Apps Script Web App)
+// Note: deploy command automatically preserves your existing GAS_URL here.
+export const GAS_URL = 'https://script.google.com/macros/s/AKfycbzkiJgjXoYY1hifkeG64eR6O-JyUIgi3Y6YAy_e_Y-6m1glaS95Ca-caE1X36sfrVF2/exec';
 
 const SHARE_PREFS_KEY = 'studyloop_share_prefs_v1';
 const MY_SHARES_KEY = 'studyloop_my_shares_v1';
 
+function getGasEndpoint() {
+  const prefs = loadSharePrefs();
+  const custom = String(prefs.gasUrl || '').trim();
+  if (custom.startsWith('https://script.google.com/')) return custom;
+  if (GAS_URL.startsWith('https://script.google.com/')) return GAS_URL;
+  return '';
+}
+
 export function loadSharePrefs() {
   try {
     const raw = localStorage.getItem(SHARE_PREFS_KEY);
-    if (raw) {
-      const parsed = JSON.parse(raw);
-      return {
-        author: typeof parsed.author === 'string' ? parsed.author : '',
-        passcode: typeof parsed.passcode === 'string' ? parsed.passcode : '',
-        gasUrl: typeof parsed.gasUrl === 'string' && parsed.gasUrl.trim() ? parsed.gasUrl.trim() : ''
-      };
-    }
+    if (raw) return JSON.parse(raw);
   } catch (_) {}
   return { author: '', passcode: '', gasUrl: '' };
 }
 
 export function saveSharePrefs(prefs) {
   try {
-    localStorage.setItem(SHARE_PREFS_KEY, JSON.stringify({
-      author: String(prefs.author || '').trim().slice(0, 30),
-      passcode: String(prefs.passcode || ''),
-      gasUrl: String(prefs.gasUrl || '').trim()
-    }));
+    localStorage.setItem(SHARE_PREFS_KEY, JSON.stringify(prefs || {}));
   } catch (_) {}
-}
-
-export function getGasEndpoint() {
-  const prefs = loadSharePrefs();
-  return prefs.gasUrl || DEFAULT_GAS_URL;
 }
 
 export function loadMyShares() {
   try {
     const raw = localStorage.getItem(MY_SHARES_KEY);
-    if (raw) {
-      const arr = JSON.parse(raw);
-      if (Array.isArray(arr)) return arr;
-    }
-  } catch (_) {}
-  return [];
-}
-
-export function saveMyShares(list) {
-  try {
-    localStorage.setItem(MY_SHARES_KEY, JSON.stringify(list.slice(0, 50)));
-  } catch (_) {}
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed : [];
+  } catch (_) {
+    return [];
+  }
 }
 
 export function upsertMyShare(entry) {
-  const list = loadMyShares().filter((item) => item.id !== entry.id);
+  if (!entry || !entry.id) return;
+  const list = loadMyShares().filter((it) => it.id !== entry.id);
   list.unshift(entry);
-  saveMyShares(list);
+  try {
+    localStorage.setItem(MY_SHARES_KEY, JSON.stringify(list.slice(0, 100)));
+  } catch (_) {}
 }
 
 export function removeMyShare(id) {
-  const list = loadMyShares().filter((item) => item.id !== id);
-  saveMyShares(list);
+  const list = loadMyShares().filter((it) => it.id !== id);
+  try {
+    localStorage.setItem(MY_SHARES_KEY, JSON.stringify(list));
+  } catch (_) {}
 }
 
-export function buildShareUrl(id) {
-  const base = `${window.location.origin}${window.location.pathname}`;
-  return `${base}?share=${encodeURIComponent(id)}`;
+export function buildShareUrl(shareId) {
+  const base = `${location.origin}${location.pathname}`;
+  return `${base}?share=${encodeURIComponent(shareId)}`;
 }
 
-/**
- * Strips personal study history, pins, locks, and local image refs (idb:/data:)
- * so shared packages are clean, lightweight, and never contain broken image links.
- */
 export function buildSharePayload(appData, selectedDeckIds) {
-  const idSet = new Set(selectedDeckIds);
-  const selectedDecks = (appData.decks || []).filter((d) => idSet.has(d.id));
-  const usedFolderIds = new Set(selectedDecks.map((d) => d.folderId).filter(Boolean));
-  const folders = (appData.folders || [])
-    .filter((f) => usedFolderIds.has(f.id))
+  const idSet = new Set(selectedDeckIds || []);
+  const decks = (appData?.decks || [])
+    .filter((d) => idSet.has(d.id))
+    .map((d) => ({
+      id: d.id,
+      folderId: d.folderId || '',
+      title: d.title,
+      cards: (d.cards || []).map((c) => ({
+        category: c.category || '一般',
+        front: c.front || '',
+        back: c.back || '',
+        hint: c.hint || ''
+      }))
+    }));
+  const usedFolderIds = new Set(decks.map((d) => d.folderId).filter(Boolean));
+  const folders = (appData?.folders || [])
+    .filter((f) => f && usedFolderIds.has(f.id))
     .map((f) => ({ id: f.id, name: f.name }));
-
-  const decks = selectedDecks.map((d) => ({
-    id: d.id,
-    folderId: d.folderId && usedFolderIds.has(d.folderId) ? d.folderId : '',
-    title: d.title,
-    cards: (d.cards || []).map((c) => ({
-      category: c.category || '一般',
-      front: c.front || '',
-      back: c.back || '',
-      hint: c.hint || ''
-    }))
-  }));
 
   return {
     format: 'studyloop_share_v1',
-    unorderedEnabled: appData.unorderedEnabled !== false,
-    unorderedDelimiters: appData.unorderedDelimiters || '',
     folders,
     decks
   };
 }
 
-async function parseGasResponse(res) {
+async function callGasJson(url, options = {}) {
+  const res = await fetch(url, options);
   const text = await res.text();
+  let json;
   try {
-    return JSON.parse(text);
+    json = JSON.parse(text);
   } catch (_) {
-    throw new Error('サーバーからの応答を解析できませんでした');
+    throw new Error('共有サーバーからの応答を読み込めませんでした');
   }
+  if (!res.ok || json.ok === false || json.error) {
+    throw new Error(json.error || `サーバーエラー (${res.status})`);
+  }
+  return json;
 }
 
 export async function pingGas() {
-  const url = `${getGasEndpoint()}?action=ping`;
-  const res = await fetch(url, { method: 'GET', redirect: 'follow' });
-  const data = await parseGasResponse(res);
-  if (!data || !data.ok) {
-    throw new Error(data?.error || '共有サーバーへ接続できませんでした');
-  }
-  return data;
+  const ep = getGasEndpoint();
+  if (!ep) return { ok: false, requiresPasscode: false };
+  return callGasJson(`${ep}?action=ping`);
 }
 
 export async function publishShare({
   payload,
   title,
-  author,
-  visibility,
-  passcode,
+  author = '',
+  visibility = 'unlisted',
+  passcode = '',
   existingId = '',
   existingEditKey = ''
 }) {
+  const ep = getGasEndpoint();
+  if (!ep) throw new Error('共有サーバー(GAS)のURLが設定されていません。');
   const body = {
-    action: 'publish',
-    title,
-    author,
-    visibility,
-    passcode,
+    action: existingId ? 'update' : 'publish',
+    id: existingId || undefined,
+    editKey: existingEditKey || undefined,
+    title: String(title || '共有単語帳').trim(),
+    author: String(author || '').trim(),
+    visibility: visibility === 'public' ? 'public' : 'unlisted',
+    passcode: String(passcode || ''),
     payload
   };
-  if (existingId && existingEditKey) {
-    body.id = existingId;
-    body.editKey = existingEditKey;
-  }
-
-  // Send as text/plain to bypass GAS CORS preflight restrictions
-  const res = await fetch(getGasEndpoint(), {
+  return callGasJson(ep, {
     method: 'POST',
     headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-    body: JSON.stringify(body),
-    redirect: 'follow'
+    body: JSON.stringify(body)
   });
-  const data = await parseGasResponse(res);
-  if (!data || !data.ok) {
-    throw new Error(data?.error || '共有URLの発行に失敗しました');
-  }
-  return data;
 }
 
 export async function fetchShareById(id) {
-  const url = `${getGasEndpoint()}?action=get&id=${encodeURIComponent(id)}`;
-  const res = await fetch(url, { method: 'GET', redirect: 'follow' });
-  const data = await parseGasResponse(res);
-  if (!data || !data.ok) {
-    throw new Error(data?.error || '共有データが見つかりませんでした');
-  }
-  return data;
+  const ep = getGasEndpoint();
+  if (!ep) throw new Error('共有サーバー(GAS)のURLが設定されていません。');
+  return callGasJson(`${ep}?action=get&id=${encodeURIComponent(id)}`);
 }
 
 export async function searchPublicShares(query = '', limit = 30) {
-  const url = `${getGasEndpoint()}?action=search&q=${encodeURIComponent(query)}&limit=${limit}`;
-  const res = await fetch(url, { method: 'GET', redirect: 'follow' });
-  const data = await parseGasResponse(res);
-  if (!data || !data.ok) {
-    throw new Error(data?.error || '検索に失敗しました');
-  }
-  return data.items || [];
+  const ep = getGasEndpoint();
+  if (!ep) throw new Error('共有サーバー(GAS)のURLが設定されていません。');
+  const json = await callGasJson(`${ep}?action=search&q=${encodeURIComponent(query)}&limit=${encodeURIComponent(limit)}`);
+  return Array.isArray(json.items) ? json.items : [];
 }
 
 export async function deleteShare(id, editKey) {
-  const res = await fetch(getGasEndpoint(), {
+  const ep = getGasEndpoint();
+  if (!ep) throw new Error('共有サーバー(GAS)のURLが設定されていません。');
+  return callGasJson(ep, {
     method: 'POST',
     headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-    body: JSON.stringify({ action: 'delete', id, editKey }),
-    redirect: 'follow'
+    body: JSON.stringify({ action: 'delete', id, editKey })
   });
-  const data = await parseGasResponse(res);
-  if (!data || !data.ok) {
-    throw new Error(data?.error || '削除に失敗しました');
-  }
-  return data;
 }

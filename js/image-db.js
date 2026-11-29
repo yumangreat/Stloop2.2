@@ -1,11 +1,10 @@
-const DB_NAME = 'StudyLoopImages_v1';
+const DB_NAME = 'studyloop_images_v1';
 const STORE_NAME = 'images';
 const IDB_PREFIX = 'idb:';
 
 let dbPromise = null;
-const memoryCache = new Map();
 
-function openDB() {
+function openDb() {
   if (dbPromise) return dbPromise;
   dbPromise = new Promise((resolve, reject) => {
     if (typeof indexedDB === 'undefined') {
@@ -20,141 +19,123 @@ function openDB() {
       }
     };
     req.onsuccess = () => resolve(req.result);
-    req.onerror = () => reject(req.error || new Error('IndexedDB open failed'));
-  }).catch((err) => {
-    console.warn('IndexedDB fallback:', err);
-    return null;
+    req.onerror = () => reject(req.error);
   });
   return dbPromise;
 }
 
-export function isIdbRef(ref) {
-  return typeof ref === 'string' && ref.startsWith(IDB_PREFIX);
+export function compressImageFile(file, { maxDim = 1280, quality = 0.82 } = {}) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('File read failed'));
+    reader.onload = () => {
+      const src = String(reader.result || '');
+      const img = new Image();
+      img.onerror = () => reject(new Error('Image decode failed'));
+      img.onload = () => {
+        let w = img.naturalWidth || img.width || 1;
+        let h = img.naturalHeight || img.height || 1;
+        if (w > maxDim || h > maxDim) {
+          const scale = maxDim / Math.max(w, h);
+          w = Math.max(1, Math.round(w * scale));
+          h = Math.max(1, Math.round(h * scale));
+        }
+        const canvas = document.createElement('canvas');
+        canvas.width = w;
+        canvas.height = h;
+        canvas.getContext('2d').drawImage(img, 0, 0, w, h);
+        const mime = file?.type === 'image/png' && w * h < 450000 ? 'image/png' : 'image/jpeg';
+        resolve(canvas.toDataURL(mime, quality));
+      };
+      img.src = src;
+    };
+    reader.readAsDataURL(file);
+  });
 }
 
 export async function saveImage(dataUrl) {
   if (!dataUrl || typeof dataUrl !== 'string') return '';
-  if (isIdbRef(dataUrl)) return dataUrl;
-
-  const db = await openDB();
-  if (!db) return dataUrl; // Graceful fallback to inline DataURL
-
-  const id = `img_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
-  const ref = `${IDB_PREFIX}${id}`;
-
-  return new Promise((resolve) => {
-    try {
+  if (dataUrl.startsWith(IDB_PREFIX)) return dataUrl;
+  const key = `${IDB_PREFIX}${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+  try {
+    const db = await openDb();
+    await new Promise((resolve, reject) => {
       const tx = db.transaction(STORE_NAME, 'readwrite');
-      tx.objectStore(STORE_NAME).put(dataUrl, id);
-      tx.oncomplete = () => {
-        memoryCache.set(ref, dataUrl);
-        resolve(ref);
-      };
-      tx.onerror = () => resolve(dataUrl);
-    } catch (_) {
-      resolve(dataUrl);
-    }
-  });
+      tx.objectStore(STORE_NAME).put(dataUrl, key);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+    return key;
+  } catch (_) {
+    // Fallback to inline data URL if IDB blocked (e.g., private browsing)
+    return dataUrl;
+  }
 }
 
 export async function getImageUrl(ref) {
   if (!ref || typeof ref !== 'string') return '';
-  if (!isIdbRef(ref)) return ref;
-  if (memoryCache.has(ref)) return memoryCache.get(ref);
-
-  const db = await openDB();
-  if (!db) return '';
-
-  const id = ref.slice(IDB_PREFIX.length);
-  return new Promise((resolve) => {
-    try {
+  if (!ref.startsWith(IDB_PREFIX)) return ref;
+  try {
+    const db = await openDb();
+    return await new Promise((resolve) => {
       const tx = db.transaction(STORE_NAME, 'readonly');
-      const req = tx.objectStore(STORE_NAME).get(id);
-      req.onsuccess = () => {
-        const val = typeof req.result === 'string' ? req.result : '';
-        if (val) memoryCache.set(ref, val);
-        resolve(val);
-      };
+      const req = tx.objectStore(STORE_NAME).get(ref);
+      req.onsuccess = () => resolve(typeof req.result === 'string' ? req.result : '');
       req.onerror = () => resolve('');
-    } catch (_) {
-      resolve('');
-    }
-  });
+    });
+  } catch (_) {
+    return '';
+  }
 }
 
 export async function deleteImage(ref) {
-  if (!isIdbRef(ref)) return;
-  memoryCache.delete(ref);
-  const db = await openDB();
-  if (!db) return;
-  const id = ref.slice(IDB_PREFIX.length);
-  return new Promise((resolve) => {
-    try {
+  if (!ref || typeof ref !== 'string' || !ref.startsWith(IDB_PREFIX)) return;
+  try {
+    const db = await openDb();
+    await new Promise((resolve) => {
       const tx = db.transaction(STORE_NAME, 'readwrite');
-      tx.objectStore(STORE_NAME).delete(id);
+      tx.objectStore(STORE_NAME).delete(ref);
       tx.oncomplete = () => resolve();
       tx.onerror = () => resolve();
-    } catch (_) {
-      resolve();
-    }
-  });
+    });
+  } catch (_) {}
 }
 
 export async function exportImageMap(decks) {
   const map = {};
-  const refs = new Set();
-  for (const deck of decks || []) {
-    for (const card of deck.cards || []) {
-      if (card.image && isIdbRef(card.image)) {
-        refs.add(card.image);
+  for (const d of (decks || [])) {
+    for (const c of (d.cards || [])) {
+      for (const ref of [c.image, c.backImage]) {
+        if (!ref || map[ref]) continue;
+        const url = await getImageUrl(ref);
+        if (url && url.startsWith('data:image/')) {
+          map[ref] = url;
+        }
       }
     }
-  }
-  for (const ref of refs) {
-    const dataUrl = await getImageUrl(ref);
-    if (dataUrl) map[ref] = dataUrl;
   }
   return map;
 }
 
-export async function migrateInlineImages(appData, onMigrated) {
-  const db = await openDB();
-  if (!db) return;
+export async function migrateInlineImages(appData, onMigrated = null) {
   let changed = false;
-  for (const deck of appData.decks || []) {
-    for (const card of deck.cards || []) {
-      if (card.image && card.image.startsWith('data:image/')) {
-        const ref = await saveImage(card.image);
-        if (isIdbRef(ref)) {
-          card.image = ref;
+  for (const d of (appData?.decks || [])) {
+    for (const c of (d.cards || [])) {
+      if (c.image && c.image.startsWith('data:image/')) {
+        const ref = await saveImage(c.image);
+        if (ref && ref !== c.image) {
+          c.image = ref;
+          changed = true;
+        }
+      }
+      if (c.backImage && c.backImage.startsWith('data:image/')) {
+        const ref = await saveImage(c.backImage);
+        if (ref && ref !== c.backImage) {
+          c.backImage = ref;
           changed = true;
         }
       }
     }
   }
-  if (changed && typeof onMigrated === 'function') {
-    onMigrated();
-  }
-}
-
-export function compressImageFile(file, maxWidth = 900, quality = 0.8) {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onerror = () => reject(new Error('File read failed'));
-    reader.onload = (ev) => {
-      const img = new Image();
-      img.onerror = () => reject(new Error('Image decode failed'));
-      img.onload = () => {
-        const scale = Math.min(1, maxWidth / img.width);
-        const canvas = document.createElement('canvas');
-        canvas.width = Math.max(1, Math.round(img.width * scale));
-        canvas.height = Math.max(1, Math.round(img.height * scale));
-        const ctx = canvas.getContext('2d');
-        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-        resolve(canvas.toDataURL('image/jpeg', quality));
-      };
-      img.src = ev.target.result;
-    };
-    reader.readAsDataURL(file);
-  });
+  if (changed && typeof onMigrated === 'function') onMigrated();
 }
