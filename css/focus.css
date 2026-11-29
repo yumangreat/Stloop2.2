@@ -551,3 +551,239 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+/* ==================== v4.2.0 YouTube Hybrid Search & Shared BGM Library ==================== */
+.embed-head-left {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  flex: 1;
+}
+
+.embed-now-title {
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.embed-player-foot {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.music-subtabs {
+  flex-shrink: 0;
+}
+
+.music-subpanel {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.yt-search-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.yt-search-toolbar .muted-small {
+  font-size: 0.72rem;
+  line-height: 1.35;
+}
+
+.yt-results-list {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  max-height: 34dvh;
+  overflow-y: auto;
+}
+
+.yt-result-card {
+  display: flex;
+  gap: 9px;
+  padding: 8px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border);
+  background: var(--surface);
+  align-items: flex-start;
+}
+
+.yt-result-card.is-playing {
+  border-color: var(--brand);
+  background: var(--brand-soft);
+}
+
+.yt-result-thumb {
+  width: 96px;
+  aspect-ratio: 16 / 9;
+  object-fit: cover;
+  border-radius: 8px;
+  background: var(--surface-muted);
+  flex-shrink: 0;
+  cursor: pointer;
+}
+
+.yt-result-body {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  flex: 1;
+}
+
+.yt-result-title {
+  font-size: 0.8rem;
+  font-weight: 800;
+  line-height: 1.3;
+  color: var(--text);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.yt-result-chan {
+  font-size: 0.7rem;
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.yt-result-actions {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin-top: 2px;
+  flex-wrap: wrap;
+}
+
+.yt-result-actions .mini-link-btn {
+  padding: 3px 8px;
+  font-size: 0.72rem;
+}
+
+.yt-api-details {
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border);
+  background: var(--surface-tint);
+  overflow: hidden;
+}
+
+.yt-api-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 9px 11px;
+  font-size: 0.76rem;
+  font-weight: 800;
+  color: var(--text-sub);
+  cursor: pointer;
+  list-style: none;
+}
+
+.yt-api-summary::-webkit-details-marker {
+  display: none;
+}
+
+.yt-api-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 0 11px 11px;
+}
+
+.bgm-lib-filter-row .clean-input {
+  padding: 8px 11px;
+  font-size: 0.82rem;
+}
+
+.bgm-notice-box {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 10px 12px;
+  border-radius: var(--radius-md);
+  border: 1px dashed var(--border);
+  background: var(--surface-tint);
+}
+
+.bgm-library-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 28dvh;
+  overflow-y: auto;
+}
+
+.bgm-lib-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 9px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  cursor: pointer;
+}
+
+.bgm-lib-row.active {
+  border-color: var(--brand);
+  background: var(--brand-soft);
+}
+
+.bgm-lib-thumb {
+  width: 56px;
+  aspect-ratio: 16 / 9;
+  object-fit: cover;
+  border-radius: 6px;
+  background: var(--surface-muted);
+  flex-shrink: 0;
+}
+
+.bgm-lib-info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+}
+
+.bgm-lib-title-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.bgm-lib-sub {
+  font-size: 0.7rem;
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bgm-lib-btns {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.bgm-lib-btns .mini-link-btn {
+  padding: 4px 7px;
+  font-size: 0.72rem;
+}

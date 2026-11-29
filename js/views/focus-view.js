@@ -6,8 +6,23 @@ import {
   loadEmbedBookmarks,
   saveEmbedBookmarks
 } from '../focus-audio.js';
+import {
+  loadYoutubeApiKey,
+  saveYoutubeApiKey,
+  getGasRelayEndpoint,
+  getYoutubeCacheStats,
+  clearYoutubeSearchCache,
+  getYoutubeDirectSearchUrl,
+  searchYoutubeHybrid,
+  watchBgmAuth,
+  getBgmCurrentUser,
+  subscribeSharedBgm,
+  addSharedBgmItem,
+  deleteSharedBgmItem
+} from '../youtube-bgm-service.js';
+import { RECOMMENDED_FIRESTORE_RULES, isPermissionError } from '../social-service.js';
 import { escapeHtml } from '../math-renderer.js';
-import { showPrompt, showToast } from './modal.js';
+import { showAlert, showConfirm, showPrompt, showToast } from './modal.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -25,12 +40,24 @@ function formatTrackTime(sec) {
   return `${m}:${r}`;
 }
 
+function normalizeCompareEmbedUrl(url) {
+  return String(url || '').replace(/[?&]autoplay=1/g, '').trim();
+}
+
 export function createFocusView(ctx) {
   const engine = createFocusEngine();
   let activeTab = 'timer'; // 'timer' | 'audio' | 'music'
+  let activeMusicSubTab = 'search'; // 'search' | 'library' | 'local'
   let seeking = false;
-  let activeEmbed = null; // parsed embed object when loaded
+  let activeEmbed = null;
   let embedBookmarks = loadEmbedBookmarks();
+  let ytResults = [];
+  let ytSearching = false;
+  let sharedBgmItems = [];
+  let sharedBgmUnsub = null;
+  let sharedBgmPermissionDenied = false;
+  let bgmUser = null;
+
   const mixerSliders = new Map();
   const mixerValEls = new Map();
   const mixerRowEls = new Map();
@@ -43,6 +70,16 @@ export function createFocusView(ctx) {
     $('focus-panel-timer')?.classList.toggle('hidden', activeTab !== 'timer');
     $('focus-panel-audio')?.classList.toggle('hidden', activeTab !== 'audio');
     $('focus-panel-music')?.classList.toggle('hidden', activeTab !== 'music');
+  }
+
+  function switchMusicSubTab(sub) {
+    activeMusicSubTab = ['search', 'library', 'local'].includes(sub) ? sub : 'search';
+    $('btn-music-sub-search')?.classList.toggle('active', activeMusicSubTab === 'search');
+    $('btn-music-sub-library')?.classList.toggle('active', activeMusicSubTab === 'library');
+    $('btn-music-sub-local')?.classList.toggle('active', activeMusicSubTab === 'local');
+    $('music-subpanel-search')?.classList.toggle('hidden', activeMusicSubTab !== 'search');
+    $('music-subpanel-library')?.classList.toggle('hidden', activeMusicSubTab !== 'library');
+    $('music-subpanel-local')?.classList.toggle('hidden', activeMusicSubTab !== 'local');
   }
 
   function buildNoiseMixerDOM() {
@@ -96,46 +133,87 @@ export function createFocusView(ctx) {
     }
   }
 
-  function renderEmbedBookmarks() {
-    const wrap = $('embed-bookmarks-wrap');
-    const list = $('embed-bookmark-list');
-    if (!wrap || !list) return;
+  function syncYoutubeApiUI() {
+    const personalKey = loadYoutubeApiKey();
+    const hasGas = Boolean(getGasRelayEndpoint());
+    const cacheStats = getYoutubeCacheStats();
 
-    wrap.classList.toggle('hidden', embedBookmarks.length === 0);
-    list.innerHTML = '';
+    const keyInp = $('input-yt-api-key');
+    const clearBtn = $('btn-yt-clear-key');
+    const keyStatus = $('yt-key-status');
+    const summaryBadge = $('yt-api-summary-badge');
 
-    embedBookmarks.forEach((bm, idx) => {
-      const row = document.createElement('div');
-      row.className = 'embed-bookmark-row' + (activeEmbed && activeEmbed.embedUrl === bm.embedUrl ? ' active' : '');
-      row.innerHTML = `
-        <div class="embed-bookmark-info">
-          <span class="embed-service-tag ${escapeHtml(bm.service || '')}">${escapeHtml(bm.serviceLabel || 'BGM')}</span>
-          <span class="embed-bookmark-title">${escapeHtml(bm.title || bm.defaultTitle || 'プレイリスト')}</span>
-        </div>
-        <button type="button" class="mini-link-btn danger-link btn-del-bm">削除</button>
-      `;
-      row.addEventListener('click', (e) => {
-        if (e.target.closest('.btn-del-bm')) return;
-        ctx.haptic(8);
-        mountEmbedPlayer(bm, bm.openUrl || bm.embedUrl);
-      });
-      row.querySelector('.btn-del-bm')?.addEventListener('click', (e) => {
-        e.stopPropagation();
-        embedBookmarks.splice(idx, 1);
-        saveEmbedBookmarks(embedBookmarks);
-        renderEmbedBookmarks();
-        showToast('保存リストから削除しました');
-      });
-      list.appendChild(row);
-    });
+    if (keyInp) keyInp.value = personalKey ? '••••••••••••' : '';
+    clearBtn?.classList.toggle('hidden', !personalKey);
+
+    if (keyStatus) {
+      if (personalKey && hasGas) keyStatus.textContent = `個人キー優先＋GAS共有枠（キャッシュ ${cacheStats.count}件）`;
+      else if (personalKey) keyStatus.textContent = `個人APIキー使用中（キャッシュ ${cacheStats.count}件）`;
+      else if (hasGas) keyStatus.textContent = `GAS共有枠モード（キャッシュ ${cacheStats.count}件）`;
+      else keyStatus.textContent = 'API未設定（個人キー登録で検索可）';
+    }
+    if (summaryBadge) {
+      summaryBadge.textContent = personalKey ? '個人キー設定済' : (hasGas ? 'GAS共有枠' : '未設定');
+    }
+  }
+
+  function saveItemToPersonalBookmarks(item, customTitle = '') {
+    if (!item) return;
+    const cleanUrl = normalizeCompareEmbedUrl(item.cleanEmbedUrl || item.embedUrl);
+    const entry = {
+      service: item.service || 'youtube',
+      serviceLabel: item.serviceLabel || 'YouTube',
+      embedUrl: cleanUrl,
+      openUrl: item.openUrl || cleanUrl,
+      height: Number(item.height) || 220,
+      thumbnail: item.thumbnail || '',
+      channelTitle: item.channelTitle || '',
+      title: String(customTitle || item.title || item.defaultTitle || 'BGM').trim()
+    };
+    embedBookmarks = [
+      entry,
+      ...embedBookmarks.filter((b) => normalizeCompareEmbedUrl(b.embedUrl) !== cleanUrl)
+    ];
+    saveEmbedBookmarks(embedBookmarks);
+    renderLibraryLists();
+    ctx.haptic(10);
+    showToast(`「${entry.title}」をマイ保存に追加しました`);
+  }
+
+  async function shareItemToLibrary(item, customTitle = '') {
+    if (!item) return;
+    const user = getBgmCurrentUser();
+    if (!user) {
+      showToast('共有BGM図書館へ追加するにはホーム右上のクラウド同期からGoogleログインしてください');
+      return;
+    }
+    const cleanUrl = normalizeCompareEmbedUrl(item.cleanEmbedUrl || item.embedUrl);
+    if (sharedBgmItems.some((s) => normalizeCompareEmbedUrl(s.embedUrl) === cleanUrl)) {
+      showToast('この曲はすでに共有BGM図書館に登録されています');
+      return;
+    }
+    const titleToUse = customTitle || item.title || item.defaultTitle || 'BGM';
+    try {
+      await addSharedBgmItem({ ...item, title: titleToUse, cleanEmbedUrl: cleanUrl });
+      ctx.haptic(12);
+      showToast(`「${titleToUse}」を共有BGM図書館に追加しました`);
+    } catch (err) {
+      if (isPermissionError(err)) {
+        sharedBgmPermissionDenied = true;
+        renderLibraryLists();
+        showToast('Firestoreルールに sharedBgm を追加してください（BGM図書館タブからコピーできます）');
+      } else {
+        await showAlert('共有エラー', err.message || '共有BGMへの追加に失敗しました');
+      }
+    }
   }
 
   function mountEmbedPlayer(parsed, rawUrl = '') {
     const card = $('embed-player-card');
     const wrap = $('embed-iframe-wrap');
     const badge = $('embed-service-badge');
+    const nowTitle = $('embed-now-title');
     const openLink = $('link-embed-open-app');
-    const clearBtn = $('btn-embed-clear');
     const inp = $('input-embed-url');
     if (!card || !wrap || !parsed) return;
 
@@ -145,13 +223,16 @@ export function createFocusView(ctx) {
       badge.textContent = parsed.serviceLabel || 'Music';
       badge.className = `embed-service-badge ${parsed.service || ''}`;
     }
+    if (nowTitle) {
+      nowTitle.textContent = parsed.title || parsed.defaultTitle || '';
+    }
     if (openLink) openLink.href = parsed.openUrl || parsed.embedUrl;
 
     wrap.innerHTML = '';
     const iframe = document.createElement('iframe');
     iframe.src = parsed.embedUrl;
     iframe.style.width = '100%';
-    iframe.style.height = `${Number(parsed.height) || 232}px`;
+    iframe.style.height = `${Number(parsed.height) || 220}px`;
     iframe.style.border = '0';
     iframe.style.borderRadius = '12px';
     iframe.loading = 'eager';
@@ -163,8 +244,8 @@ export function createFocusView(ctx) {
     wrap.appendChild(iframe);
 
     card.classList.remove('hidden');
-    clearBtn?.classList.remove('hidden');
-    renderEmbedBookmarks();
+    renderLibraryLists();
+    renderYoutubeResults();
     syncEmbedIndicator();
   }
 
@@ -173,15 +254,305 @@ export function createFocusView(ctx) {
     const wrap = $('embed-iframe-wrap');
     if (wrap) wrap.innerHTML = '';
     $('embed-player-card')?.classList.add('hidden');
-    $('btn-embed-clear')?.classList.add('hidden');
-    // If modal was minimized, fully hide it now
     const modal = $('focus-modal');
     if (modal?.classList.contains('is-minimized')) {
       modal.classList.remove('is-minimized');
       modal.classList.add('hidden');
     }
-    renderEmbedBookmarks();
+    renderLibraryLists();
+    renderYoutubeResults();
     syncEmbedIndicator();
+  }
+
+  function renderYoutubeResults() {
+    const list = $('yt-search-results');
+    if (!list) return;
+    list.innerHTML = '';
+
+    if (ytSearching) {
+      list.innerHTML = '<div class="cloud-status-msg">YouTubeを検索中...</div>';
+      return;
+    }
+
+    if (ytResults.length === 0) return;
+
+    const activeNorm = activeEmbed ? normalizeCompareEmbedUrl(activeEmbed.embedUrl) : '';
+
+    ytResults.forEach((item) => {
+      const isPlaying = activeNorm && normalizeCompareEmbedUrl(item.cleanEmbedUrl) === activeNorm;
+      const card = document.createElement('div');
+      card.className = 'yt-result-card' + (isPlaying ? ' is-playing' : '');
+      card.innerHTML = `
+        <img class="yt-result-thumb" src="${escapeHtml(item.thumbnail)}" alt="" loading="lazy">
+        <div class="yt-result-body">
+          <div class="yt-result-title">${escapeHtml(item.title)}</div>
+          <div class="yt-result-chan">${escapeHtml(item.channelTitle || 'YouTube')}</div>
+          <div class="yt-result-actions">
+            <button type="button" class="mini-link-btn primary-pill btn-yt-play">${isPlaying ? '再生中' : '▶ 再生'}</button>
+            <button type="button" class="mini-link-btn btn-yt-bm" title="マイ保存に追加">★ 保存</button>
+            <button type="button" class="mini-link-btn btn-yt-share" title="みんなの共有BGM図書館へ追加">共有</button>
+          </div>
+        </div>
+      `;
+
+      const playHandler = () => {
+        ctx.haptic(10);
+        mountEmbedPlayer(item, item.openUrl);
+      };
+      card.querySelector('.yt-result-thumb')?.addEventListener('click', playHandler);
+      card.querySelector('.btn-yt-play')?.addEventListener('click', (e) => {
+        e.stopPropagation();
+        playHandler();
+      });
+      card.querySelector('.btn-yt-bm')?.addEventListener('click', (e) => {
+        e.stopPropagation();
+        saveItemToPersonalBookmarks(item);
+      });
+      card.querySelector('.btn-yt-share')?.addEventListener('click', (e) => {
+        e.stopPropagation();
+        shareItemToLibrary(item);
+      });
+
+      list.appendChild(card);
+    });
+  }
+
+  function renderLibraryLists() {
+    const filterTokens = String($('input-bgm-filter')?.value || '')
+      .trim()
+      .toLowerCase()
+      .split(/[\s　]+/)
+      .filter(Boolean);
+
+    const matchesFilter = (item) => {
+      if (filterTokens.length === 0) return true;
+      const hay = `${item.title || ''} ${item.channelTitle || ''} ${item.serviceLabel || ''} ${item.addedByName || ''}`.toLowerCase();
+      return filterTokens.every((tk) => hay.includes(tk));
+    };
+
+    const activeNorm = activeEmbed ? normalizeCompareEmbedUrl(activeEmbed.embedUrl) : '';
+
+    // 1. Shared BGM Library (Firestore)
+    const sharedList = $('bgm-shared-list');
+    const sharedNotice = $('bgm-shared-notice');
+    const sharedNoticeText = $('bgm-shared-notice-text');
+    const copyRulesBtn = $('btn-bgm-copy-rules');
+    const sharedCount = $('bgm-shared-count');
+
+    if (sharedList) {
+      sharedList.innerHTML = '';
+      if (!bgmUser) {
+        if (sharedCount) sharedCount.textContent = '';
+        if (sharedNotice && sharedNoticeText) {
+          sharedNotice.classList.remove('hidden');
+          sharedNoticeText.textContent = 'Googleログイン（クラウド同期）すると、友達と共有BGM図書館を使えます。';
+          copyRulesBtn?.classList.add('hidden');
+        }
+      } else if (sharedBgmPermissionDenied) {
+        if (sharedCount) sharedCount.textContent = '';
+        if (sharedNotice && sharedNoticeText) {
+          sharedNotice.classList.remove('hidden');
+          sharedNoticeText.textContent = '共有BGM図書館を使うには Firebase Console の Firestore ルールを更新してください。';
+          copyRulesBtn?.classList.remove('hidden');
+        }
+      } else {
+        sharedNotice?.classList.add('hidden');
+        const filtered = sharedBgmItems.filter(matchesFilter);
+        if (sharedCount) sharedCount.textContent = `${filtered.length}曲`;
+        if (filtered.length === 0) {
+          sharedList.innerHTML = `<div class="muted-small" style="text-align:center;padding:12px 6px;">${
+            sharedBgmItems.length === 0
+              ? 'まだ共有BGMがありません。YouTube検索やURL読み込みから「共有BGMに追加」でみんなと共有できます。'
+              : '一致する共有BGMがありません'
+          }</div>`;
+        } else {
+          filtered.forEach((item) => {
+            const isPlaying = activeNorm && normalizeCompareEmbedUrl(item.embedUrl) === activeNorm;
+            const isMine = bgmUser && item.addedByUid === bgmUser.uid;
+            const row = document.createElement('div');
+            row.className = 'bgm-lib-row' + (isPlaying ? ' active' : '');
+            row.innerHTML = `
+              ${item.thumbnail ? `<img class="bgm-lib-thumb" src="${escapeHtml(item.thumbnail)}" alt="" loading="lazy">` : ''}
+              <div class="bgm-lib-info">
+                <div class="bgm-lib-title-line">
+                  <span class="embed-service-tag ${escapeHtml(item.service || '')}">${escapeHtml(item.serviceLabel || 'BGM')}</span>
+                  <span class="embed-bookmark-title">${escapeHtml(item.title || '共有BGM')}</span>
+                </div>
+                <div class="bgm-lib-sub">${escapeHtml(item.channelTitle ? `${item.channelTitle} ・ ` : '')}by ${escapeHtml(item.addedByName || 'メンバー')}</div>
+              </div>
+              <div class="bgm-lib-btns">
+                <button type="button" class="mini-link-btn btn-lib-bm" title="マイ保存にコピー">★</button>
+                ${isMine ? '<button type="button" class="mini-link-btn danger-link btn-lib-del">削除</button>' : ''}
+              </div>
+            `;
+            row.addEventListener('click', (e) => {
+              if (e.target.closest('button')) return;
+              ctx.haptic(8);
+              const playUrl = item.service === 'youtube' && !item.embedUrl.includes('autoplay=1')
+                ? `${item.embedUrl}${item.embedUrl.includes('?') ? '&' : '?'}autoplay=1`
+                : item.embedUrl;
+              mountEmbedPlayer({ ...item, embedUrl: playUrl, cleanEmbedUrl: item.embedUrl }, item.openUrl);
+            });
+            row.querySelector('.btn-lib-bm')?.addEventListener('click', (e) => {
+              e.stopPropagation();
+              saveItemToPersonalBookmarks(item);
+            });
+            row.querySelector('.btn-lib-del')?.addEventListener('click', async (e) => {
+              e.stopPropagation();
+              const ok = await showConfirm('共有BGMを削除しますか？', item.title, { confirmLabel: '削除', danger: true });
+              if (!ok) return;
+              try {
+                await deleteSharedBgmItem(item.id);
+                showToast('共有BGMから削除しました');
+              } catch (err) {
+                await showAlert('削除エラー', err.message || '削除に失敗しました');
+              }
+            });
+            sharedList.appendChild(row);
+          });
+        }
+      }
+    }
+
+    // 2. Personal Local Bookmarks
+    const localList = $('embed-bookmark-list');
+    const localCount = $('bgm-local-count');
+    if (localList) {
+      localList.innerHTML = '';
+      const filteredLocal = embedBookmarks.filter(matchesFilter);
+      if (localCount) localCount.textContent = `${filteredLocal.length}曲`;
+      if (filteredLocal.length === 0) {
+        localList.innerHTML = `<div class="muted-small" style="text-align:center;padding:10px 6px;">${
+          embedBookmarks.length === 0
+            ? '保存した曲はまだありません（API消費ゼロでいつでも再生できます）'
+            : '一致するマイ保存がありません'
+        }</div>`;
+      } else {
+        filteredLocal.forEach((bm) => {
+          const isPlaying = activeNorm && normalizeCompareEmbedUrl(bm.embedUrl) === activeNorm;
+          const row = document.createElement('div');
+          row.className = 'embed-bookmark-row' + (isPlaying ? ' active' : '');
+          row.innerHTML = `
+            <div class="embed-bookmark-info">
+              <span class="embed-service-tag ${escapeHtml(bm.service || '')}">${escapeHtml(bm.serviceLabel || 'BGM')}</span>
+              <span class="embed-bookmark-title">${escapeHtml(bm.title || bm.defaultTitle || 'プレイリスト')}</span>
+            </div>
+            <div class="bgm-lib-btns">
+              <button type="button" class="mini-link-btn btn-bm-share" title="共有BGM図書館へ共有">共有</button>
+              <button type="button" class="mini-link-btn danger-link btn-del-bm">削除</button>
+            </div>
+          `;
+          row.addEventListener('click', (e) => {
+            if (e.target.closest('button')) return;
+            ctx.haptic(8);
+            const playUrl = bm.service === 'youtube' && !bm.embedUrl.includes('autoplay=1')
+              ? `${bm.embedUrl}${bm.embedUrl.includes('?') ? '&' : '?'}autoplay=1`
+              : bm.embedUrl;
+            mountEmbedPlayer({ ...bm, embedUrl: playUrl, cleanEmbedUrl: bm.embedUrl }, bm.openUrl || bm.embedUrl);
+          });
+          row.querySelector('.btn-bm-share')?.addEventListener('click', (e) => {
+            e.stopPropagation();
+            shareItemToLibrary(bm);
+          });
+          row.querySelector('.btn-del-bm')?.addEventListener('click', (e) => {
+            e.stopPropagation();
+            embedBookmarks = embedBookmarks.filter((x) => x !== bm);
+            saveEmbedBookmarks(embedBookmarks);
+            renderLibraryLists();
+            showToast('マイ保存から削除しました');
+          });
+          localList.appendChild(row);
+        });
+      }
+    }
+  }
+
+  function startSharedBgmSubscription() {
+    if (sharedBgmUnsub) {
+      sharedBgmUnsub();
+      sharedBgmUnsub = null;
+    }
+    sharedBgmPermissionDenied = false;
+    if (!bgmUser) {
+      sharedBgmItems = [];
+      renderLibraryLists();
+      return;
+    }
+    sharedBgmUnsub = subscribeSharedBgm(
+      (items) => {
+        sharedBgmPermissionDenied = false;
+        sharedBgmItems = items;
+        renderLibraryLists();
+      },
+      (err) => {
+        if (isPermissionError(err)) {
+          sharedBgmPermissionDenied = true;
+          renderLibraryLists();
+        }
+      }
+    );
+  }
+
+  async function runYoutubeSearch() {
+    const raw = ($('input-yt-search')?.value || '').trim();
+    const statusEl = $('yt-search-status');
+    const directLink = $('link-yt-direct-search');
+    if (directLink) directLink.href = getYoutubeDirectSearchUrl(raw);
+
+    if (!raw) {
+      showToast('検索キーワードまたはURLを入力してください');
+      return;
+    }
+
+    // If the user pasted a direct Spotify / Apple Music / YouTube URL, load immediately with 0 API calls!
+    const directParsed = parseMusicEmbedUrl(raw);
+    if (directParsed) {
+      ctx.haptic(10);
+      mountEmbedPlayer(directParsed, raw);
+      showToast(`${directParsed.serviceLabel} のURLを直接読み込みました（API消費ゼロ）`);
+      return;
+    }
+
+    if (ytSearching) return;
+    ytSearching = true;
+    const btn = $('btn-yt-search');
+    if (btn) btn.disabled = true;
+    if (statusEl) statusEl.textContent = '検索中...';
+    renderYoutubeResults();
+
+    try {
+      const res = await searchYoutubeHybrid(raw, { maxResults: 25 });
+      ytResults = res.items || [];
+      const srcLabel = res.source === 'local_cache'
+        ? '端末キャッシュから表示（API消費ゼロ）'
+        : res.source === 'gas_cache'
+          ? 'GAS共有キャッシュから表示（API消費ゼロ）'
+          : res.source === 'personal'
+            ? '個人APIキーで取得'
+            : 'GAS共有枠で取得（キャッシュ保存済み）';
+
+      if (statusEl) {
+        statusEl.textContent = ytResults.length > 0
+          ? `${ytResults.length}件ヒット ・ ${srcLabel}`
+          : `一致する埋め込み可能な動画が見つかりませんでした（${srcLabel}）`;
+      }
+      syncYoutubeApiUI();
+    } catch (err) {
+      ytResults = [];
+      if (statusEl) {
+        if (err.code === 'QUOTA_EXCEEDED') {
+          statusEl.textContent = '本日の検索上限に達しました。個人APIキーを登録するか「YouTubeで開く」からURLを貼ってください。';
+        } else if (err.code === 'GAS_NOT_CONFIGURED' || err.code === 'NO_API_CONFIG') {
+          statusEl.textContent = '下の「検索API設定」でYouTube APIキーを登録するか、GASに検索機能を追加するとここで検索できます。';
+        } else {
+          statusEl.textContent = err.message || '検索に失敗しました。「YouTubeで開く」からURLを直接貼ることもできます。';
+        }
+      }
+    } finally {
+      ytSearching = false;
+      if (btn) btn.disabled = false;
+      renderYoutubeResults();
+    }
   }
 
   function matchesPreset(mix, target) {
@@ -332,6 +703,8 @@ export function createFocusView(ctx) {
   function open() {
     const modal = $('focus-modal');
     if (!modal) return;
+    syncYoutubeApiUI();
+    renderLibraryLists();
     modal.classList.remove('hidden', 'is-minimized');
   }
 
@@ -339,7 +712,6 @@ export function createFocusView(ctx) {
     const modal = $('focus-modal');
     if (!modal) return;
     if (activeEmbed) {
-      // Keep iframe mounted off-screen (avoid display:none) so Spotify/Apple Music/YouTube keeps playing while studying
       modal.classList.remove('hidden');
       modal.classList.add('is-minimized');
     } else {
@@ -350,8 +722,14 @@ export function createFocusView(ctx) {
 
   function bindEvents() {
     buildNoiseMixerDOM();
-    renderEmbedBookmarks();
+    syncYoutubeApiUI();
+    renderLibraryLists();
     engine.subscribe(render);
+
+    watchBgmAuth((user) => {
+      bgmUser = user || null;
+      startSharedBgmSubscription();
+    });
 
     $('btn-open-focus')?.addEventListener('click', () => { ctx.haptic(8); open(); });
     $('btn-study-focus')?.addEventListener('click', () => { ctx.haptic(8); open(); });
@@ -363,6 +741,13 @@ export function createFocusView(ctx) {
     $('btn-focus-tab-timer')?.addEventListener('click', () => switchTab('timer'));
     $('btn-focus-tab-audio')?.addEventListener('click', () => switchTab('audio'));
     $('btn-focus-tab-music')?.addEventListener('click', () => switchTab('music'));
+
+    $('btn-music-sub-search')?.addEventListener('click', () => switchMusicSubTab('search'));
+    $('btn-music-sub-library')?.addEventListener('click', () => {
+      switchMusicSubTab('library');
+      renderLibraryLists();
+    });
+    $('btn-music-sub-local')?.addEventListener('click', () => switchMusicSubTab('local'));
 
     // Timer controls
     $('btn-focus-toggle')?.addEventListener('click', () => { ctx.haptic(10); engine.toggleTimer(); });
@@ -422,7 +807,44 @@ export function createFocusView(ctx) {
       }
     });
 
-    // Streaming Embed controls
+    // Hybrid YouTube Search controls
+    $('btn-yt-search')?.addEventListener('click', runYoutubeSearch);
+    $('input-yt-search')?.addEventListener('input', (e) => {
+      const link = $('link-yt-direct-search');
+      if (link) link.href = getYoutubeDirectSearchUrl(e.target.value);
+    });
+    $('input-yt-search')?.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        runYoutubeSearch();
+      }
+    });
+
+    $('btn-yt-save-key')?.addEventListener('click', () => {
+      const val = ($('input-yt-api-key')?.value || '').trim();
+      if (!val || val.startsWith('••')) {
+        showToast('YouTube APIキーを入力してください');
+        return;
+      }
+      saveYoutubeApiKey(val);
+      syncYoutubeApiUI();
+      ctx.haptic(10);
+      showToast('個人YouTube APIキーを保存しました');
+    });
+
+    $('btn-yt-clear-key')?.addEventListener('click', () => {
+      saveYoutubeApiKey('');
+      syncYoutubeApiUI();
+      showToast('個人YouTube APIキーを削除しました');
+    });
+
+    $('btn-yt-clear-cache')?.addEventListener('click', () => {
+      clearYoutubeSearchCache();
+      syncYoutubeApiUI();
+      showToast('この端末の検索キャッシュを消去しました');
+    });
+
+    // Embed Player & Library controls
     const handleLoadEmbed = () => {
       const raw = ($('input-embed-url')?.value || '').trim();
       const parsed = parseMusicEmbedUrl(raw);
@@ -449,20 +871,32 @@ export function createFocusView(ctx) {
     });
     $('btn-embed-save-bookmark')?.addEventListener('click', async () => {
       if (!activeEmbed) return;
-      const name = await showPrompt('保存する名前', activeEmbed.title || activeEmbed.defaultTitle || '', {
+      const name = await showPrompt('マイ保存の名前', activeEmbed.title || activeEmbed.defaultTitle || '', {
         placeholder: '例：作業用Lo-Fi・お気に入りプレイリスト',
         confirmLabel: '保存'
       });
       if (!name || !name.trim()) return;
-      const entry = {
-        ...activeEmbed,
-        title: name.trim()
-      };
-      embedBookmarks = [entry, ...embedBookmarks.filter((b) => b.embedUrl !== entry.embedUrl)];
-      saveEmbedBookmarks(embedBookmarks);
-      renderEmbedBookmarks();
-      ctx.haptic(10);
-      showToast(`「${entry.title}」をリストに保存しました`);
+      saveItemToPersonalBookmarks(activeEmbed, name.trim());
+    });
+    $('btn-embed-share-library')?.addEventListener('click', async () => {
+      if (!activeEmbed) return;
+      const name = await showPrompt('共有BGM図書館での表示名', activeEmbed.title || activeEmbed.defaultTitle || '', {
+        placeholder: '例：集中できる雨音Lo-Fi',
+        confirmLabel: 'みんなに共有'
+      });
+      if (!name || !name.trim()) return;
+      await shareItemToLibrary(activeEmbed, name.trim());
+    });
+
+    $('input-bgm-filter')?.addEventListener('input', () => renderLibraryLists());
+
+    $('btn-bgm-copy-rules')?.addEventListener('click', async () => {
+      try {
+        await navigator.clipboard.writeText(RECOMMENDED_FIRESTORE_RULES);
+        showToast('最新のFirestoreルールをコピーしました');
+      } catch (_) {
+        await showPrompt('Firestoreルールをコピーしてください', RECOMMENDED_FIRESTORE_RULES, { confirmLabel: '閉じる' });
+      }
     });
 
     // Local Music controls

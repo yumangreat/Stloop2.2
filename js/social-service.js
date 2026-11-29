@@ -91,6 +91,12 @@ service cloud.firestore {
         }
       }
     }
+
+    match /sharedBgm/{bgmId} {
+      allow read: if request.auth != null;
+      allow create: if request.auth != null && request.resource.data.addedByUid == request.auth.uid;
+      allow update, delete: if request.auth != null && resource.data.addedByUid == request.auth.uid;
+    }
   }
 }`;
 

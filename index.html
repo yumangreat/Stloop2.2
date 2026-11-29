@@ -12,16 +12,16 @@
   <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png">
   <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
-  <link rel="stylesheet" href="./css/tokens.css?v=4.1.0">
-  <link rel="stylesheet" href="./css/base.css?v=4.1.0">
-  <link rel="stylesheet" href="./css/home.css?v=4.1.0">
-  <link rel="stylesheet" href="./css/deck.css?v=4.1.0">
-  <link rel="stylesheet" href="./css/study.css?v=4.1.0">
-  <link rel="stylesheet" href="./css/stats.css?v=4.1.0">
-  <link rel="stylesheet" href="./css/cloud.css?v=4.1.0">
-  <link rel="stylesheet" href="./css/social.css?v=4.1.0">
-  <link rel="stylesheet" href="./css/focus.css?v=4.1.0">
-  <link rel="stylesheet" href="./css/responsive.css?v=4.1.0">
+  <link rel="stylesheet" href="./css/tokens.css?v=4.2.0">
+  <link rel="stylesheet" href="./css/base.css?v=4.2.0">
+  <link rel="stylesheet" href="./css/home.css?v=4.2.0">
+  <link rel="stylesheet" href="./css/deck.css?v=4.2.0">
+  <link rel="stylesheet" href="./css/study.css?v=4.2.0">
+  <link rel="stylesheet" href="./css/stats.css?v=4.2.0">
+  <link rel="stylesheet" href="./css/cloud.css?v=4.2.0">
+  <link rel="stylesheet" href="./css/social.css?v=4.2.0">
+  <link rel="stylesheet" href="./css/focus.css?v=4.2.0">
+  <link rel="stylesheet" href="./css/responsive.css?v=4.2.0">
   <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js"></script>
 </head>
@@ -1393,77 +1393,147 @@
         </div>
       </div>
 
-      <!-- タブ3: Spotify / Apple Music / YouTube 埋め込み ＋ 手持ち音楽 -->
+      <!-- タブ3: YouTube検索・共有BGM図書館・手持ち音楽 -->
       <div id="focus-panel-music" class="modal-scroll-body hidden">
-        <div class="group-block">
-          <div class="row-between">
-            <div class="group-heading" style="margin: 0;">Spotify / Apple Music / YouTube 埋め込み</div>
-            <button type="button" id="btn-embed-clear" class="mini-link-btn danger-link hidden">閉じる</button>
+        <!-- 再生中の埋め込みプレイヤー（どのサブタブでも上部に維持） -->
+        <div id="embed-player-card" class="embed-player-card hidden">
+          <div class="embed-player-head">
+            <div class="embed-head-left">
+              <span id="embed-service-badge" class="embed-service-badge">YouTube</span>
+              <span id="embed-now-title" class="embed-now-title"></span>
+            </div>
+            <button type="button" id="btn-embed-clear" class="mini-link-btn danger-link">閉じる</button>
           </div>
+          <div id="embed-iframe-wrap" class="embed-iframe-wrap"></div>
+          <div class="embed-player-foot">
+            <button type="button" id="btn-embed-save-bookmark" class="mini-link-btn">★ マイ保存</button>
+            <button type="button" id="btn-embed-share-library" class="mini-link-btn primary-pill">共有BGMに追加</button>
+            <a id="link-embed-open-app" class="mini-link-btn" href="#" target="_blank" rel="noopener noreferrer">アプリで開く</a>
+          </div>
+          <div class="muted-small" style="font-size: 0.71rem; line-height: 1.4;">
+            モーダルを閉じても再生を続けます（Spotify / Apple Music が30秒試聴になる場合は「アプリで開く」をご利用ください）。
+          </div>
+        </div>
 
+        <!-- 音楽サブタブ -->
+        <div class="format-segment music-subtabs">
+          <button type="button" id="btn-music-sub-search" class="fmt-seg-btn active">YouTube検索</button>
+          <button type="button" id="btn-music-sub-library" class="fmt-seg-btn">BGM図書館</button>
+          <button type="button" id="btn-music-sub-local" class="fmt-seg-btn">手持ち音楽</button>
+        </div>
+
+        <!-- サブタブ1: ハイブリッドYouTube検索 -->
+        <div id="music-subpanel-search" class="music-subpanel">
           <div class="embed-input-row">
-            <input type="url" id="input-embed-url" class="clean-input" placeholder="Spotify / Apple Music / YouTube の共有URLを貼付">
-            <button type="button" id="btn-embed-load" class="solid-action-btn primary" style="padding: 9px 12px; white-space: nowrap;">表示</button>
+            <input type="search" id="input-yt-search" class="clean-input" placeholder="曲名・作業用BGM・URLを入力して検索">
+            <button type="button" id="btn-yt-search" class="solid-action-btn primary" style="padding: 9px 13px; white-space: nowrap;">検索</button>
           </div>
 
-          <div id="embed-player-card" class="embed-player-card hidden">
-            <div class="embed-player-head">
-              <span id="embed-service-badge" class="embed-service-badge">Spotify</span>
-              <div class="embed-player-actions">
-                <button type="button" id="btn-embed-save-bookmark" class="mini-link-btn">リストに保存</button>
-                <a id="link-embed-open-app" class="mini-link-btn" href="#" target="_blank" rel="noopener noreferrer">アプリで開く</a>
+          <div class="yt-search-toolbar">
+            <span id="yt-search-status" class="muted-small">検索ボタンを押したときだけAPIを使います（24時間キャッシュ対応）</span>
+            <a id="link-yt-direct-search" class="mini-link-btn" href="https://www.youtube.com/" target="_blank" rel="noopener noreferrer">YouTubeで開く</a>
+          </div>
+
+          <div id="yt-search-results" class="yt-results-list"></div>
+
+          <details class="yt-api-details">
+            <summary class="yt-api-summary">
+              <span>検索API設定（GAS共有枠＋個人キー併用）</span>
+              <span id="yt-api-summary-badge" class="muted-small"></span>
+            </summary>
+            <div class="yt-api-body">
+              <div class="muted-small" style="line-height: 1.45;">
+                普段はGASの共有キャッシュ枠を利用し、上限時や自分専用に使いたい場合は自分の YouTube Data API v3 キーを登録できます（この端末のみ保存）。
+              </div>
+              <div class="embed-input-row">
+                <input type="password" id="input-yt-api-key" class="clean-input" placeholder="AIza...（個人のYouTube APIキー・任意）" autocomplete="off">
+                <button type="button" id="btn-yt-save-key" class="mini-link-btn primary-pill">保存</button>
+                <button type="button" id="btn-yt-clear-key" class="mini-link-btn danger-link hidden">削除</button>
+              </div>
+              <div class="row-between">
+                <span id="yt-key-status" class="muted-small"></span>
+                <button type="button" id="btn-yt-clear-cache" class="mini-link-btn">検索キャッシュ消去</button>
               </div>
             </div>
-            <div id="embed-iframe-wrap" class="embed-iframe-wrap"></div>
-            <div class="muted-small" style="font-size: 0.72rem; line-height: 1.4;">
-              このモーダルを閉じても再生を続けます（Spotify / Apple Music が30秒試聴になる場合は、同じブラウザでログインするか「アプリで開く」をご利用ください）。
+          </details>
+        </div>
+
+        <!-- サブタブ2: 共有BGM図書館 ＋ マイ保存 ＋ URL直接貼付 -->
+        <div id="music-subpanel-library" class="music-subpanel hidden">
+          <div class="group-block">
+            <div class="group-heading" style="margin: 0;">URLから直接読み込み（Spotify / Apple Music / YouTube）</div>
+            <div class="embed-input-row">
+              <input type="url" id="input-embed-url" class="clean-input" placeholder="共有URLを貼り付け">
+              <button type="button" id="btn-embed-load" class="solid-action-btn primary" style="padding: 9px 12px; white-space: nowrap;">表示</button>
             </div>
           </div>
 
-          <div id="embed-bookmarks-wrap" class="embed-bookmarks-wrap hidden">
-            <div class="group-heading" style="margin: 0;">保存したプレイリスト・曲</div>
+          <div class="bgm-lib-filter-row">
+            <input type="search" id="input-bgm-filter" class="clean-input" placeholder="図書館内を絞り込み（API消費ゼロ）">
+          </div>
+
+          <div class="group-block">
+            <div class="row-between">
+              <div class="group-heading" style="margin: 0;">みんなの共有BGM図書館</div>
+              <span id="bgm-shared-count" class="muted-small"></span>
+            </div>
+            <div id="bgm-shared-notice" class="bgm-notice-box hidden">
+              <span id="bgm-shared-notice-text" class="muted-small"></span>
+              <button type="button" id="btn-bgm-copy-rules" class="mini-link-btn hidden">Firestoreルールをコピー</button>
+            </div>
+            <div id="bgm-shared-list" class="bgm-library-list"></div>
+          </div>
+
+          <div id="embed-bookmarks-wrap" class="group-block">
+            <div class="row-between">
+              <div class="group-heading" style="margin: 0;">マイ保存リスト（この端末）</div>
+              <span id="bgm-local-count" class="muted-small"></span>
+            </div>
             <div id="embed-bookmark-list" class="embed-bookmark-list"></div>
           </div>
         </div>
 
-        <div class="group-block">
-          <div class="row-between">
-            <div class="group-heading" style="margin: 0;">手持ちの音楽（オフライン・バックグラウンド対応）</div>
-            <div class="focus-music-head-tools">
-              <button type="button" id="btn-music-sync" class="mini-link-btn" title="端末内保存の確認">保存先</button>
-              <label class="mini-link-btn file-trigger">
-                ＋ 曲を追加
-                <input type="file" id="focus-music-file-input" accept="audio/*" multiple hidden>
-              </label>
-            </div>
-          </div>
-          <div class="focus-music-box">
-            <div id="focus-music-now" class="focus-music-now">音楽ファイル未登録</div>
-            <div class="focus-seek-wrap">
-              <input type="range" id="input-music-seek" class="focus-seek-slider" min="0" max="1000" value="0" disabled aria-label="再生位置">
-              <div class="focus-seek-times">
-                <span id="focus-music-cur">0:00</span>
-                <span id="focus-music-dur">0:00</span>
+        <!-- サブタブ3: 手持ちの音楽（オフライン・iOSバックグラウンド対応） -->
+        <div id="music-subpanel-local" class="music-subpanel hidden">
+          <div class="group-block">
+            <div class="row-between">
+              <div class="group-heading" style="margin: 0;">手持ちの音楽（オフライン・バックグラウンド対応）</div>
+              <div class="focus-music-head-tools">
+                <button type="button" id="btn-music-sync" class="mini-link-btn" title="端末内保存の確認">保存先</button>
+                <label class="mini-link-btn file-trigger">
+                  ＋ 曲を追加
+                  <input type="file" id="focus-music-file-input" accept="audio/*" multiple hidden>
+                </label>
               </div>
             </div>
-            <div class="focus-music-controls">
-              <button type="button" id="btn-music-prev" class="solid-action-btn">⏮</button>
-              <button type="button" id="btn-music-play" class="solid-action-btn primary" disabled>再生</button>
-              <button type="button" id="btn-music-next" class="solid-action-btn">⏭</button>
+            <div class="focus-music-box">
+              <div id="focus-music-now" class="focus-music-now">音楽ファイル未登録</div>
+              <div class="focus-seek-wrap">
+                <input type="range" id="input-music-seek" class="focus-seek-slider" min="0" max="1000" value="0" disabled aria-label="再生位置">
+                <div class="focus-seek-times">
+                  <span id="focus-music-cur">0:00</span>
+                  <span id="focus-music-dur">0:00</span>
+                </div>
+              </div>
+              <div class="focus-music-controls">
+                <button type="button" id="btn-music-prev" class="solid-action-btn">⏮</button>
+                <button type="button" id="btn-music-play" class="solid-action-btn primary" disabled>再生</button>
+                <button type="button" id="btn-music-next" class="solid-action-btn">⏭</button>
+              </div>
+              <div class="focus-music-modes">
+                <button type="button" id="btn-music-loop" class="focus-mode-pill">全曲リピート</button>
+                <button type="button" id="btn-music-shuffle" class="focus-mode-pill">シャッフル</button>
+              </div>
+              <div class="focus-vol-row">
+                <span>音量</span>
+                <input type="range" id="input-music-vol" class="focus-vol-slider" min="0" max="100" value="65">
+              </div>
+              <div class="focus-playlist-meta">
+                <span id="focus-playlist-summary" class="muted-small"></span>
+                <span id="focus-music-sync-status" class="muted-small"></span>
+              </div>
+              <div id="focus-track-list" class="focus-track-list"></div>
             </div>
-            <div class="focus-music-modes">
-              <button type="button" id="btn-music-loop" class="focus-mode-pill">全曲リピート</button>
-              <button type="button" id="btn-music-shuffle" class="focus-mode-pill">シャッフル</button>
-            </div>
-            <div class="focus-vol-row">
-              <span>音量</span>
-              <input type="range" id="input-music-vol" class="focus-vol-slider" min="0" max="100" value="65">
-            </div>
-            <div class="focus-playlist-meta">
-              <span id="focus-playlist-summary" class="muted-small"></span>
-              <span id="focus-music-sync-status" class="muted-small"></span>
-            </div>
-            <div id="focus-track-list" class="focus-track-list"></div>
           </div>
         </div>
       </div>
@@ -1569,6 +1639,6 @@
   <!-- ==================== トースト通知 ==================== -->
   <div id="toast-container" class="toast-container" aria-live="polite"></div>
 
-  <script type="module" src="./js/main.js?v=4.1.0"></script>
+  <script type="module" src="./js/main.js?v=4.2.0"></script>
 </body>
 </html>

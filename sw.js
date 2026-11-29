@@ -1,4 +1,4 @@
-const CACHE_NAME = 'studyloop-v4.1.1';
+const CACHE_NAME = 'studyloop-v4.2.0';
 const APP_ASSETS = [
   './',
   './index.html',
@@ -31,6 +31,7 @@ const APP_ASSETS = [
   './js/ai-photo.js',
   './js/social-service.js',
   './js/focus-audio.js',
+  './js/youtube-bgm-service.js',
   './js/views/modal.js',
   './js/views/home-view.js',
   './js/views/deck-view.js',
