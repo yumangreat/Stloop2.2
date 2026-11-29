@@ -245,14 +245,17 @@
 }
 
 /* Chat Room */
+#social-modal .modal-card.wide {
+  height: min(82dvh, 660px);
+  max-height: 86dvh;
+}
+
 .social-room-panel {
   position: relative;
   display: flex;
   flex-direction: column;
-  flex: 0 1 auto;
-  height: min(68dvh, 560px);
-  min-height: 300px;
-  max-height: calc(82dvh - 76px);
+  flex: 1 1 0%;
+  min-height: 0;
 }
 
 @media (min-width: 640px) {
@@ -565,10 +568,9 @@
 #social-collab-detail-panel {
   display: flex;
   flex-direction: column;
-  flex: 1;
+  flex: 1 1 0%;
   min-height: 0;
   gap: 8px;
-  height: min(64dvh, 520px);
 }
 
 .collab-actions-bar {
