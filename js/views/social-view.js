@@ -27,6 +27,9 @@ import {
   markChatAsRead,
   editChatMessage,
   deleteChatMessage,
+  updateChatDiscordConfig,
+  relayToDiscordWebhook,
+  isValidDiscordVcUrl,
   subscribeCollabDecks,
   createCollabDeck,
   deleteCollabDeck,
@@ -644,6 +647,7 @@ export function createSocialView(ctx) {
     activeChatId = chatId;
     messages = [];
     $('social-deck-picker')?.classList.add('hidden');
+    $('social-discord-panel')?.classList.add('hidden');
     renderModalView();
     maybeMarkActiveChatRead();
 
@@ -680,6 +684,7 @@ export function createSocialView(ctx) {
     activeChatId = null;
     messages = [];
     $('social-deck-picker')?.classList.add('hidden');
+    $('social-discord-panel')?.classList.add('hidden');
     renderModalView();
   }
 
@@ -699,9 +704,17 @@ export function createSocialView(ctx) {
         subEl.classList.add('hidden');
       }
     }
-    $('btn-room-collab')?.classList.toggle('hidden', !isGroup);
-    $('btn-room-add-member')?.classList.toggle('hidden', !isGroup);
-    $('btn-room-leave-group')?.classList.toggle('hidden', !isGroup);
+
+    const hasVc = Boolean(chat?.discordVcUrl && isValidDiscordVcUrl(chat.discordVcUrl));
+    const hasLinked = Boolean(chat?.discordWebhookUrl || hasVc);
+
+    $('btn-room-vc')?.classList.toggle('hidden', !hasVc);
+    const discBtn = $('btn-room-discord');
+    if (discBtn) {
+      discBtn.classList.toggle('discord-linked', hasLinked);
+      discBtn.textContent = hasLinked ? '連携中' : '連携';
+    }
+    $('social-room-subbar')?.classList.toggle('hidden', !isGroup);
   }
 
   function importDeckFromMessage(msg) {
@@ -914,6 +927,13 @@ export function createSocialView(ctx) {
         picker.classList.add('hidden');
         try {
           await sendDeckMessage(activeChatId, myProfile, deck);
+          const activeChat = chats.find((c) => c.id === activeChatId);
+          if (activeChat?.discordWebhookUrl) {
+            relayToDiscordWebhook(activeChat.discordWebhookUrl, {
+              username: `${myProfile.displayName} (StudyLoop)`,
+              content: `📘 単語帳「${deck.title}」（${deck.cards.length}問）を StudyLoop で共有しました`
+            }).catch((e) => console.warn('Discord relay skipped:', e));
+          }
           ctx.haptic(10);
           showToast(`「${deck.title}」を送信しました`);
         } catch (err) {
@@ -1303,6 +1323,69 @@ export function createSocialView(ctx) {
       }
     });
 
+    // Discord VC & Webhook panel events
+    $('btn-room-vc')?.addEventListener('click', () => {
+      const chat = chats.find((c) => c.id === activeChatId);
+      const url = chat?.discordVcUrl || '';
+      if (!url || !isValidDiscordVcUrl(url)) {
+        showToast('VCリンクが未設定です');
+        return;
+      }
+      ctx.haptic(10);
+      window.open(url, '_blank', 'noopener,noreferrer');
+    });
+
+    $('btn-room-discord')?.addEventListener('click', () => {
+      const panel = $('social-discord-panel');
+      if (!panel) return;
+      const willOpen = panel.classList.contains('hidden');
+      if (willOpen) {
+        const chat = chats.find((c) => c.id === activeChatId);
+        if ($('input-discord-webhook')) $('input-discord-webhook').value = chat?.discordWebhookUrl || '';
+        if ($('input-discord-vc')) $('input-discord-vc').value = chat?.discordVcUrl || '';
+        $('social-deck-picker')?.classList.add('hidden');
+      }
+      panel.classList.toggle('hidden', !willOpen);
+      ctx.haptic(8);
+    });
+
+    $('btn-discord-close')?.addEventListener('click', () => {
+      $('social-discord-panel')?.classList.add('hidden');
+    });
+
+    $('btn-discord-save')?.addEventListener('click', async () => {
+      if (!activeChatId) return;
+      const webhookUrl = ($('input-discord-webhook')?.value || '').trim();
+      const vcUrl = ($('input-discord-vc')?.value || '').trim();
+      try {
+        await updateChatDiscordConfig(activeChatId, { webhookUrl, vcUrl });
+        $('social-discord-panel')?.classList.add('hidden');
+        ctx.haptic(10);
+        showToast(webhookUrl || vcUrl ? 'Discord連携を保存しました' : 'Discord連携を解除しました');
+      } catch (err) {
+        await showAlert('設定エラー', formatSocialError(err));
+      }
+    });
+
+    $('btn-discord-test')?.addEventListener('click', async () => {
+      const webhookUrl = ($('input-discord-webhook')?.value || '').trim();
+      if (!webhookUrl) {
+        showToast('先に Webhook URL を入力してください');
+        return;
+      }
+      try {
+        const chat = chats.find((c) => c.id === activeChatId);
+        await relayToDiscordWebhook(webhookUrl, {
+          username: `${myProfile?.displayName || 'StudyLoop'} (StudyLoop)`,
+          content: `✅ StudyLoop「${getChatTitle(chat)}」とのDiscord連携テスト成功`
+        });
+        ctx.haptic(12);
+        showToast('Discordへテスト送信しました');
+      } catch (err) {
+        await showAlert('テスト送信失敗', err.message || 'Webhook URLを確認してください');
+      }
+    });
+
     $('btn-chat-share-deck')?.addEventListener('click', openDeckPicker);
     $('btn-close-deck-picker')?.addEventListener('click', () => {
       $('social-deck-picker')?.classList.add('hidden');
@@ -1368,6 +1451,13 @@ export function createSocialView(ctx) {
       inp.value = '';
       try {
         await sendTextMessage(activeChatId, myProfile, text);
+        const activeChat = chats.find((c) => c.id === activeChatId);
+        if (activeChat?.discordWebhookUrl) {
+          relayToDiscordWebhook(activeChat.discordWebhookUrl, {
+            username: `${myProfile.displayName} (StudyLoop)`,
+            content: text
+          }).catch((e) => console.warn('Discord relay skipped:', e));
+        }
       } catch (err) {
         inp.value = text;
         await showAlert('送信エラー', formatSocialError(err));

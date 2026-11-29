@@ -612,3 +612,68 @@
   font-weight: 800;
   color: var(--brand);
 }
+
+/* Chat Room UI Cleanup & Discord Integration */
+.social-profile-bar {
+  flex-wrap: wrap;
+}
+
+.social-room-tools .mini-link-btn {
+  white-space: nowrap;
+}
+
+.mini-link-btn.vc-pill {
+  background: rgba(16, 185, 129, 0.16);
+  color: var(--cta);
+  border-color: rgba(16, 185, 129, 0.35);
+  font-weight: 800;
+}
+
+.mini-link-btn.discord-linked {
+  background: var(--brand-soft);
+  color: var(--brand);
+  border-color: rgba(37, 99, 235, 0.32);
+}
+
+.social-room-subbar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--border);
+  flex-wrap: wrap;
+}
+
+.social-room-subbar .danger-link {
+  margin-left: auto;
+}
+
+.social-discord-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  margin-top: 6px;
+  border-radius: var(--radius-md);
+  background: var(--surface-muted);
+  border: 1px solid var(--border);
+}
+
+.social-discord-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.social-discord-field .clean-input {
+  padding: 7px 10px;
+  font-size: 0.8rem;
+}
+
+.social-discord-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 2px;
+}

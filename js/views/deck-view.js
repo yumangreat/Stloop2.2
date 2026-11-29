@@ -42,6 +42,7 @@ export function createDeckView(ctx) {
   let bulkSelectMode = false;
   const selectedCardIds = new Set();
   const assistTargets = { new: null, edit: null };
+  let qTimerCustomOpen = false;
 
   function open(deckId, initialTab = 'setup') {
     ctx.appData.activeDeckId = deckId;
@@ -110,10 +111,26 @@ export function createDeckView(ctx) {
     });
     const timerEl = $('opt-test-timer');
     if (timerEl) timerEl.checked = Boolean(s.testTimer);
-    const qTimerVal = String(Number(s.questionTimerSec || 0));
+    const qTimerNum = Math.max(0, Math.min(300, Math.round(Number(s.questionTimerSec || 0))));
+    const qTimerPresets = [0, 5, 10];
+    const isNonPresetCustom = !qTimerPresets.includes(qTimerNum) && qTimerNum > 0;
+    if (isNonPresetCustom) qTimerCustomOpen = true;
+    const isCustomActive = qTimerCustomOpen || isNonPresetCustom;
+
     document.querySelectorAll('.qtimer-seg-btn').forEach((b) => {
-      b.classList.toggle('active', String(b.dataset.qtimer) === qTimerVal);
+      if (b.dataset.qtimer === 'custom') {
+        b.classList.toggle('active', isCustomActive);
+      } else {
+        b.classList.toggle('active', !isCustomActive && Number(b.dataset.qtimer) === qTimerNum);
+      }
     });
+
+    const qTimerRow = $('qtimer-custom-row');
+    const qTimerCustom = $('input-qtimer-custom');
+    if (qTimerRow) qTimerRow.classList.toggle('hidden', !isCustomActive);
+    if (qTimerCustom && document.activeElement !== qTimerCustom) {
+      qTimerCustom.value = isCustomActive && qTimerNum > 0 ? String(qTimerNum) : '';
+    }
 
     syncUnorderedOptionUI();
   }
@@ -646,12 +663,38 @@ export function createDeckView(ctx) {
 
     document.querySelectorAll('.qtimer-seg-btn').forEach((btn) => {
       btn.addEventListener('click', () => {
-        const sec = Number(btn.dataset.qtimer || 0);
-        ctx.settings.questionTimerSec = [0, 5, 10, 15].includes(sec) ? sec : 0;
-        ctx.savePreferences();
         ctx.haptic(8);
+        if (btn.dataset.qtimer === 'custom') {
+          qTimerCustomOpen = true;
+          syncControlsFromSettings();
+          const customEl = $('input-qtimer-custom');
+          if (customEl) {
+            setTimeout(() => customEl.focus(), 20);
+          }
+          return;
+        }
+        qTimerCustomOpen = false;
+        const sec = Math.max(0, Math.min(300, Math.round(Number(btn.dataset.qtimer || 0))));
+        ctx.settings.questionTimerSec = sec;
+        const customEl = $('input-qtimer-custom');
+        if (customEl) customEl.value = '';
+        ctx.savePreferences();
         syncControlsFromSettings();
       });
+    });
+
+    $('input-qtimer-custom')?.addEventListener('input', (e) => {
+      qTimerCustomOpen = true;
+      const raw = e.target.value.replace(/[^0-9]/g, '');
+      if (e.target.value !== raw) e.target.value = raw;
+      if (!raw) {
+        ctx.settings.questionTimerSec = 0;
+      } else {
+        const sec = Math.min(300, parseInt(raw, 10) || 0);
+        ctx.settings.questionTimerSec = sec;
+        if (sec > 0 && String(sec) !== raw) e.target.value = String(sec);
+      }
+      ctx.savePreferences();
     });
 
     $('opt-reverse')?.addEventListener('change', (e) => {

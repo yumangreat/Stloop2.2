@@ -639,3 +639,35 @@ details[open] .chevron {
   border-color: var(--brand);
   color: var(--brand);
 }
+
+/* Per-question timer custom seconds input */
+.qtimer-custom-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.qtimer-custom-input {
+  width: 96px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 1.5px solid var(--brand);
+  background: var(--surface);
+  color: var(--text);
+  font-size: 0.92rem;
+  font-weight: 800;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.qtimer-custom-input:focus {
+  outline: none;
+  box-shadow: 0 0 0 3px var(--brand-soft);
+}
+
+.qtimer-unit {
+  font-size: 0.86rem;
+  font-weight: 700;
+  color: var(--text-sub);
+}

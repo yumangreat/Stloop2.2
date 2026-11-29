@@ -710,3 +710,53 @@ export async function deleteCollabCard(chatId, deckId, cardId) {
     updatedAt: now
   });
 }
+
+/* ==================== Discord Webhook & VC Integration ==================== */
+const DISCORD_WEBHOOK_RE = /^https:\/\/(?:(?:ptb|canary)\.)?(?:discord\.com|discordapp\.com)\/api\/webhooks\/\d+\/[A-Za-z0-9._-]+(?:\?.*)?$/;
+const DISCORD_VC_RE = /^(?:https:\/\/(?:(?:ptb|canary)\.)?(?:discord\.com|discordapp\.com|discord\.gg)\/|discord:\/\/)/i;
+
+export function isValidDiscordWebhookUrl(url) {
+  return DISCORD_WEBHOOK_RE.test(String(url || '').trim());
+}
+
+export function isValidDiscordVcUrl(url) {
+  return DISCORD_VC_RE.test(String(url || '').trim());
+}
+
+export async function updateChatDiscordConfig(chatId, { webhookUrl = '', vcUrl = '' } = {}) {
+  const cleanWebhook = String(webhookUrl || '').trim();
+  const cleanVc = String(vcUrl || '').trim();
+
+  if (cleanWebhook && !isValidDiscordWebhookUrl(cleanWebhook)) {
+    throw new Error('Discord Webhook URL の形式が正しくありません（https://discord.com/api/webhooks/...）');
+  }
+  if (cleanVc && !isValidDiscordVcUrl(cleanVc)) {
+    throw new Error('Discord VC リンクは discord.com / discord.gg / discord:// のURLを入力してください');
+  }
+
+  await updateDoc(doc(db, 'chats', chatId), {
+    discordWebhookUrl: cleanWebhook,
+    discordVcUrl: cleanVc
+  });
+  return { discordWebhookUrl: cleanWebhook, discordVcUrl: cleanVc };
+}
+
+export async function relayToDiscordWebhook(webhookUrl, { username = 'StudyLoop', content = '' } = {}) {
+  const cleanUrl = String(webhookUrl || '').trim();
+  const cleanContent = String(content || '').trim();
+  if (!cleanUrl || !cleanContent || !isValidDiscordWebhookUrl(cleanUrl)) return false;
+
+  const res = await fetch(cleanUrl, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      username: String(username || 'StudyLoop').slice(0, 80),
+      content: cleanContent.slice(0, 1900),
+      allowed_mentions: { parse: [] }
+    })
+  });
+  if (!res.ok) {
+    throw new Error(`Discord転送エラー (HTTP ${res.status})`);
+  }
+  return true;
+}

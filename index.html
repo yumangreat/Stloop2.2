@@ -274,11 +274,11 @@
               <button type="button" class="fmt-seg-btn qtimer-seg-btn active" data-qtimer="0">OFF</button>
               <button type="button" class="fmt-seg-btn qtimer-seg-btn" data-qtimer="5">5秒</button>
               <button type="button" class="fmt-seg-btn qtimer-seg-btn" data-qtimer="10">10秒</button>
-              <button type="button" class="fmt-seg-btn qtimer-seg-btn" data-qtimer="15">15秒</button>
+              <button type="button" class="fmt-seg-btn qtimer-seg-btn" data-qtimer="custom">任意</button>
             </div>
-            <div class="test-count-custom-row">
-              <span class="test-custom-label">自由入力（秒）</span>
-              <input type="text" id="input-qtimer-custom" class="test-custom-input" inputmode="numeric" pattern="[0-9]*" placeholder="例: 3, 8, 30" aria-label="1問タイマーの秒数を入力">
+            <div id="qtimer-custom-row" class="qtimer-custom-row hidden">
+              <input type="text" id="input-qtimer-custom" class="qtimer-custom-input" inputmode="numeric" pattern="[0-9]*" aria-label="1問タイマーの秒数を入力">
+              <span class="qtimer-unit">秒</span>
             </div>
           </div>
 
@@ -1075,15 +1075,39 @@
         <!-- チャットルーム -->
         <div id="social-room-panel" class="social-room-panel hidden">
           <div class="social-room-head">
-            <button type="button" id="btn-room-back" class="mini-link-btn">← 戻る</button>
+            <button type="button" id="btn-room-back" class="mini-link-btn" style="white-space: nowrap;">← 戻る</button>
             <div class="social-room-title-wrap">
               <div id="social-room-title" class="social-room-title">チャット</div>
               <div id="social-room-sub" class="social-room-sub hidden"></div>
             </div>
             <div class="social-room-tools">
-              <button type="button" id="btn-room-collab" class="mini-link-btn primary-pill hidden">共同デッキ</button>
-              <button type="button" id="btn-room-add-member" class="mini-link-btn hidden">＋追加</button>
-              <button type="button" id="btn-room-leave-group" class="mini-link-btn danger-link hidden">退出</button>
+              <button type="button" id="btn-room-vc" class="mini-link-btn vc-pill hidden" title="Discord VCに参加">VC</button>
+              <button type="button" id="btn-room-discord" class="mini-link-btn" title="Discord連携・VC設定">連携</button>
+            </div>
+          </div>
+
+          <div id="social-room-subbar" class="social-room-subbar hidden">
+            <button type="button" id="btn-room-collab" class="mini-link-btn primary-pill">共同デッキ</button>
+            <button type="button" id="btn-room-add-member" class="mini-link-btn">＋追加</button>
+            <button type="button" id="btn-room-leave-group" class="mini-link-btn danger-link">退出</button>
+          </div>
+
+          <div id="social-discord-panel" class="social-discord-panel hidden">
+            <div class="row-between">
+              <strong style="font-size: 0.82rem;">Discord 連携・VC設定</strong>
+              <button type="button" id="btn-discord-close" class="mini-link-btn">閉じる</button>
+            </div>
+            <div class="social-discord-field">
+              <label for="input-discord-webhook" class="muted-small">Webhook URL（チャット内容をDiscordへ自動転送）</label>
+              <input type="url" id="input-discord-webhook" class="clean-input" placeholder="https://discord.com/api/webhooks/...">
+            </div>
+            <div class="social-discord-field">
+              <label for="input-discord-vc" class="muted-small">VCチャンネルリンク（上部にVC参加ボタン表示）</label>
+              <input type="url" id="input-discord-vc" class="clean-input" placeholder="https://discord.com/channels/... または https://discord.gg/...">
+            </div>
+            <div class="social-discord-actions">
+              <button type="button" id="btn-discord-test" class="mini-link-btn">テスト送信</button>
+              <button type="button" id="btn-discord-save" class="solid-action-btn primary" style="padding: 7px 14px; font-size: 0.82rem;">保存</button>
             </div>
           </div>
 
