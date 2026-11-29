@@ -246,6 +246,7 @@
 
 /* Chat Room */
 .social-room-panel {
+  position: relative;
   display: flex;
   flex-direction: column;
   flex: 1;
@@ -397,10 +398,37 @@
   max-height: 240px;
 }
 
+#social-deck-picker {
+  position: absolute;
+  top: 4px;
+  left: 0;
+  right: 0;
+  bottom: 54px;
+  max-height: none;
+  margin-bottom: 0;
+  z-index: 20;
+  padding: 12px;
+  background: var(--surface);
+  border: 1.5px solid var(--brand);
+  box-shadow: var(--shadow-lg);
+}
+
+#social-deck-picker-summary {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .social-picker-head-btns {
   display: flex;
   align-items: center;
-  gap: 5px;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.social-picker-head-btns .mini-link-btn {
+  white-space: nowrap;
 }
 
 .social-deck-picker .social-deck-picker-list {
