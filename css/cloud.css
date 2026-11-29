@@ -677,3 +677,8 @@
 .modal-tab-btn {
   white-space: nowrap;
 }
+
+.ai-paste-btn {
+  padding: 9px 10px;
+  font-size: 0.82rem;
+}

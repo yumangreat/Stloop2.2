@@ -711,3 +711,14 @@ details[open] .chevron {
   font-weight: 800;
   vertical-align: middle;
 }
+
+.card-photo-btns {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.clean-textarea.is-photo-dragover {
+  border-color: var(--brand);
+  background: var(--brand-soft);
+}

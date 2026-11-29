@@ -408,13 +408,17 @@
           <input type="text" id="new-card-cat" class="clean-input" placeholder="カテゴリ">
           <textarea id="new-card-front" class="clean-textarea" rows="2" placeholder="表面（Q）※写真のみ・画像貼付(Ctrl+V)も可"></textarea>
           <div class="card-photo-bar">
-            <label class="pill-action-btn file-trigger">
-              問題に写真を添付
-              <input type="file" id="new-card-image" accept="image/*" hidden>
-            </label>
+            <div class="card-photo-btns">
+              <label class="pill-action-btn file-trigger">
+                問題に写真
+                <input type="file" id="new-card-image" accept="image/*" hidden>
+              </label>
+              <button type="button" id="btn-paste-new-front-image" class="mini-link-btn" title="クリップボードから写真を貼り付け">貼付</button>
+            </div>
             <div class="image-preview-inline">
               <img id="new-card-front-thumb" class="card-photo-mini-thumb hidden" alt="問題画像">
               <span id="new-card-image-preview" class="muted-small">画像なし</span>
+              <button type="button" id="btn-copy-new-front-image" class="mini-link-btn hidden" title="写真をコピー">コピー</button>
               <button type="button" id="btn-clear-new-image" class="mini-link-btn danger-link hidden">削除</button>
             </div>
           </div>
@@ -426,13 +430,17 @@
           </div>
           <textarea id="new-card-back" class="clean-textarea" rows="2" placeholder="裏面（A）※【 】で赤シート対象・写真も可"></textarea>
           <div class="card-photo-bar">
-            <label class="pill-action-btn file-trigger">
-              答えに写真を添付
-              <input type="file" id="new-card-back-image" accept="image/*" hidden>
-            </label>
+            <div class="card-photo-btns">
+              <label class="pill-action-btn file-trigger">
+                答えに写真
+                <input type="file" id="new-card-back-image" accept="image/*" hidden>
+              </label>
+              <button type="button" id="btn-paste-new-back-image" class="mini-link-btn" title="クリップボードから写真を貼り付け">貼付</button>
+            </div>
             <div class="image-preview-inline">
               <img id="new-card-back-thumb" class="card-photo-mini-thumb hidden" alt="解答画像">
               <span id="new-card-back-image-preview" class="muted-small">画像なし</span>
+              <button type="button" id="btn-copy-new-back-image" class="mini-link-btn hidden" title="写真をコピー">コピー</button>
               <button type="button" id="btn-clear-new-back-image" class="mini-link-btn danger-link hidden">削除</button>
             </div>
           </div>
@@ -696,6 +704,8 @@
               問題(Q)の写真
               <input type="file" id="edit-card-image" accept="image/*" hidden>
             </label>
+            <button type="button" id="btn-edit-paste-image" class="mini-link-btn" title="クリップボードから貼り付け">貼付</button>
+            <button type="button" id="btn-edit-copy-image" class="mini-link-btn hidden" title="写真をコピー">コピー</button>
             <button type="button" id="btn-edit-remove-image" class="mini-link-btn danger-link hidden">削除</button>
           </div>
         </div>
@@ -706,6 +716,8 @@
               答え(A)の写真
               <input type="file" id="edit-card-back-image" accept="image/*" hidden>
             </label>
+            <button type="button" id="btn-edit-paste-back-image" class="mini-link-btn" title="クリップボードから貼り付け">貼付</button>
+            <button type="button" id="btn-edit-copy-back-image" class="mini-link-btn hidden" title="写真をコピー">コピー</button>
             <button type="button" id="btn-edit-remove-back-image" class="mini-link-btn danger-link hidden">削除</button>
           </div>
         </div>
@@ -973,6 +985,9 @@
               <input type="file" id="ai-photo-file-input" accept="image/*,application/pdf,.pdf" multiple hidden>
             </label>
           </div>
+          <button type="button" id="btn-ai-paste-photo" class="outline-full-btn ai-paste-btn">
+            クリップボードから写真を貼付
+          </button>
           <div id="ai-attachment-meta" class="ai-attachment-meta hidden">
             <span id="ai-attachment-summary" class="muted-small"></span>
             <button type="button" id="btn-ai-clear-files" class="mini-link-btn danger-link">すべて削除</button>
@@ -1157,10 +1172,16 @@
 
           <div id="social-deck-picker" class="social-deck-picker hidden">
             <div class="row-between">
-              <span class="muted-small" style="font-weight: 700;">送る単語帳を選択</span>
-              <button type="button" id="btn-close-deck-picker" class="mini-link-btn">閉じる</button>
+              <span id="social-deck-picker-summary" class="muted-small" style="font-weight: 700;">送る単語帳を選択（複数可）</span>
+              <div class="social-picker-head-btns">
+                <button type="button" id="btn-deck-picker-select-all" class="mini-link-btn">全選択</button>
+                <button type="button" id="btn-close-deck-picker" class="mini-link-btn">閉じる</button>
+              </div>
             </div>
             <div id="social-deck-picker-list" class="social-deck-picker-list"></div>
+            <div class="social-deck-picker-footer">
+              <button type="button" id="btn-chat-send-selected-decks" class="solid-action-btn primary" style="width: 100%; padding: 8px 12px; font-size: 0.84rem;" disabled>単語帳を選択してください</button>
+            </div>
           </div>
 
           <div id="social-edit-banner" class="social-edit-banner hidden">

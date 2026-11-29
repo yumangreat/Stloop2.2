@@ -104,7 +104,75 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   function refreshAllViewsAfterSync() {
-    applyThemeAndRedsheet();
+  
+  // Clipboard photo paste support for AI Photo modal (button + Ctrl+V)
+  const injectFileIntoAiPhotoInput = (file) => {
+    const input = $('ai-photo-file-input');
+    if (!input || !file) return false;
+    try {
+      const dt = new DataTransfer();
+      dt.items.add(file);
+      input.files = dt.files;
+      input.dispatchEvent(new Event('change', { bubbles: true }));
+      return true;
+    } catch (_) {
+      return false;
+    }
+  };
+
+  $('btn-ai-paste-photo')?.addEventListener('click', async () => {
+    let pastedFile = null;
+    if (navigator.clipboard && typeof navigator.clipboard.read === 'function') {
+      try {
+        const items = await navigator.clipboard.read();
+        for (const item of items) {
+          const imgType = (item.types || []).find((t) => t.startsWith('image/'));
+          if (imgType) {
+            const blob = await item.getType(imgType);
+            const ext = imgType.split('/')[1]?.replace(/[^a-z0-9]/gi, '') || 'png';
+            pastedFile = new File([blob], `clipboard.${ext}`, { type: imgType });
+            break;
+          }
+        }
+      } catch (_) {}
+    }
+    if (!pastedFile && window.__studyloopCopiedImageDataUrl) {
+      try {
+        const [head, b64] = String(window.__studyloopCopiedImageDataUrl).split(',');
+        const mime = (head.match(/data:(image\/[^;]+);base64/i) || [])[1] || 'image/png';
+        const bin = atob(b64);
+        const arr = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+        pastedFile = new File([arr], 'copied.png', { type: mime });
+      } catch (_) {}
+    }
+    if (!pastedFile) {
+      showToast('クリップボードに写真がありません（スクショや画像をコピーしてから押してください）');
+      return;
+    }
+    if (injectFileIntoAiPhotoInput(pastedFile)) {
+      haptic(10);
+      showToast('クリップボードの写真をAI作成に追加しました');
+    }
+  });
+
+  document.addEventListener('paste', (e) => {
+    const aiModal = $('ai-photo-modal');
+    const directPanel = $('ai-panel-direct');
+    if (!aiModal || aiModal.classList.contains('hidden')) return;
+    if (!directPanel || directPanel.classList.contains('hidden')) return;
+    const items = Array.from(e.clipboardData?.items || []);
+    const imgItem = items.find((it) => it.type && it.type.startsWith('image/'));
+    const imgFile = imgItem ? imgItem.getAsFile() : Array.from(e.clipboardData?.files || []).find((f) => f.type?.startsWith('image/'));
+    if (!imgFile) return;
+    e.preventDefault();
+    if (injectFileIntoAiPhotoInput(imgFile)) {
+      haptic(10);
+      showToast('貼り付けた写真をAI作成に追加しました');
+    }
+  });
+
+  applyThemeAndRedsheet();
     if (!$('view-home')?.classList.contains('hidden')) {
       homeView.render();
     } else if (!$('view-deck')?.classList.contains('hidden')) {

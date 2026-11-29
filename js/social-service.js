@@ -16,7 +16,7 @@ import {
 } from 'https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js';
 import { db, formatFirebaseError } from './firebase-sync.js';
 
-const MAX_CHAT_DECK_BYTES = 260 * 1024;
+const MAX_CHAT_DECK_BYTES = 750 * 1024;
 
 export const RECOMMENDED_FIRESTORE_RULES = `rules_version = '2';
 service cloud.firestore {
@@ -495,40 +495,94 @@ export async function sendTextMessage(chatId, myProfile, rawText) {
   });
 }
 
-export async function sendDeckMessage(chatId, myProfile, deck) {
-  const cleanDeck = {
-    title: deck.title || '共有単語帳',
-    cards: (deck.cards || []).map((c) => ({
+export async function sendDecksMessage(chatId, myProfile, decksInput, allFolders = [], options = {}) {
+  const deckList = (Array.isArray(decksInput) ? decksInput : [decksInput]).filter(Boolean);
+  if (deckList.length === 0) throw new Error('送信する単語帳を選択してください。');
+
+  const usedFolderIds = new Set(deckList.map((d) => d.folderId).filter(Boolean));
+  const cleanFolders = (allFolders || [])
+    .filter((f) => f && usedFolderIds.has(f.id))
+    .map((f) => ({ id: f.id, name: f.name }));
+
+  const cleanDecks = deckList.map((d) => ({
+    title: String(d.title || '共有単語帳').trim() || '共有単語帳',
+    folderId: d.folderId && usedFolderIds.has(d.folderId) ? d.folderId : '',
+    cards: (d.cards || []).map((c) => ({
       category: c.category || '一般',
       front: c.front || '',
       back: c.back || '',
       hint: c.hint || ''
     }))
-  };
-  const payloadJson = JSON.stringify(cleanDeck);
+  }));
+
+  const deckCount = cleanDecks.length;
+  const totalCards = cleanDecks.reduce((sum, d) => sum + d.cards.length, 0);
+  const displayTitle = deckCount === 1
+    ? cleanDecks[0].title
+    : `${cleanDecks[0].title} ほか${deckCount - 1}冊`;
+  const previewNames = deckCount > 1
+    ? cleanDecks.slice(0, 4).map((d) => d.title).join('・') + (deckCount > 4 ? '…' : '')
+    : '';
+
+  const payloadObj = deckCount === 1
+    ? { title: cleanDecks[0].title, cards: cleanDecks[0].cards }
+    : { format: 'studyloop_chat_bundle_v1', folders: cleanFolders, decks: cleanDecks };
+
+  let payloadJson = JSON.stringify(payloadObj);
+  let shareId = '';
+  let shareUrl = '';
   const byteSize = new Blob([payloadJson]).size;
+
   if (byteSize > MAX_CHAT_DECK_BYTES) {
-    throw new Error('単語帳のサイズが大きすぎます（上限 約250KB）。問題数が多い場合は「URL共有」をご利用ください。');
+    if (typeof options.publishFallback === 'function') {
+      const pub = await options.publishFallback(displayTitle);
+      if (pub && pub.id) {
+        shareId = pub.id;
+        shareUrl = pub.url || '';
+        payloadJson = '';
+      }
+    }
+    if (!shareId) {
+      throw new Error('単語帳の合計サイズが大きすぎます（上限 約750KB）。冊数を分けて送るか「URL共有」をご利用ください。');
+    }
   }
 
   const now = Date.now();
-  await addDoc(collection(db, 'chats', chatId, 'messages'), {
+  const msgDoc = {
     senderUid: myProfile.uid,
     senderName: myProfile.displayName,
     type: 'deck',
-    text: `単語帳「${cleanDeck.title}」（${cleanDeck.cards.length}問）を共有しました`,
-    deckTitle: cleanDeck.title,
-    deckCardCount: cleanDeck.cards.length,
+    text: deckCount === 1
+      ? `単語帳「${displayTitle}」（${totalCards}問）を共有しました`
+      : `単語帳 ${deckCount}冊「${displayTitle}」（計${totalCards}問）を共有しました`,
+    deckTitle: displayTitle,
+    deckCount,
+    deckCardCount: totalCards,
+    deckNamesPreview: previewNames,
     deckPayloadJson: payloadJson,
     createdAt: now
-  });
+  };
+  if (shareId) {
+    msgDoc.shareId = shareId;
+    msgDoc.shareUrl = shareUrl;
+  }
+
+  await addDoc(collection(db, 'chats', chatId, 'messages'), msgDoc);
   await updateDoc(doc(db, 'chats', chatId), {
-    lastMessage: `📘 単語帳: ${cleanDeck.title} (${cleanDeck.cards.length}問)`,
+    lastMessage: deckCount === 1
+      ? `📘 単語帳: ${displayTitle} (${totalCards}問)`
+      : `📘 単語帳${deckCount}冊: ${displayTitle} (${totalCards}問)`,
     lastMessageAt: now,
     lastMessageSenderUid: myProfile.uid,
     lastMessageSenderName: myProfile.displayName,
     [`lastReadAt.${myProfile.uid}`]: now
   });
+
+  return { displayTitle, deckCount, totalCards, shareId, shareUrl };
+}
+
+export async function sendDeckMessage(chatId, myProfile, deck) {
+  return sendDecksMessage(chatId, myProfile, [deck]);
 }
 
 export async function markChatAsRead(chatId, uid, timestamp = Date.now()) {

@@ -512,7 +512,7 @@ export function createDeckView(ctx) {
     ta.dispatchEvent(new Event('input', { bubbles: true }));
   }
 
-  async function hydrateEditThumb(ref, thumbEl, remBtnEl) {
+  async function hydrateEditThumb(ref, thumbEl, remBtnEl, copyBtnEl) {
     if (!thumbEl || !remBtnEl) return;
     if (ref) {
       const url = await getImageUrl(ref);
@@ -520,12 +520,14 @@ export function createDeckView(ctx) {
         thumbEl.src = url;
         thumbEl.classList.remove('hidden');
         remBtnEl.classList.remove('hidden');
+        copyBtnEl?.classList.remove('hidden');
         return;
       }
     }
     thumbEl.src = '';
     thumbEl.classList.add('hidden');
     remBtnEl.classList.add('hidden');
+    copyBtnEl?.classList.add('hidden');
   }
 
   async function openEditModal(card, onSaved = null) {
@@ -543,8 +545,8 @@ export function createDeckView(ctx) {
     $('edit-card-hint').value = card.hint || '';
 
     await Promise.all([
-      hydrateEditThumb(card.image, $('edit-card-image-preview'), $('btn-edit-remove-image')),
-      hydrateEditThumb(card.backImage, $('edit-card-back-image-preview'), $('btn-edit-remove-back-image'))
+      hydrateEditThumb(card.image, $('edit-card-image-preview'), $('btn-edit-remove-image'), $('btn-edit-copy-image')),
+      hydrateEditThumb(card.backImage, $('edit-card-back-image-preview'), $('btn-edit-remove-back-image'), $('btn-edit-copy-back-image'))
     ]);
 
     $('edit-modal').classList.remove('hidden');
@@ -936,7 +938,130 @@ export function createDeckView(ctx) {
       showToast(`${newCards.length}問を追加しました`);
     });
 
-    // Single card add: Front (Q) & Back (A) photos + clipboard paste support
+    // Clipboard photo read / write helpers (OS clipboard + in-app fallback for mobile/PC)
+    const dataUrlToImageFile = (dataUrl, filename = 'pasted.png') => {
+      try {
+        const [head, b64] = String(dataUrl || '').split(',');
+        if (!b64) return null;
+        const mimeMatch = head.match(/data:(image\/[a-zA-Z0-9.+-]+);base64/i);
+        const mime = mimeMatch ? mimeMatch[1] : 'image/png';
+        const bin = atob(b64);
+        const arr = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+        return new File([arr], filename, { type: mime });
+      } catch (_) {
+        return null;
+      }
+    };
+
+    const readImageFileFromClipboard = async () => {
+      if (navigator.clipboard && typeof navigator.clipboard.read === 'function') {
+        try {
+          const items = await navigator.clipboard.read();
+          for (const item of items) {
+            const imgType = (item.types || []).find((t) => t.startsWith('image/'));
+            if (imgType) {
+              const blob = await item.getType(imgType);
+              const ext = imgType.split('/')[1]?.replace(/[^a-z0-9]/gi, '') || 'png';
+              return new File([blob], `clipboard.${ext}`, { type: imgType });
+            }
+          }
+          for (const item of items) {
+            if ((item.types || []).includes('text/html')) {
+              const htmlBlob = await item.getType('text/html');
+              const htmlText = await htmlBlob.text();
+              const m = htmlText.match(/src=["'](data:image\/[^"']+)["']/i);
+              if (m) {
+                const f = dataUrlToImageFile(m[1], 'clipboard.png');
+                if (f) return f;
+              }
+            }
+          }
+        } catch (_) {
+          // Fall through to in-app clipboard
+        }
+      }
+      if (window.__studyloopCopiedImageDataUrl) {
+        return dataUrlToImageFile(window.__studyloopCopiedImageDataUrl, 'copied-card.png');
+      }
+      return null;
+    };
+
+    const copyImageSourceToClipboard = async (refOrDataUrl) => {
+      if (!refOrDataUrl) {
+        showToast('コピーできる写真がありません');
+        return;
+      }
+      try {
+        const srcUrl = refOrDataUrl.startsWith('data:image/')
+          ? refOrDataUrl
+          : await getImageUrl(refOrDataUrl);
+        if (!srcUrl) {
+          showToast('写真の読み込みに失敗しました');
+          return;
+        }
+        const img = await new Promise((resolve, reject) => {
+          const el = new Image();
+          el.onload = () => resolve(el);
+          el.onerror = () => reject(new Error('Image load error'));
+          el.src = srcUrl;
+        });
+        const canvas = document.createElement('canvas');
+        canvas.width = img.naturalWidth || img.width || 1;
+        canvas.height = img.naturalHeight || img.height || 1;
+        canvas.getContext('2d').drawImage(img, 0, 0);
+        const pngDataUrl = canvas.toDataURL('image/png');
+        window.__studyloopCopiedImageDataUrl = pngDataUrl;
+
+        const pngBlob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));
+        if (pngBlob && navigator.clipboard && typeof navigator.clipboard.write === 'function' && typeof window.ClipboardItem === 'function') {
+          try {
+            await navigator.clipboard.write([new window.ClipboardItem({ 'image/png': pngBlob })]);
+            ctx.haptic(10);
+            showToast('写真をコピーしました（他のカードやアプリへ貼付できます）');
+            return;
+          } catch (_) {}
+        }
+        ctx.haptic(10);
+        showToast('写真をコピーしました（「貼付」ボタンで別カードへ写せます）');
+      } catch (_) {
+        showToast('写真のコピーに失敗しました');
+      }
+    };
+
+    const extractPastedImageFile = (e) => {
+      const items = Array.from(e.clipboardData?.items || []);
+      for (const item of items) {
+        if (item.type && item.type.startsWith('image/')) {
+          return item.getAsFile();
+        }
+      }
+      const files = Array.from(e.clipboardData?.files || []);
+      const imgFile = files.find((f) => f.type && f.type.startsWith('image/'));
+      if (imgFile) return imgFile;
+      return null;
+    };
+
+    const bindImageDrop = (el, onFile) => {
+      if (!el) return;
+      el.addEventListener('dragover', (e) => {
+        if (Array.from(e.dataTransfer?.types || []).includes('Files')) {
+          e.preventDefault();
+          el.classList.add('is-photo-dragover');
+        }
+      });
+      el.addEventListener('dragleave', () => el.classList.remove('is-photo-dragover'));
+      el.addEventListener('drop', async (e) => {
+        el.classList.remove('is-photo-dragover');
+        const files = Array.from(e.dataTransfer?.files || []);
+        const imgFile = files.find((f) => f.type && f.type.startsWith('image/'));
+        if (!imgFile) return;
+        e.preventDefault();
+        await onFile(imgFile);
+      });
+    };
+
+    // Single card add: Front (Q) & Back (A) photos + clipboard copy/paste + drag&drop
     const applyNewPhoto = async (file, side) => {
       if (!file) return;
       try {
@@ -947,12 +1072,14 @@ export function createDeckView(ctx) {
           const thumb = $('new-card-back-thumb');
           if (thumb) { thumb.src = dataUrl; thumb.classList.remove('hidden'); }
           if ($('new-card-back-image-preview')) $('new-card-back-image-preview').textContent = label;
+          $('btn-copy-new-back-image')?.classList.remove('hidden');
           $('btn-clear-new-back-image')?.classList.remove('hidden');
         } else {
           pendingNewImageDataUrl = dataUrl;
           const thumb = $('new-card-front-thumb');
           if (thumb) { thumb.src = dataUrl; thumb.classList.remove('hidden'); }
           if ($('new-card-image-preview')) $('new-card-image-preview').textContent = label;
+          $('btn-copy-new-front-image')?.classList.remove('hidden');
           $('btn-clear-new-image')?.classList.remove('hidden');
         }
       } catch (_) {
@@ -966,24 +1093,16 @@ export function createDeckView(ctx) {
         const thumb = $('new-card-back-thumb');
         if (thumb) { thumb.src = ''; thumb.classList.add('hidden'); }
         if ($('new-card-back-image-preview')) $('new-card-back-image-preview').textContent = '画像なし';
+        $('btn-copy-new-back-image')?.classList.add('hidden');
         $('btn-clear-new-back-image')?.classList.add('hidden');
       } else {
         pendingNewImageDataUrl = '';
         const thumb = $('new-card-front-thumb');
         if (thumb) { thumb.src = ''; thumb.classList.add('hidden'); }
         if ($('new-card-image-preview')) $('new-card-image-preview').textContent = '画像なし';
+        $('btn-copy-new-front-image')?.classList.add('hidden');
         $('btn-clear-new-image')?.classList.add('hidden');
       }
-    };
-
-    const extractPastedImageFile = (e) => {
-      const items = Array.from(e.clipboardData?.items || []);
-      for (const item of items) {
-        if (item.type && item.type.startsWith('image/')) {
-          return item.getAsFile();
-        }
-      }
-      return null;
     };
 
     $('new-card-image')?.addEventListener('change', async (e) => {
@@ -992,6 +1111,17 @@ export function createDeckView(ctx) {
       e.target.value = '';
     });
     $('btn-clear-new-image')?.addEventListener('click', () => resetNewPhoto('front'));
+    $('btn-copy-new-front-image')?.addEventListener('click', () => copyImageSourceToClipboard(pendingNewImageDataUrl));
+    $('btn-paste-new-front-image')?.addEventListener('click', async () => {
+      const imgFile = await readImageFileFromClipboard();
+      if (!imgFile) {
+        showToast('クリップボードに写真がありません（スクショや画像をコピーしてから押してください）');
+        return;
+      }
+      ctx.haptic(10);
+      await applyNewPhoto(imgFile, 'front');
+      showToast('問題(Q)に写真を貼り付けました');
+    });
 
     $('new-card-back-image')?.addEventListener('change', async (e) => {
       const file = e.target.files?.[0];
@@ -999,6 +1129,17 @@ export function createDeckView(ctx) {
       e.target.value = '';
     });
     $('btn-clear-new-back-image')?.addEventListener('click', () => resetNewPhoto('back'));
+    $('btn-copy-new-back-image')?.addEventListener('click', () => copyImageSourceToClipboard(pendingNewBackImageDataUrl));
+    $('btn-paste-new-back-image')?.addEventListener('click', async () => {
+      const imgFile = await readImageFileFromClipboard();
+      if (!imgFile) {
+        showToast('クリップボードに写真がありません（スクショや画像をコピーしてから押してください）');
+        return;
+      }
+      ctx.haptic(10);
+      await applyNewPhoto(imgFile, 'back');
+      showToast('答え(A)に写真を貼り付けました');
+    });
 
     $('new-card-front')?.addEventListener('paste', async (e) => {
       const imgFile = extractPastedImageFile(e);
@@ -1013,6 +1154,14 @@ export function createDeckView(ctx) {
       e.preventDefault();
       await applyNewPhoto(imgFile, 'back');
       showToast('答え(A)に写真を貼り付けました');
+    });
+    bindImageDrop($('new-card-front'), async (f) => {
+      await applyNewPhoto(f, 'front');
+      showToast('問題(Q)に写真を添付しました');
+    });
+    bindImageDrop($('new-card-back'), async (f) => {
+      await applyNewPhoto(f, 'back');
+      showToast('答え(A)に写真を添付しました');
     });
 
     // Card input assist bars (【 】 / ・ / →)
@@ -1159,7 +1308,7 @@ export function createDeckView(ctx) {
       });
     });
 
-    // Edit modal events (Front Q + Back A photos + paste)
+    // Edit modal events (Front Q + Back A photos + copy/paste + drag&drop)
     const applyEditPhoto = async (file, side) => {
       if (!file) return;
       try {
@@ -1169,12 +1318,14 @@ export function createDeckView(ctx) {
           editingBackImageChanged = true;
           const thumb = $('edit-card-back-image-preview');
           if (thumb) { thumb.src = dataUrl; thumb.classList.remove('hidden'); }
+          $('btn-edit-copy-back-image')?.classList.remove('hidden');
           $('btn-edit-remove-back-image')?.classList.remove('hidden');
         } else {
           editingImageRef = dataUrl;
           editingImageChanged = true;
           const thumb = $('edit-card-image-preview');
           if (thumb) { thumb.src = dataUrl; thumb.classList.remove('hidden'); }
+          $('btn-edit-copy-image')?.classList.remove('hidden');
           $('btn-edit-remove-image')?.classList.remove('hidden');
         }
       } catch (_) {
@@ -1188,11 +1339,24 @@ export function createDeckView(ctx) {
       e.target.value = '';
     });
 
+    $('btn-edit-copy-image')?.addEventListener('click', () => copyImageSourceToClipboard(editingImageRef));
+    $('btn-edit-paste-image')?.addEventListener('click', async () => {
+      const imgFile = await readImageFileFromClipboard();
+      if (!imgFile) {
+        showToast('クリップボードに写真がありません（スクショや画像をコピーしてから押してください）');
+        return;
+      }
+      ctx.haptic(10);
+      await applyEditPhoto(imgFile, 'front');
+      showToast('問題(Q)に写真を貼り付けました');
+    });
+
     $('btn-edit-remove-image')?.addEventListener('click', () => {
       editingImageRef = '';
       editingImageChanged = true;
       $('edit-card-image-preview').src = '';
       $('edit-card-image-preview').classList.add('hidden');
+      $('btn-edit-copy-image')?.classList.add('hidden');
       $('btn-edit-remove-image').classList.add('hidden');
     });
 
@@ -1202,11 +1366,24 @@ export function createDeckView(ctx) {
       e.target.value = '';
     });
 
+    $('btn-edit-copy-back-image')?.addEventListener('click', () => copyImageSourceToClipboard(editingBackImageRef));
+    $('btn-edit-paste-back-image')?.addEventListener('click', async () => {
+      const imgFile = await readImageFileFromClipboard();
+      if (!imgFile) {
+        showToast('クリップボードに写真がありません（スクショや画像をコピーしてから押してください）');
+        return;
+      }
+      ctx.haptic(10);
+      await applyEditPhoto(imgFile, 'back');
+      showToast('答え(A)に写真を貼り付けました');
+    });
+
     $('btn-edit-remove-back-image')?.addEventListener('click', () => {
       editingBackImageRef = '';
       editingBackImageChanged = true;
       $('edit-card-back-image-preview').src = '';
       $('edit-card-back-image-preview').classList.add('hidden');
+      $('btn-edit-copy-back-image')?.classList.add('hidden');
       $('btn-edit-remove-back-image').classList.add('hidden');
     });
 
@@ -1224,6 +1401,28 @@ export function createDeckView(ctx) {
       e.preventDefault();
       await applyEditPhoto(imgFile, 'back');
       showToast('答え(A)に写真を貼り付けました');
+    });
+
+    bindImageDrop($('edit-card-front'), async (f) => {
+      await applyEditPhoto(f, 'front');
+      showToast('問題(Q)に写真を添付しました');
+    });
+    bindImageDrop($('edit-card-back'), async (f) => {
+      await applyEditPhoto(f, 'back');
+      showToast('答え(A)に写真を添付しました');
+    });
+
+    // Allow Ctrl+V anywhere while edit modal is open
+    document.addEventListener('paste', async (e) => {
+      const editModal = $('edit-modal');
+      if (!editModal || editModal.classList.contains('hidden')) return;
+      if (e.target === $('edit-card-front') || e.target === $('edit-card-back')) return;
+      const imgFile = extractPastedImageFile(e);
+      if (!imgFile) return;
+      e.preventDefault();
+      const side = assistTargets.edit === $('edit-card-back') ? 'back' : 'front';
+      await applyEditPhoto(imgFile, side);
+      showToast(side === 'back' ? '答え(A)に写真を貼り付けました' : '問題(Q)に写真を貼り付けました');
     });
 
     $('btn-edit-cancel')?.addEventListener('click', closeEditModal);

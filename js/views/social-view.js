@@ -4,7 +4,8 @@ import {
   upsertMyShare,
   buildShareUrl,
   buildSharePayload,
-  publishShare
+  publishShare,
+  fetchShareById
 } from '../share-service.js';
 import { uid, normalizeCard } from '../store.js';
 import {
@@ -30,7 +31,7 @@ import {
   subscribeMyChats,
   subscribeChatMessages,
   sendTextMessage,
-  sendDeckMessage,
+  sendDecksMessage,
   markChatAsRead,
   editChatMessage,
   deleteChatMessage,
@@ -114,6 +115,8 @@ export function createSocialView(ctx) {
   let editingCollabCardId = null;
   let selectedMessageId = null;
   let editingMessageId = null;
+  const deckPickerSelectedIds = new Set();
+  let sendingDecksInProgress = false;
   let notifEnabled = loadChatNotifEnabled();
   let chatsInitialized = false;
   let reqsInitialized = false;
@@ -724,34 +727,80 @@ export function createSocialView(ctx) {
     $('social-room-subbar')?.classList.toggle('hidden', !isGroup);
   }
 
-  function importDeckFromMessage(msg) {
-    try {
-      const parsed = JSON.parse(msg.deckPayloadJson || '{}');
-      const cards = Array.isArray(parsed.cards) ? parsed.cards.map(normalizeCard) : [];
-      if (cards.length === 0) {
-        showToast('取り込めるカードがありません');
-        return;
+  function importDecksListIntoApp(rawDecks, rawFolders = []) {
+    const folderIdMap = new Map();
+    const usedFolderIds = new Set((rawDecks || []).map((d) => d.folderId).filter(Boolean));
+    (rawFolders || []).forEach((f) => {
+      if (!f || !usedFolderIds.has(f.id)) return;
+      const existing = (ctx.appData.folders || []).find((ef) => ef.name === f.name);
+      if (existing) {
+        folderIdMap.set(f.id, existing.id);
+      } else {
+        const nf = { id: uid('folder'), name: f.name };
+        ctx.appData.folders.push(nf);
+        folderIdMap.set(f.id, nf.id);
       }
+    });
+
+    const created = [];
+    (rawDecks || []).forEach((d) => {
+      const cards = Array.isArray(d.cards) ? d.cards.map(normalizeCard) : [];
+      if (cards.length === 0) return;
       const newDeck = {
         id: uid('deck'),
-        folderId: '',
-        title: String(parsed.title || msg.deckTitle || '共有単語帳').trim(),
+        folderId: d.folderId ? (folderIdMap.get(d.folderId) || '') : '',
+        title: String(d.title || '共有単語帳').trim() || '共有単語帳',
         cards
       };
       ctx.appData.decks.push(newDeck);
+      created.push(newDeck);
+    });
+    return created;
+  }
+
+  async function importDeckFromMessage(msg) {
+    try {
+      let created = [];
+      if (msg.deckPayloadJson) {
+        const parsed = JSON.parse(msg.deckPayloadJson);
+        if (Array.isArray(parsed.decks) && parsed.decks.length > 0) {
+          created = importDecksListIntoApp(parsed.decks, parsed.folders || []);
+        } else if (Array.isArray(parsed.cards)) {
+          created = importDecksListIntoApp([{ title: parsed.title || msg.deckTitle, cards: parsed.cards }], []);
+        }
+      } else if (msg.shareId) {
+        showToast('共有単語帳を取得中...');
+        const res = await fetchShareById(msg.shareId);
+        if (res?.payload && Array.isArray(res.payload.decks)) {
+          created = importDecksListIntoApp(res.payload.decks, res.payload.folders || []);
+        }
+      }
+
+      if (created.length === 0) {
+        showToast('取り込めるカードがありません');
+        return;
+      }
+      const totalCards = created.reduce((s, d) => s + d.cards.length, 0);
       ctx.save();
       ctx.refreshHomeView();
       ctx.haptic(14);
-      showToast(`「${newDeck.title}」（${cards.length}問）を取り込みました`);
-    } catch (_) {
-      showToast('単語帳データの読み込みに失敗しました');
+      if (created.length === 1) {
+        showToast(`「${created[0].title}」（${totalCards}問）を取り込みました`);
+      } else {
+        showToast(`${created.length}冊（計${totalCards}問）を取り込みました`);
+      }
+    } catch (err) {
+      showToast(err?.message || '単語帳データの読み込みに失敗しました');
     }
   }
 
   function getMessagePreviewText(msg) {
     if (!msg) return '';
     if (msg.type === 'deck') {
-      return `📘 単語帳: ${msg.deckTitle || '単語帳'} (${Number(msg.deckCardCount || 0)}問)`;
+      const cnt = Number(msg.deckCount || 1);
+      return cnt > 1
+        ? `📘 単語帳${cnt}冊: ${msg.deckTitle || '単語帳'} (${Number(msg.deckCardCount || 0)}問)`
+        : `📘 単語帳: ${msg.deckTitle || '単語帳'} (${Number(msg.deckCardCount || 0)}問)`;
     }
     return String(msg.text || '').slice(0, 60);
   }
@@ -806,12 +855,20 @@ export function createSocialView(ctx) {
       wrap.className = 'chat-msg-wrap ' + (isMine ? 'mine' : 'theirs') + (isSelected ? ' is-selected' : '');
 
       let bodyHtml = '';
-      if (msg.type === 'deck' && msg.deckPayloadJson) {
+      if (msg.type === 'deck' && (msg.deckPayloadJson || msg.shareId)) {
+        const dCount = Number(msg.deckCount || 1);
+        const cCount = Number(msg.deckCardCount || 0);
+        const metaText = dCount > 1 ? `${dCount}冊 / 計${cCount}問` : `${cCount}問`;
+        const namesLine = dCount > 1 && msg.deckNamesPreview
+          ? `<div class="chat-deck-names">${escapeHtml(msg.deckNamesPreview)}</div>`
+          : '';
+        const btnLabel = dCount > 1 ? `${dCount}冊をまとめて取り込む` : 'マイ単語帳に取り込む';
         bodyHtml = `
           <div class="chat-deck-card">
             <div class="chat-deck-title">📘 ${escapeHtml(msg.deckTitle || '単語帳')}</div>
-            <div class="chat-deck-meta">${Number(msg.deckCardCount || 0)}問</div>
-            <button type="button" class="chat-deck-import-btn">マイ単語帳に取り込む</button>
+            <div class="chat-deck-meta">${metaText}</div>
+            ${namesLine}
+            <button type="button" class="chat-deck-import-btn">${btnLabel}</button>
           </div>
         `;
       } else {
@@ -915,80 +972,184 @@ export function createSocialView(ctx) {
     });
   }
 
-  function openDeckPicker() {
-    const picker = $('social-deck-picker');
+  function updateDeckPickerUI() {
+    const allDecks = ctx.appData.decks || [];
+    const validIds = new Set(allDecks.map((d) => d.id));
+    for (const id of Array.from(deckPickerSelectedIds)) {
+      if (!validIds.has(id)) deckPickerSelectedIds.delete(id);
+    }
+
+    const picked = allDecks.filter((d) => deckPickerSelectedIds.has(d.id));
+    const totalCards = picked.reduce((s, d) => s + (d.cards?.length || 0), 0);
+    const summaryEl = $('social-deck-picker-summary');
+    const selectAllBtn = $('btn-deck-picker-select-all');
+    const sendBtn = $('btn-chat-send-selected-decks');
+
+    if (summaryEl) {
+      summaryEl.textContent = picked.length > 0
+        ? `${picked.length}冊選択中（計${totalCards}問）`
+        : '送る単語帳を選択（複数可）';
+    }
+    if (selectAllBtn) {
+      const allSelected = allDecks.length > 0 && allDecks.every((d) => deckPickerSelectedIds.has(d.id));
+      selectAllBtn.textContent = allSelected ? '全解除' : '全選択';
+    }
+    if (sendBtn && !sendingDecksInProgress) {
+      sendBtn.disabled = picked.length === 0;
+      sendBtn.textContent = picked.length > 0
+        ? (picked.length === 1
+          ? `「${picked[0].title}」を送信（${totalCards}問）`
+          : `選択した ${picked.length}冊（計${totalCards}問）をまとめて送信`)
+        : '単語帳を選択してください';
+    }
+  }
+
+  function renderDeckPickerList() {
     const list = $('social-deck-picker-list');
-    if (!picker || !list) return;
+    if (!list) return;
     list.innerHTML = '';
 
-    (ctx.appData.decks || []).forEach((deck) => {
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = 'social-deck-pick-btn';
-      btn.innerHTML = `
-        <span>${escapeHtml(deck.title)}</span>
-        <span class="muted-small">${deck.cards.length}問</span>
+    const folderNameById = new Map((ctx.appData.folders || []).map((f) => [f.id, f.name]));
+    const allDecks = ctx.appData.decks || [];
+    if (allDecks.length === 0) {
+      list.innerHTML = '<div class="muted-small" style="padding: 8px; text-align: center;">送信できる単語帳がありません</div>';
+      updateDeckPickerUI();
+      return;
+    }
+
+    allDecks.forEach((deck) => {
+      const isChecked = deckPickerSelectedIds.has(deck.id);
+      const fName = deck.folderId ? folderNameById.get(deck.folderId) : '';
+      const label = document.createElement('label');
+      label.className = 'social-deck-pick-row' + (isChecked ? ' is-selected' : '');
+      label.innerHTML = `
+        <span class="social-deck-pick-left">
+          <input type="checkbox" class="social-deck-pick-chk" ${isChecked ? 'checked' : ''}>
+          <span class="social-deck-pick-title">${fName ? `<small class="muted-small">[${escapeHtml(fName)}]</small> ` : ''}${escapeHtml(deck.title)}</span>
+        </span>
+        <span class="muted-small" style="flex-shrink: 0;">${deck.cards.length}問</span>
       `;
-      btn.addEventListener('click', async () => {
-        if (!activeChatId || !myProfile) return;
-        picker.classList.add('hidden');
-        try {
-          await sendDeckMessage(activeChatId, myProfile, deck);
-          ctx.haptic(10);
-          const activeChat = chats.find((c) => c.id === activeChatId);
-          if (activeChat?.discordWebhookUrl) {
-            showToast(`「${deck.title}」を送信しました（Discordへ共有URL発行中...）`);
-            const webhookUrl = activeChat.discordWebhookUrl;
-            const senderLabel = `${myProfile.displayName} (StudyLoop)`;
-            const baseMsg = `📘 単語帳「${deck.title}」（${deck.cards.length}問）を StudyLoop で共有しました`;
-            (async () => {
-              let relayContent = baseMsg;
-              try {
-                const sharePrefs = loadSharePrefs();
-                const payload = buildSharePayload(ctx.appData, [deck.id]);
-                const pub = await publishShare({
-                  payload,
-                  title: deck.title || '共有単語帳',
-                  author: myProfile.displayName || sharePrefs.author || '',
-                  visibility: 'unlisted',
-                  passcode: sharePrefs.passcode || ''
-                });
-                const shareUrl = buildShareUrl(pub.id);
-                upsertMyShare({
-                  id: pub.id,
-                  editKey: pub.editKey,
-                  title: deck.title || '共有単語帳',
-                  author: myProfile.displayName || sharePrefs.author || '',
-                  visibility: 'unlisted',
-                  deckCount: 1,
-                  cardCount: deck.cards.length,
-                  updatedAt: pub.updatedAt || new Date().toISOString()
-                });
-                relayContent = `${baseMsg}
-🔗 取り込みURL: ${shareUrl}`;
-                await relayToDiscordWebhook(webhookUrl, {
-                  username: senderLabel,
-                  content: relayContent
-                });
-                showToast('Discordへ共有URL付きで転送しました');
-              } catch (pubErr) {
-                console.warn('Discord share URL publish failed, falling back to plain relay:', pubErr);
-                await relayToDiscordWebhook(webhookUrl, {
-                  username: senderLabel,
-                  content: baseMsg
-                }).catch((e) => console.warn('Discord relay skipped:', e));
-              }
-            })();
-          } else {
-            showToast(`「${deck.title}」を送信しました`);
-          }
-        } catch (err) {
-          await showAlert('送信エラー', formatSocialError(err));
-        }
+      const cb = label.querySelector('.social-deck-pick-chk');
+      cb?.addEventListener('change', (e) => {
+        if (e.target.checked) deckPickerSelectedIds.add(deck.id);
+        else deckPickerSelectedIds.delete(deck.id);
+        label.classList.toggle('is-selected', e.target.checked);
+        ctx.haptic(6);
+        updateDeckPickerUI();
       });
-      list.appendChild(btn);
+      list.appendChild(label);
     });
-    picker.classList.toggle('hidden');
+
+    updateDeckPickerUI();
+  }
+
+  function openDeckPicker() {
+    const picker = $('social-deck-picker');
+    if (!picker) return;
+    const willOpen = picker.classList.contains('hidden');
+    if (willOpen) {
+      $('social-discord-panel')?.classList.add('hidden');
+      deckPickerSelectedIds.clear();
+      renderDeckPickerList();
+    }
+    picker.classList.toggle('hidden', !willOpen);
+  }
+
+  async function publishBundleShareForChat(selectedDecks, title) {
+    const sharePrefs = loadSharePrefs();
+    const payload = buildSharePayload(ctx.appData, selectedDecks.map((d) => d.id));
+    const totalCards = selectedDecks.reduce((s, d) => s + (d.cards?.length || 0), 0);
+    const pub = await publishShare({
+      payload,
+      title: title || selectedDecks[0]?.title || '共有単語帳',
+      author: myProfile?.displayName || sharePrefs.author || '',
+      visibility: 'unlisted',
+      passcode: sharePrefs.passcode || ''
+    });
+    const url = buildShareUrl(pub.id);
+    upsertMyShare({
+      id: pub.id,
+      editKey: pub.editKey,
+      title: title || selectedDecks[0]?.title || '共有単語帳',
+      author: myProfile?.displayName || sharePrefs.author || '',
+      visibility: 'unlisted',
+      deckCount: selectedDecks.length,
+      cardCount: totalCards,
+      updatedAt: pub.updatedAt || new Date().toISOString()
+    });
+    return { id: pub.id, url };
+  }
+
+  async function sendSelectedDecksToChat() {
+    if (!activeChatId || !myProfile || sendingDecksInProgress) return;
+    const selectedDecks = (ctx.appData.decks || []).filter((d) => deckPickerSelectedIds.has(d.id));
+    if (selectedDecks.length === 0) return;
+
+    const sendBtn = $('btn-chat-send-selected-decks');
+    sendingDecksInProgress = true;
+    if (sendBtn) {
+      sendBtn.disabled = true;
+      sendBtn.textContent = '送信中...';
+    }
+
+    let publishedShare = null;
+    try {
+      const result = await sendDecksMessage(
+        activeChatId,
+        myProfile,
+        selectedDecks,
+        ctx.appData.folders || [],
+        {
+          publishFallback: async (title) => {
+            publishedShare = await publishBundleShareForChat(selectedDecks, title);
+            return publishedShare;
+          }
+        }
+      );
+
+      $('social-deck-picker')?.classList.add('hidden');
+      deckPickerSelectedIds.clear();
+      ctx.haptic(12);
+
+      const activeChat = chats.find((c) => c.id === activeChatId);
+      const sentLabel = result.deckCount === 1
+        ? `「${result.displayTitle}」`
+        : `${result.deckCount}冊（計${result.totalCards}問）`;
+
+      if (activeChat?.discordWebhookUrl) {
+        showToast(`${sentLabel}を送信しました（Discordへ共有URL転送中...）`);
+        const webhookUrl = activeChat.discordWebhookUrl;
+        const senderLabel = `${myProfile.displayName} (StudyLoop)`;
+        const baseMsg = result.deckCount === 1
+          ? `📘 単語帳「${result.displayTitle}」（${result.totalCards}問）を StudyLoop で共有しました`
+          : `📘 単語帳「${result.displayTitle}」（${result.deckCount}冊 / 計${result.totalCards}問）を StudyLoop で共有しました`;
+        const decksSnapshot = [...selectedDecks];
+        const existingShare = publishedShare;
+        (async () => {
+          try {
+            const shareInfo = existingShare || await publishBundleShareForChat(decksSnapshot, result.displayTitle);
+            await relayToDiscordWebhook(webhookUrl, {
+              username: senderLabel,
+              content: `${baseMsg}\n🔗 取り込みURL: ${shareInfo.url}`
+            });
+            showToast('Discordへ共有URL付きで転送しました');
+          } catch (pubErr) {
+            console.warn('Discord share URL publish failed, falling back to plain relay:', pubErr);
+            await relayToDiscordWebhook(webhookUrl, {
+              username: senderLabel,
+              content: baseMsg
+            }).catch((e) => console.warn('Discord relay skipped:', e));
+          }
+        })();
+      } else {
+        showToast(`${sentLabel}を送信しました`);
+      }
+    } catch (err) {
+      await showAlert('送信エラー', formatSocialError(err));
+    } finally {
+      sendingDecksInProgress = false;
+      updateDeckPickerUI();
+    }
   }
 
   /* ==================== Group Collaborative Decks ==================== */
@@ -1436,6 +1597,15 @@ export function createSocialView(ctx) {
     $('btn-close-deck-picker')?.addEventListener('click', () => {
       $('social-deck-picker')?.classList.add('hidden');
     });
+    $('btn-deck-picker-select-all')?.addEventListener('click', () => {
+      const allDecks = ctx.appData.decks || [];
+      const allSelected = allDecks.length > 0 && allDecks.every((d) => deckPickerSelectedIds.has(d.id));
+      if (allSelected) deckPickerSelectedIds.clear();
+      else allDecks.forEach((d) => deckPickerSelectedIds.add(d.id));
+      ctx.haptic(8);
+      renderDeckPickerList();
+    });
+    $('btn-chat-send-selected-decks')?.addEventListener('click', sendSelectedDecksToChat);
 
     $('btn-social-notif')?.addEventListener('click', async () => {
       ctx.haptic(8);
