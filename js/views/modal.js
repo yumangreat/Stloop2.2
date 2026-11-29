@@ -238,7 +238,7 @@ export function openShortcutsModal() {
 }
 
 export function isAnyModalOpen() {
-  const modals = document.querySelectorAll('.modal-backdrop:not(.hidden), .lightbox-backdrop:not(.hidden)');
+  const modals = document.querySelectorAll('.modal-backdrop:not(.hidden):not(.is-minimized), .lightbox-backdrop:not(.hidden)');
   return modals.length > 0;
 }
 

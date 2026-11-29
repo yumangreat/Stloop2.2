@@ -1,10 +1,43 @@
-const FOCUS_PREFS_KEY = 'studyloop_focus_prefs_v1';
+const FOCUS_PREFS_KEY = 'studyloop_focus_prefs_v2';
+const EMBED_BOOKMARKS_KEY = 'studyloop_music_embeds_v1';
 const MUSIC_DB_NAME = 'studyloop_music_v1';
 const MUSIC_STORE = 'tracks';
 
+export const NOISE_CHANNELS = [
+  { id: 'brown', label: 'ブラウン', desc: '重低音・深い集中' },
+  { id: 'pink', label: 'ピンク', desc: 'やわらかな風・滝' },
+  { id: 'white', label: 'ホワイト', desc: '周囲の雑音を遮断' },
+  { id: 'rain', label: '雨音', desc: 'しとしと降る雨' },
+  { id: 'fire', label: '焚き火', desc: 'ゆらぎ＋パチパチ音' },
+  { id: 'cafe', label: 'カフェ風', desc: '落ち着いた室内環境' }
+];
+
+export const NOISE_PRESETS = {
+  deep: { label: '深い集中', mix: { brown: 60, pink: 25, white: 0, rain: 0, fire: 0, cafe: 0 } },
+  rainStudy: { label: '雨の書斎', mix: { brown: 30, pink: 0, white: 0, rain: 55, fire: 25, cafe: 0 } },
+  cafeRain: { label: 'カフェ雨', mix: { brown: 15, pink: 0, white: 0, rain: 35, fire: 0, cafe: 48 } },
+  library: { label: '図書館', mix: { brown: 10, pink: 30, white: 14, rain: 0, fire: 0, cafe: 16 } },
+  campfire: { label: '焚き火', mix: { brown: 25, pink: 10, white: 0, rain: 0, fire: 70, cafe: 0 } }
+};
+
+function defaultNoiseMix() {
+  return { brown: 0, pink: 0, white: 0, rain: 0, fire: 0, cafe: 0 };
+}
+
+function normalizeNoiseMix(raw) {
+  const out = defaultNoiseMix();
+  if (raw && typeof raw === 'object') {
+    for (const ch of NOISE_CHANNELS) {
+      const n = Math.round(Number(raw[ch.id] || 0));
+      out[ch.id] = Number.isFinite(n) ? Math.max(0, Math.min(100, n)) : 0;
+    }
+  }
+  return out;
+}
+
 function loadFocusPrefs() {
   try {
-    const raw = localStorage.getItem(FOCUS_PREFS_KEY);
+    const raw = localStorage.getItem(FOCUS_PREFS_KEY) || localStorage.getItem('studyloop_focus_prefs_v1');
     if (raw) {
       const p = JSON.parse(raw);
       return {
@@ -12,7 +45,9 @@ function loadFocusPrefs() {
         breakMin: Math.max(1, Math.min(60, Number(p.breakMin) || 5)),
         autoNext: p.autoNext !== false,
         syncAudio: Boolean(p.syncAudio),
-        ambientVol: Math.max(0, Math.min(100, Number(p.ambientVol ?? 40))),
+        ambientVol: Math.max(0, Math.min(100, Number(p.ambientVol ?? 60))),
+        noiseMix: normalizeNoiseMix(p.noiseMix),
+        customNoiseMix: p.customNoiseMix ? normalizeNoiseMix(p.customNoiseMix) : null,
         musicVol: Math.max(0, Math.min(100, Number(p.musicVol ?? 65))),
         loopMode: ['all', 'one', 'off'].includes(p.loopMode) ? p.loopMode : 'all',
         shuffle: Boolean(p.shuffle)
@@ -24,7 +59,9 @@ function loadFocusPrefs() {
     breakMin: 5,
     autoNext: true,
     syncAudio: false,
-    ambientVol: 40,
+    ambientVol: 60,
+    noiseMix: defaultNoiseMix(),
+    customNoiseMix: null,
     musicVol: 65,
     loopMode: 'all',
     shuffle: false
@@ -35,6 +72,323 @@ function saveFocusPrefs(prefs) {
   try {
     localStorage.setItem(FOCUS_PREFS_KEY, JSON.stringify(prefs));
   } catch (_) {}
+}
+
+export function loadEmbedBookmarks() {
+  try {
+    const raw = localStorage.getItem(EMBED_BOOKMARKS_KEY);
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed.filter((b) => b && b.embedUrl) : [];
+  } catch (_) {
+    return [];
+  }
+}
+
+export function saveEmbedBookmarks(list) {
+  try {
+    localStorage.setItem(EMBED_BOOKMARKS_KEY, JSON.stringify((list || []).slice(0, 40)));
+  } catch (_) {}
+}
+
+/**
+ * Parses Spotify / Apple Music / YouTube / YouTube Music URLs into safe embed configurations.
+ */
+export function parseMusicEmbedUrl(rawInput) {
+  const input = String(rawInput || '').trim();
+  if (!input) return null;
+
+  // Support Spotify URI like spotify:playlist:37i9dQZF1DX...
+  const spUri = input.match(/^spotify:(track|album|playlist|episode|show|artist):([a-zA-Z0-9]+)$/i);
+  if (spUri) {
+    const type = spUri[1].toLowerCase();
+    const id = spUri[2];
+    const compact = type === 'track' || type === 'episode';
+    return {
+      service: 'spotify',
+      serviceLabel: 'Spotify',
+      embedUrl: `https://open.spotify.com/embed/${type}/${id}?utm_source=generator`,
+      openUrl: `https://open.spotify.com/${type}/${id}`,
+      height: compact ? 152 : 352,
+      defaultTitle: `Spotify (${type})`
+    };
+  }
+
+  let url;
+  try {
+    url = new URL(input.startsWith('http') ? input : `https://${input}`);
+  } catch (_) {
+    return null;
+  }
+
+  const host = url.hostname.toLowerCase().replace(/^www\./, '');
+
+  // 1. Spotify Web URL (handles /intl-ja/playlist/... and /embed/...)
+  if (host === 'open.spotify.com' || host === 'play.spotify.com') {
+    const parts = url.pathname.split('/').filter(Boolean);
+    const filtered = parts.filter((p) => !/^intl-[a-z-]+$/i.test(p) && p !== 'embed');
+    const type = (filtered[0] || '').toLowerCase();
+    const id = filtered[1] || '';
+    if (['track', 'album', 'playlist', 'episode', 'show', 'artist'].includes(type) && id) {
+      const compact = type === 'track' || type === 'episode';
+      return {
+        service: 'spotify',
+        serviceLabel: 'Spotify',
+        embedUrl: `https://open.spotify.com/embed/${type}/${encodeURIComponent(id)}?utm_source=generator`,
+        openUrl: `https://open.spotify.com/${type}/${encodeURIComponent(id)}`,
+        height: compact ? 152 : 352,
+        defaultTitle: `Spotify (${type})`
+      };
+    }
+    return null;
+  }
+
+  // 2. Apple Music URL (music.apple.com -> embed.music.apple.com)
+  if (host === 'music.apple.com' || host === 'embed.music.apple.com') {
+    const cleanPath = url.pathname || '/';
+    const search = url.search || '';
+    const isSingleSong = url.searchParams.has('i') || cleanPath.includes('/song/');
+    return {
+      service: 'apple',
+      serviceLabel: 'Apple Music',
+      embedUrl: `https://embed.music.apple.com${cleanPath}${search}`,
+      openUrl: `https://music.apple.com${cleanPath}${search}`,
+      height: isSingleSong ? 175 : 390,
+      defaultTitle: 'Apple Music'
+    };
+  }
+
+  // 3. YouTube / YouTube Music / youtu.be
+  if (
+    host === 'youtube.com' ||
+    host === 'm.youtube.com' ||
+    host === 'music.youtube.com' ||
+    host === 'youtu.be' ||
+    host === 'youtube-nocookie.com'
+  ) {
+    let videoId = '';
+    const listId = url.searchParams.get('list') || '';
+    if (host === 'youtu.be') {
+      videoId = url.pathname.split('/').filter(Boolean)[0] || '';
+    } else if (url.pathname.startsWith('/embed/')) {
+      videoId = url.pathname.split('/')[2] || '';
+    } else if (url.pathname.startsWith('/shorts/') || url.pathname.startsWith('/live/')) {
+      videoId = url.pathname.split('/')[2] || '';
+    } else {
+      videoId = url.searchParams.get('v') || '';
+    }
+
+    const isYtMusic = host === 'music.youtube.com';
+    const label = isYtMusic ? 'YouTube Music' : 'YouTube';
+
+    if (videoId && videoId !== 'videoseries') {
+      const q = listId ? `?list=${encodeURIComponent(listId)}&rel=0` : '?rel=0';
+      return {
+        service: 'youtube',
+        serviceLabel: label,
+        embedUrl: `https://www.youtube-nocookie.com/embed/${encodeURIComponent(videoId)}${q}`,
+        openUrl: input,
+        height: 220,
+        defaultTitle: label
+      };
+    }
+    if (listId) {
+      return {
+        service: 'youtube',
+        serviceLabel: label,
+        embedUrl: `https://www.youtube-nocookie.com/embed/videoseries?list=${encodeURIComponent(listId)}&rel=0`,
+        openUrl: input,
+        height: 230,
+        defaultTitle: `${label} プレイリスト`
+      };
+    }
+    return null;
+  }
+
+  return null;
+}
+
+/**
+ * Configures iOS 17+ Safari Audio Session to 'playback' so background audio & mute-switch bypass work.
+ */
+function ensurePlaybackAudioSession() {
+  try {
+    if (typeof navigator !== 'undefined' && navigator.audioSession) {
+      navigator.audioSession.type = 'playback';
+    }
+  } catch (_) {}
+}
+
+/**
+ * Synchronously synthesizes a seamless crossfaded stereo 16-bit PCM WAV Blob URL
+ * combining all active noise channels and master volume.
+ * Playing this via a native <audio loop> element keeps audio running in iOS/iPadOS background & lock screen!
+ */
+function buildSeamlessMixedWavUrl(noiseMix, masterVol) {
+  const sampleRate = 22050;
+  const loopSec = 6.5;
+  const fadeSec = 0.5;
+  const loopFrames = Math.floor(sampleRate * loopSec);
+  const fadeFrames = Math.floor(sampleRate * fadeSec);
+  const totalFrames = loopFrames + fadeFrames;
+
+  const master = Math.max(0, Math.min(1, (Number(masterVol) || 0) / 100));
+  const wBrown = (Number(noiseMix.brown) || 0) / 100;
+  const wPink = (Number(noiseMix.pink) || 0) / 100;
+  const wWhite = (Number(noiseMix.white) || 0) / 100;
+  const wRain = (Number(noiseMix.rain) || 0) / 100;
+  const wFire = (Number(noiseMix.fire) || 0) / 100;
+  const wCafe = (Number(noiseMix.cafe) || 0) / 100;
+
+  const leftRaw = new Float32Array(totalFrames);
+  const rightRaw = new Float32Array(totalFrames);
+
+  // Per-channel filter states (stereo L/R independent for wide, natural soundstage)
+  let brL = 0, brR = 0;
+  let pkL0 = 0, pkL1 = 0, pkL2 = 0, pkL3 = 0, pkL4 = 0, pkL5 = 0, pkL6 = 0;
+  let pkR0 = 0, pkR1 = 0, pkR2 = 0, pkR3 = 0, pkR4 = 0, pkR5 = 0, pkR6 = 0;
+  let rainLpL = 0, rainLpR = 0, rainHpL = 0, rainHpR = 0;
+  let fireLpL = 0, fireLpR = 0, crackleEnvL = 0, crackleEnvR = 0;
+  let cafeLpL = 0, cafeLpR = 0, cafeHpL = 0, cafeHpR = 0;
+
+  // Gentle slow modulation phases for rain/fire/cafe organic breathing
+  const invSr = 1 / sampleRate;
+
+  for (let i = 0; i < totalFrames; i++) {
+    const t = i * invSr;
+    const nL = Math.random() * 2 - 1;
+    const nR = Math.random() * 2 - 1;
+    let outL = 0;
+    let outR = 0;
+
+    if (wBrown > 0) {
+      brL = (brL + 0.024 * nL) / 1.024;
+      brR = (brR + 0.024 * nR) / 1.024;
+      // Blend slight mid-mono core so brown noise feels grounded
+      const monoBr = (brL + brR) * 0.35;
+      outL += (brL * 0.65 + monoBr) * 2.9 * wBrown;
+      outR += (brR * 0.65 + monoBr) * 2.9 * wBrown;
+    }
+
+    if (wPink > 0) {
+      pkL0 = 0.99886 * pkL0 + nL * 0.0555179;
+      pkL1 = 0.99332 * pkL1 + nL * 0.0750759;
+      pkL2 = 0.96900 * pkL2 + nL * 0.1538520;
+      pkL3 = 0.86650 * pkL3 + nL * 0.3104856;
+      pkL4 = 0.55000 * pkL4 + nL * 0.5329522;
+      pkL5 = -0.7616 * pkL5 - nL * 0.0168980;
+      const pL = (pkL0 + pkL1 + pkL2 + pkL3 + pkL4 + pkL5 + pkL6 + nL * 0.5362) * 0.052;
+      pkL6 = nL * 0.115926;
+
+      pkR0 = 0.99886 * pkR0 + nR * 0.0555179;
+      pkR1 = 0.99332 * pkR1 + nR * 0.0750759;
+      pkR2 = 0.96900 * pkR2 + nR * 0.1538520;
+      pkR3 = 0.86650 * pkR3 + nR * 0.3104856;
+      pkR4 = 0.55000 * pkR4 + nR * 0.5329522;
+      pkR5 = -0.7616 * pkR5 - nR * 0.0168980;
+      const pR = (pkR0 + pkR1 + pkR2 + pkR3 + pkR4 + pkR5 + pkR6 + nR * 0.5362) * 0.052;
+      pkR6 = nR * 0.115926;
+
+      outL += pL * wPink;
+      outR += pR * wPink;
+    }
+
+    if (wWhite > 0) {
+      outL += nL * 0.19 * wWhite;
+      outR += nR * 0.19 * wWhite;
+    }
+
+    if (wRain > 0) {
+      // Soft bandpass rain bed + subtle stereo raindrop shimmer
+      rainLpL += 0.28 * (nL - rainLpL);
+      rainHpL += 0.03 * (rainLpL - rainHpL);
+      rainLpR += 0.28 * (nR - rainLpR);
+      rainHpR += 0.03 * (rainLpR - rainHpR);
+      const rainMod = 0.88 + 0.12 * Math.sin(2 * Math.PI * 0.31 * t);
+      let dropL = 0, dropR = 0;
+      if (Math.random() < 0.0016) dropL = (Math.random() * 2 - 1) * 0.45;
+      if (Math.random() < 0.0016) dropR = (Math.random() * 2 - 1) * 0.45;
+      outL += ((rainLpL - rainHpL) * 0.62 * rainMod + dropL) * wRain;
+      outR += ((rainLpR - rainHpR) * 0.62 * rainMod + dropR) * wRain;
+    }
+
+    if (wFire > 0) {
+      // Deep warm hearth rumble + crisp sporadic ember crackles
+      fireLpL += 0.018 * (nL - fireLpL);
+      fireLpR += 0.018 * (nR - fireLpR);
+      const flicker = 0.78 + 0.22 * Math.sin(2 * Math.PI * 0.77 * t + 0.4 * Math.sin(2 * Math.PI * 0.23 * t));
+      if (Math.random() < 0.00055) crackleEnvL = 0.55 + Math.random() * 0.45;
+      if (Math.random() < 0.00055) crackleEnvR = 0.55 + Math.random() * 0.45;
+      const crkL = crackleEnvL > 0.002 ? nL * crackleEnvL * 0.72 : 0;
+      const crkR = crackleEnvR > 0.002 ? nR * crackleEnvR * 0.72 : 0;
+      crackleEnvL *= 0.945;
+      crackleEnvR *= 0.945;
+      outL += (fireLpL * 3.1 * flicker + crkL) * wFire;
+      outR += (fireLpR * 3.1 * flicker + crkR) * wFire;
+    }
+
+    if (wCafe > 0) {
+      // Warm muffled mid-low room murmur with gentle wave swells
+      cafeLpL += 0.11 * (nL - cafeLpL);
+      cafeHpL += 0.014 * (cafeLpL - cafeHpL);
+      cafeLpR += 0.11 * (nR - cafeLpR);
+      cafeHpR += 0.014 * (cafeLpR - cafeHpR);
+      const swellL = 0.75 + 0.25 * Math.sin(2 * Math.PI * 0.46 * t) * Math.cos(2 * Math.PI * 0.18 * t);
+      const swellR = 0.75 + 0.25 * Math.cos(2 * Math.PI * 0.39 * t) * Math.sin(2 * Math.PI * 0.21 * t);
+      outL += (cafeLpL - cafeHpL) * 0.95 * swellL * wCafe;
+      outR += (cafeLpR - cafeHpR) * 0.95 * swellR * wCafe;
+    }
+
+    leftRaw[i] = outL;
+    rightRaw[i] = outR;
+  }
+
+  // Encode stereo 16-bit PCM WAV with equal-power loop crossfade (zero clicks!)
+  const numChannels = 2;
+  const bitsPerSample = 16;
+  const dataBytes = loopFrames * numChannels * 2;
+  const buf = new ArrayBuffer(44 + dataBytes);
+  const view = new DataView(buf);
+
+  const writeStr = (offset, str) => {
+    for (let i = 0; i < str.length; i++) view.setUint8(offset + i, str.charCodeAt(i));
+  };
+
+  writeStr(0, 'RIFF');
+  view.setUint32(4, 36 + dataBytes, true);
+  writeStr(8, 'WAVE');
+  writeStr(12, 'fmt ');
+  view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true); // PCM
+  view.setUint16(22, numChannels, true);
+  view.setUint32(24, sampleRate, true);
+  view.setUint32(28, sampleRate * numChannels * (bitsPerSample / 8), true);
+  view.setUint16(32, numChannels * (bitsPerSample / 8), true);
+  view.setUint16(34, bitsPerSample, true);
+  writeStr(36, 'data');
+  view.setUint32(40, dataBytes, true);
+
+  let ptr = 44;
+  const gainScale = master * 0.85;
+  for (let i = 0; i < loopFrames; i++) {
+    let sL = leftRaw[i];
+    let sR = rightRaw[i];
+    if (i < fadeFrames) {
+      const p = i / fadeFrames;
+      const wHead = Math.sin(p * Math.PI * 0.5);
+      const wTail = Math.cos(p * Math.PI * 0.5);
+      sL = sL * wHead + leftRaw[loopFrames + i] * wTail;
+      sR = sR * wHead + rightRaw[loopFrames + i] * wTail;
+    }
+    // Soft tanh limiter prevents clipping even when many noise channels are blended high
+    const clampedL = Math.tanh(sL * gainScale);
+    const clampedR = Math.tanh(sR * gainScale);
+    view.setInt16(ptr, Math.round(clampedL * 32767), true);
+    view.setInt16(ptr + 2, Math.round(clampedR * 32767), true);
+    ptr += 4;
+  }
+
+  const blob = new Blob([buf], { type: 'audio/wav' });
+  return URL.createObjectURL(blob);
 }
 
 let musicDbPromise = null;
@@ -68,7 +422,6 @@ export function createFocusEngine() {
     running: false,
     remainingSec: prefs.focusMin * 60,
     completedSets: 0,
-    ambientType: 'off',
     ambientPlaying: false,
     tracks: [], // [{ id, name, size, blob }]
     currentTrackIndex: -1,
@@ -79,12 +432,22 @@ export function createFocusEngine() {
   };
 
   let timerId = null;
-  let audioCtx = null;
-  let ambientNode = null;
-  let ambientGain = null;
+  let bellCtx = null;
 
-  const audioEl = new Audio();
+  // Native <audio> element for iOS/iPadOS background-capable mixed noise playback
+  const ambientEl = document.createElement('audio');
+  ambientEl.loop = true;
+  ambientEl.preload = 'auto';
+  ambientEl.setAttribute('playsinline', '');
+  ambientEl.setAttribute('webkit-playsinline', '');
+  let ambientBlobUrl = '';
+  let rebuildNoiseTimer = null;
+
+  // Native <audio> element for local music tracks
+  const audioEl = document.createElement('audio');
   audioEl.preload = 'metadata';
+  audioEl.setAttribute('playsinline', '');
+  audioEl.setAttribute('webkit-playsinline', '');
   let currentObjectUrl = '';
 
   const emit = () => {
@@ -93,12 +456,81 @@ export function createFocusEngine() {
     });
   };
 
+  const hasActiveNoiseChannels = () =>
+    NOISE_CHANNELS.some((ch) => Number(prefs.noiseMix[ch.id] || 0) > 0);
+
+  const getNoiseSummaryText = () => {
+    const active = NOISE_CHANNELS
+      .filter((ch) => Number(prefs.noiseMix[ch.id] || 0) > 0)
+      .map((ch) => `${ch.label}${prefs.noiseMix[ch.id]}%`);
+    return active.length > 0 ? active.join(' + ') : 'スライダーかプリセットで調合';
+  };
+
+  const updateMediaSession = () => {
+    if (typeof navigator === 'undefined' || !('mediaSession' in navigator)) return;
+    try {
+      const ms = navigator.mediaSession;
+      const nowTrack = state.currentTrackIndex >= 0 ? state.tracks[state.currentTrackIndex] : null;
+      if (state.musicPlaying && nowTrack) {
+        ms.metadata = new MediaMetadata({
+          title: nowTrack.name || 'StudyLoop 音楽',
+          artist: state.ambientPlaying ? `StudyLoop (+環境音)` : 'StudyLoop',
+          album: 'StudyLoop 集中BGM'
+        });
+        ms.playbackState = 'playing';
+      } else if (state.ambientPlaying) {
+        ms.metadata = new MediaMetadata({
+          title: '環境音ミックス',
+          artist: getNoiseSummaryText(),
+          album: 'StudyLoop 集中ノイズ'
+        });
+        ms.playbackState = 'playing';
+      } else {
+        ms.playbackState = 'paused';
+      }
+    } catch (_) {}
+  };
+
+  const bindMediaSessionActions = () => {
+    if (typeof navigator === 'undefined' || !('mediaSession' in navigator)) return;
+    const ms = navigator.mediaSession;
+    const safeSet = (action, handler) => {
+      try { ms.setActionHandler(action, handler); } catch (_) {}
+    };
+    safeSet('play', () => {
+      ensurePlaybackAudioSession();
+      if (state.tracks.length > 0 && state.currentTrackIndex >= 0 && audioEl.paused && !state.ambientPlaying) {
+        audioEl.play().catch(() => {});
+      } else if (hasActiveNoiseChannels() && !state.ambientPlaying) {
+        playAmbientNow(true);
+      } else if (state.tracks.length > 0 && state.currentTrackIndex >= 0) {
+        audioEl.play().catch(() => {});
+      }
+    });
+    safeSet('pause', () => {
+      if (state.musicPlaying) audioEl.pause();
+      if (state.ambientPlaying) pauseAmbient();
+    });
+    safeSet('previoustrack', () => {
+      if (state.tracks.length > 0) api.prevTrack();
+    });
+    safeSet('nexttrack', () => {
+      if (state.tracks.length > 0) api.nextTrack();
+    });
+    safeSet('seekto', (details) => {
+      if (details && typeof details.seekTime === 'number' && Number.isFinite(audioEl.duration)) {
+        audioEl.currentTime = Math.max(0, Math.min(audioEl.duration, details.seekTime));
+      }
+    });
+  };
+  bindMediaSessionActions();
+
   const playBell = () => {
     try {
       const Ctx = window.AudioContext || window.webkitAudioContext;
       if (!Ctx) return;
-      const ctx = audioCtx || new Ctx();
-      audioCtx = ctx;
+      const ctx = bellCtx || new Ctx();
+      bellCtx = ctx;
       if (ctx.state === 'suspended') ctx.resume();
       const osc = ctx.createOscillator();
       const gain = ctx.createGain();
@@ -113,87 +545,97 @@ export function createFocusEngine() {
     } catch (_) {}
   };
 
-  /* ---- Ambient Noise (Web Audio) ---- */
-  const stopAmbient = () => {
-    try { ambientNode?.stop?.(); } catch (_) {}
-    try { ambientNode?.disconnect?.(); } catch (_) {}
-    try { ambientGain?.disconnect?.(); } catch (_) {}
-    ambientNode = null;
-    ambientGain = null;
+  /* ---- Multi-Noise Stereo WAV Engine ---- */
+  const pauseAmbient = () => {
+    clearTimeout(rebuildNoiseTimer);
+    rebuildNoiseTimer = null;
+    try { ambientEl.pause(); } catch (_) {}
     state.ambientPlaying = false;
+    updateMediaSession();
+    emit();
   };
 
-  const startAmbient = (type) => {
-    stopAmbient();
-    state.ambientType = type;
-    if (type === 'off') {
+  const refreshAmbientWavSource = (shouldPlay) => {
+    if (!hasActiveNoiseChannels() || prefs.ambientVol <= 0) {
+      pauseAmbient();
+      return;
+    }
+    ensurePlaybackAudioSession();
+    const prevUrl = ambientBlobUrl;
+    const nextUrl = buildSeamlessMixedWavUrl(prefs.noiseMix, prefs.ambientVol);
+    ambientBlobUrl = nextUrl;
+
+    ambientEl.src = nextUrl;
+    ambientEl.volume = 1.0;
+    if (shouldPlay) {
+      const p = ambientEl.play();
+      if (p && typeof p.then === 'function') {
+        p.then(() => {
+          state.ambientPlaying = true;
+          updateMediaSession();
+          emit();
+        }).catch(() => {
+          state.ambientPlaying = false;
+          updateMediaSession();
+          emit();
+        });
+      }
+    }
+    if (prevUrl) {
+      setTimeout(() => {
+        try { URL.revokeObjectURL(prevUrl); } catch (_) {}
+      }, 400);
+    }
+  };
+
+  const playAmbientNow = (fallbackToDeep = false) => {
+    if (!hasActiveNoiseChannels()) {
+      if (!fallbackToDeep) return false;
+      prefs.noiseMix = normalizeNoiseMix(NOISE_PRESETS.deep.mix);
+      saveFocusPrefs(prefs);
+    }
+    if (prefs.ambientVol <= 0) {
+      prefs.ambientVol = 60;
+      saveFocusPrefs(prefs);
+    }
+    state.ambientPlaying = true;
+    refreshAmbientWavSource(true);
+    updateMediaSession();
+    emit();
+    return true;
+  };
+
+  const scheduleAmbientRebuild = (autoStartIfStopped = false) => {
+    clearTimeout(rebuildNoiseTimer);
+    if (!hasActiveNoiseChannels() || prefs.ambientVol <= 0) {
+      pauseAmbient();
+      return;
+    }
+    const wantPlay = state.ambientPlaying || autoStartIfStopped;
+    if (!wantPlay) {
       emit();
       return;
     }
-    try {
-      const Ctx = window.AudioContext || window.webkitAudioContext;
-      if (!Ctx) return;
-      const ctx = audioCtx || new Ctx();
-      audioCtx = ctx;
-      if (ctx.state === 'suspended') ctx.resume();
-
-      const bufferSize = ctx.sampleRate * 3;
-      const buffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
-      const data = buffer.getChannelData(0);
-
-      if (type === 'white') {
-        for (let i = 0; i < bufferSize; i++) data[i] = (Math.random() * 2 - 1) * 0.25;
-      } else if (type === 'pink') {
-        let b0 = 0, b1 = 0, b2 = 0, b3 = 0, b4 = 0, b5 = 0, b6 = 0;
-        for (let i = 0; i < bufferSize; i++) {
-          const w = Math.random() * 2 - 1;
-          b0 = 0.99886 * b0 + w * 0.0555179;
-          b1 = 0.99332 * b1 + w * 0.0750759;
-          b2 = 0.96900 * b2 + w * 0.1538520;
-          b3 = 0.86650 * b3 + w * 0.3104856;
-          b4 = 0.55000 * b4 + w * 0.5329522;
-          b5 = -0.7616 * b5 - w * 0.0168980;
-          data[i] = (b0 + b1 + b2 + b3 + b4 + b5 + b6 + w * 0.5362) * 0.05;
-          b6 = w * 0.115926;
-        }
-      } else {
-        // Brown noise (and gentle filtered rain)
-        let lastOut = 0;
-        for (let i = 0; i < bufferSize; i++) {
-          const w = Math.random() * 2 - 1;
-          lastOut = (lastOut + 0.02 * w) / 1.02;
-          data[i] = lastOut * (type === 'rain' ? 2.4 : 3.2);
-        }
-      }
-
-      const src = ctx.createBufferSource();
-      src.buffer = buffer;
-      src.loop = true;
-
-      const gain = ctx.createGain();
-      gain.gain.value = (prefs.ambientVol / 100) * 0.7;
-
-      if (type === 'rain') {
-        const filter = ctx.createBiquadFilter();
-        filter.type = 'bandpass';
-        filter.frequency.value = 950;
-        filter.Q.value = 0.65;
-        src.connect(filter);
-        filter.connect(gain);
-      } else {
-        src.connect(gain);
-      }
-
-      gain.connect(ctx.destination);
-      src.start();
-      ambientNode = src;
-      ambientGain = gain;
-      state.ambientPlaying = true;
-    } catch (_) {
-      state.ambientPlaying = false;
-    }
-    emit();
+    // Short debounce while dragging slider so synthesis stays silky smooth
+    rebuildNoiseTimer = setTimeout(() => {
+      rebuildNoiseTimer = null;
+      refreshAmbientWavSource(true);
+    }, 150);
   };
+
+  ambientEl.addEventListener('play', () => {
+    state.ambientPlaying = true;
+    updateMediaSession();
+    emit();
+  });
+  ambientEl.addEventListener('pause', () => {
+    // Ignore transient pause during src hot-swap if rebuild is active
+    if (!rebuildNoiseTimer && ambientEl.paused) {
+      state.ambientPlaying = false;
+      updateMediaSession();
+      emit();
+    }
+  });
 
   /* ---- Pomodoro Timer ---- */
   const stopTimerInterval = () => {
@@ -211,7 +653,7 @@ export function createFocusEngine() {
       state.remainingSec = prefs.breakMin * 60;
       if (prefs.syncAudio) {
         if (state.musicPlaying) audioEl.pause();
-        if (state.ambientPlaying) stopAmbient();
+        if (state.ambientPlaying) pauseAmbient();
       }
     } else {
       state.phase = 'focus';
@@ -243,6 +685,7 @@ export function createFocusEngine() {
       state.musicPlaying = false;
       state.musicCurrentTime = 0;
       state.musicDuration = 0;
+      updateMediaSession();
       emit();
       return;
     }
@@ -259,12 +702,14 @@ export function createFocusEngine() {
     state.musicCurrentTime = 0;
     state.musicDuration = 0;
     if (autoplay) {
+      ensurePlaybackAudioSession();
       audioEl.play().catch(() => {});
     }
+    updateMediaSession();
     emit();
   };
 
-  const nextTrack = (autoplay = true) => {
+  const nextTrackInternal = (autoplay = true) => {
     if (state.tracks.length === 0) return;
     if (prefs.shuffle && state.tracks.length > 1) {
       let nextIdx = state.currentTrackIndex;
@@ -277,8 +722,16 @@ export function createFocusEngine() {
     loadTrackAt(state.currentTrackIndex + 1, autoplay);
   };
 
-  audioEl.addEventListener('play', () => { state.musicPlaying = true; emit(); });
-  audioEl.addEventListener('pause', () => { state.musicPlaying = false; emit(); });
+  audioEl.addEventListener('play', () => {
+    state.musicPlaying = true;
+    updateMediaSession();
+    emit();
+  });
+  audioEl.addEventListener('pause', () => {
+    state.musicPlaying = false;
+    updateMediaSession();
+    emit();
+  });
   audioEl.addEventListener('loadedmetadata', () => {
     state.musicDuration = Number.isFinite(audioEl.duration) ? audioEl.duration : 0;
     emit();
@@ -293,14 +746,15 @@ export function createFocusEngine() {
       audioEl.currentTime = 0;
       audioEl.play().catch(() => {});
     } else if (prefs.loopMode === 'all' || state.currentTrackIndex + 1 < state.tracks.length) {
-      nextTrack(true);
+      nextTrackInternal(true);
     } else {
       state.musicPlaying = false;
+      updateMediaSession();
       emit();
     }
   });
 
-  // Hydrate saved tracks from IndexedDB
+  // Hydrate saved local music tracks from IndexedDB
   openMusicDb()
     .then((db) => new Promise((resolve) => {
       const tx = db.transaction(MUSIC_STORE, 'readonly');
@@ -318,8 +772,10 @@ export function createFocusEngine() {
     })
     .catch(() => {});
 
-  return {
+  const api = {
     getState: () => state,
+    getNoiseSummaryText,
+    hasActiveNoiseChannels,
     subscribe(fn) {
       listeners.add(fn);
       fn(state);
@@ -355,14 +811,63 @@ export function createFocusEngine() {
       saveFocusPrefs(prefs);
       emit();
     },
-    setAmbient(type) {
-      startAmbient(type);
+    toggleAmbientPlay() {
+      if (state.ambientPlaying) {
+        pauseAmbient();
+      } else {
+        playAmbientNow(true);
+      }
+    },
+    setNoiseChannel(channelId, val) {
+      if (!(channelId in prefs.noiseMix)) return;
+      const v = Math.max(0, Math.min(100, Math.round(Number(val) || 0)));
+      const wasEmpty = !hasActiveNoiseChannels();
+      prefs.noiseMix[channelId] = v;
+      saveFocusPrefs(prefs);
+      if (wasEmpty && v > 0) {
+        // Immediate start inside gesture so iOS unlocks audio immediately
+        playAmbientNow(false);
+      } else {
+        scheduleAmbientRebuild(v > 0 && state.ambientPlaying);
+        emit();
+      }
+    },
+    applyNoisePreset(presetKey) {
+      if (presetKey === 'custom') {
+        if (!prefs.customNoiseMix) return false;
+        prefs.noiseMix = normalizeNoiseMix(prefs.customNoiseMix);
+      } else if (NOISE_PRESETS[presetKey]) {
+        prefs.noiseMix = normalizeNoiseMix(NOISE_PRESETS[presetKey].mix);
+      } else {
+        return false;
+      }
+      saveFocusPrefs(prefs);
+      playAmbientNow(false);
+      return true;
+    },
+    saveCustomNoisePreset() {
+      if (!hasActiveNoiseChannels()) return false;
+      prefs.customNoiseMix = normalizeNoiseMix(prefs.noiseMix);
+      saveFocusPrefs(prefs);
+      emit();
+      return true;
+    },
+    resetNoiseMixer() {
+      prefs.noiseMix = defaultNoiseMix();
+      saveFocusPrefs(prefs);
+      pauseAmbient();
     },
     setAmbientVolume(v) {
-      prefs.ambientVol = Math.max(0, Math.min(100, Number(v) || 0));
+      prefs.ambientVol = Math.max(0, Math.min(100, Math.round(Number(v) || 0)));
       saveFocusPrefs(prefs);
-      if (ambientGain) ambientGain.gain.value = (prefs.ambientVol / 100) * 0.7;
-      emit();
+      if (prefs.ambientVol <= 0) {
+        pauseAmbient();
+      } else if (state.ambientPlaying) {
+        scheduleAmbientRebuild(false);
+        emit();
+      } else {
+        emit();
+      }
     },
     setMusicVolume(v) {
       prefs.musicVol = Math.max(0, Math.min(100, Number(v) || 0));
@@ -376,6 +881,7 @@ export function createFocusEngine() {
         loadTrackAt(0, true);
         return;
       }
+      ensurePlaybackAudioSession();
       if (audioEl.paused) audioEl.play().catch(() => {});
       else audioEl.pause();
     },
@@ -388,7 +894,7 @@ export function createFocusEngine() {
       loadTrackAt(state.currentTrackIndex - 1, true);
     },
     nextTrack() {
-      nextTrack(true);
+      nextTrackInternal(true);
     },
     selectTrack(idx) {
       loadTrackAt(idx, true);
@@ -456,6 +962,7 @@ export function createFocusEngine() {
         audioEl.pause();
         state.currentTrackIndex = -1;
         state.musicPlaying = false;
+        updateMediaSession();
         emit();
       } else if (idx === state.currentTrackIndex) {
         loadTrackAt(Math.min(idx, state.tracks.length - 1), state.musicPlaying);
@@ -467,4 +974,6 @@ export function createFocusEngine() {
       }
     }
   };
+
+  return api;
 }

@@ -12,16 +12,16 @@
   <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png">
   <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
-  <link rel="stylesheet" href="./css/tokens.css?v=4.0.1">
-  <link rel="stylesheet" href="./css/base.css?v=4.0.1">
-  <link rel="stylesheet" href="./css/home.css?v=4.0.1">
-  <link rel="stylesheet" href="./css/deck.css?v=4.0.1">
-  <link rel="stylesheet" href="./css/study.css?v=4.0.1">
-  <link rel="stylesheet" href="./css/stats.css?v=4.0.1">
-  <link rel="stylesheet" href="./css/cloud.css?v=4.0.1">
-  <link rel="stylesheet" href="./css/social.css?v=4.0.1">
-  <link rel="stylesheet" href="./css/focus.css?v=4.0.1">
-  <link rel="stylesheet" href="./css/responsive.css?v=4.0.1">
+  <link rel="stylesheet" href="./css/tokens.css?v=4.1.0">
+  <link rel="stylesheet" href="./css/base.css?v=4.1.0">
+  <link rel="stylesheet" href="./css/home.css?v=4.1.0">
+  <link rel="stylesheet" href="./css/deck.css?v=4.1.0">
+  <link rel="stylesheet" href="./css/study.css?v=4.1.0">
+  <link rel="stylesheet" href="./css/stats.css?v=4.1.0">
+  <link rel="stylesheet" href="./css/cloud.css?v=4.1.0">
+  <link rel="stylesheet" href="./css/social.css?v=4.1.0">
+  <link rel="stylesheet" href="./css/focus.css?v=4.1.0">
+  <link rel="stylesheet" href="./css/responsive.css?v=4.1.0">
   <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js"></script>
 </head>
@@ -1296,9 +1296,10 @@
         </button>
       </div>
 
-      <div class="modal-tabs">
+      <div class="modal-tabs focus-tabs-3">
         <button type="button" id="btn-focus-tab-timer" class="modal-tab-btn active">タイマー</button>
-        <button type="button" id="btn-focus-tab-audio" class="modal-tab-btn">環境音・音楽</button>
+        <button type="button" id="btn-focus-tab-audio" class="modal-tab-btn">ノイズ調合</button>
+        <button type="button" id="btn-focus-tab-music" class="modal-tab-btn">音楽・連携</button>
       </div>
 
       <!-- タブ1: ポモドーロタイマー -->
@@ -1347,28 +1348,89 @@
         </div>
       </div>
 
-      <!-- タブ2: 環境音＋手持ち音楽 -->
+      <!-- タブ2: マルチノイズ調合ミキサー（iOSバックグラウンド再生対応） -->
       <div id="focus-panel-audio" class="modal-scroll-body hidden">
-        <div class="group-block">
-          <div class="group-heading">環境音ジェネレーター</div>
-          <div class="ambient-grid">
-            <button type="button" class="ambient-chip-btn active" data-ambient="off">OFF</button>
-            <button type="button" class="ambient-chip-btn" data-ambient="brown">ブラウン</button>
-            <button type="button" class="ambient-chip-btn" data-ambient="pink">ピンク</button>
-            <button type="button" class="ambient-chip-btn" data-ambient="white">ホワイト</button>
-            <button type="button" class="ambient-chip-btn" data-ambient="rain">雨音</button>
+        <div class="noise-transport-card">
+          <div class="noise-transport-top">
+            <div class="noise-status-wrap">
+              <span id="noise-status-badge" class="noise-status-badge">停止中</span>
+              <span id="noise-active-summary" class="muted-small">スライダーかプリセットで調合</span>
+            </div>
+            <div class="noise-transport-btns">
+              <button type="button" id="btn-noise-play-toggle" class="solid-action-btn primary" style="padding: 7px 14px; font-size: 0.82rem;">再生</button>
+              <button type="button" id="btn-noise-reset" class="mini-link-btn">全OFF</button>
+            </div>
           </div>
           <div class="focus-vol-row">
-            <span>音量</span>
-            <input type="range" id="input-ambient-vol" class="focus-vol-slider" min="0" max="100" value="40">
+            <span>全体音量</span>
+            <input type="range" id="input-ambient-vol" class="focus-vol-slider" min="0" max="100" value="60">
+            <span id="ambient-master-val" class="noise-pct-val">60%</span>
           </div>
         </div>
 
         <div class="group-block">
           <div class="row-between">
-            <div class="group-heading" style="margin: 0;">手持ちの音楽</div>
+            <div class="group-heading" style="margin: 0;">調合プリセット</div>
+            <button type="button" id="btn-noise-save-custom" class="mini-link-btn">今の配分を保存</button>
+          </div>
+          <div class="noise-preset-grid">
+            <button type="button" class="noise-preset-btn" data-noise-preset="deep">深い集中</button>
+            <button type="button" class="noise-preset-btn" data-noise-preset="rainStudy">雨の書斎</button>
+            <button type="button" class="noise-preset-btn" data-noise-preset="cafeRain">カフェ雨</button>
+            <button type="button" class="noise-preset-btn" data-noise-preset="library">図書館</button>
+            <button type="button" class="noise-preset-btn" data-noise-preset="campfire">焚き火</button>
+            <button type="button" id="btn-noise-load-custom" class="noise-preset-btn" data-noise-preset="custom">マイ調合</button>
+          </div>
+        </div>
+
+        <div class="group-block">
+          <div class="group-heading">ノイズミキサー（複数同時に調合OK）</div>
+          <div id="noise-mixer-list" class="noise-mixer-list"></div>
+        </div>
+
+        <div class="focus-bg-hint muted-small">
+          iOS / iPadOS でも画面ロック・バックグラウンド再生しやすいステレオWAV合成方式で動作します。
+        </div>
+      </div>
+
+      <!-- タブ3: Spotify / Apple Music / YouTube 埋め込み ＋ 手持ち音楽 -->
+      <div id="focus-panel-music" class="modal-scroll-body hidden">
+        <div class="group-block">
+          <div class="row-between">
+            <div class="group-heading" style="margin: 0;">Spotify / Apple Music / YouTube 埋め込み</div>
+            <button type="button" id="btn-embed-clear" class="mini-link-btn danger-link hidden">閉じる</button>
+          </div>
+
+          <div class="embed-input-row">
+            <input type="url" id="input-embed-url" class="clean-input" placeholder="Spotify / Apple Music / YouTube の共有URLを貼付">
+            <button type="button" id="btn-embed-load" class="solid-action-btn primary" style="padding: 9px 12px; white-space: nowrap;">表示</button>
+          </div>
+
+          <div id="embed-player-card" class="embed-player-card hidden">
+            <div class="embed-player-head">
+              <span id="embed-service-badge" class="embed-service-badge">Spotify</span>
+              <div class="embed-player-actions">
+                <button type="button" id="btn-embed-save-bookmark" class="mini-link-btn">リストに保存</button>
+                <a id="link-embed-open-app" class="mini-link-btn" href="#" target="_blank" rel="noopener noreferrer">アプリで開く</a>
+              </div>
+            </div>
+            <div id="embed-iframe-wrap" class="embed-iframe-wrap"></div>
+            <div class="muted-small" style="font-size: 0.72rem; line-height: 1.4;">
+              このモーダルを閉じても再生を続けます（Spotify / Apple Music が30秒試聴になる場合は、同じブラウザでログインするか「アプリで開く」をご利用ください）。
+            </div>
+          </div>
+
+          <div id="embed-bookmarks-wrap" class="embed-bookmarks-wrap hidden">
+            <div class="group-heading" style="margin: 0;">保存したプレイリスト・曲</div>
+            <div id="embed-bookmark-list" class="embed-bookmark-list"></div>
+          </div>
+        </div>
+
+        <div class="group-block">
+          <div class="row-between">
+            <div class="group-heading" style="margin: 0;">手持ちの音楽（オフライン・バックグラウンド対応）</div>
             <div class="focus-music-head-tools">
-              <button type="button" id="btn-music-sync" class="mini-link-btn" title="クラウド同期（1曲10MB・合計150MBまで）">同期</button>
+              <button type="button" id="btn-music-sync" class="mini-link-btn" title="端末内保存の確認">保存先</button>
               <label class="mini-link-btn file-trigger">
                 ＋ 曲を追加
                 <input type="file" id="focus-music-file-input" accept="audio/*" multiple hidden>
@@ -1507,6 +1569,6 @@
   <!-- ==================== トースト通知 ==================== -->
   <div id="toast-container" class="toast-container" aria-live="polite"></div>
 
-  <script type="module" src="./js/main.js?v=4.0.1"></script>
+  <script type="module" src="./js/main.js?v=4.1.0"></script>
 </body>
 </html>
