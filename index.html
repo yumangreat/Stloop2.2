@@ -58,6 +58,7 @@
 
     <section id="home-hero" class="home-hero">
       <h1 class="hero-title">マイ単語帳</h1>
+      <button type="button" id="btn-home-bulk-toggle" class="mini-link-btn">選択</button>
     </section>
 
     <div id="folder-nav-bar" class="folder-nav-bar hidden">
@@ -69,6 +70,7 @@
         <h2 id="current-folder-title" class="folder-nav-title">フォルダ</h2>
       </div>
       <div class="sub-header-tools">
+        <button type="button" id="btn-folder-bulk-toggle" class="mini-link-btn">選択</button>
         <button type="button" id="btn-rename-folder" class="icon-btn small" title="名前変更" aria-label="フォルダ名変更">
           <svg class="ic" viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 1 1 3 3L7 19l-4 1 1-4Z"/></svg>
         </button>
@@ -82,6 +84,15 @@
       <span>このフォルダを横断テスト</span>
       <span id="folder-cross-test-count" class="folder-cross-test-badge">0問</span>
     </button>
+
+    <div id="home-bulk-bar" class="home-bulk-bar hidden">
+      <span id="home-bulk-selected" class="muted-small" style="font-weight: 700;">0冊選択</span>
+      <div class="home-bulk-actions">
+        <button type="button" id="btn-home-bulk-select-all" class="mini-link-btn">全選択</button>
+        <button type="button" id="btn-home-bulk-move" class="mini-link-btn">フォルダ移動</button>
+        <button type="button" id="btn-home-bulk-del" class="mini-link-btn danger-link">削除</button>
+      </div>
+    </div>
 
     <div id="home-folder-list" class="folder-list"></div>
     <div id="home-deck-list" class="deck-list"></div>

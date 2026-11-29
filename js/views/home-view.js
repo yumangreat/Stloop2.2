@@ -8,13 +8,15 @@ import {
   generateFullBackupJsonText
 } from '../backup.js';
 import { exportImageMap, getImageUrl } from '../image-db.js';
-import { showPrompt, showConfirm, showChoiceDialog, showToast } from './modal.js';
+import { showAlert, showPrompt, showConfirm, showChoiceDialog, showToast } from './modal.js';
 
 const $ = (id) => document.getElementById(id);
 
 export function createHomeView(ctx) {
-  let movingDeckId = null;
+  let movingDeckIds = [];
   let draggingDeckId = null;
+  let bulkSelectMode = false;
+  const selectedDeckIds = new Set();
   const dedupeSelectedIds = new Set();
   const folderTestCfg = {
     folderId: null,
@@ -34,6 +36,116 @@ export function createHomeView(ctx) {
   function getFolderById(folderId) {
     if (!folderId) return null;
     return (ctx.appData.folders || []).find((f) => f.id === folderId) || null;
+  }
+
+  function getVisibleDecks() {
+    const activeFolder = getFolderById(ctx.state.currentFolderId);
+    if (activeFolder) {
+      return (ctx.appData.decks || []).filter((d) => d.folderId === activeFolder.id);
+    }
+    return (ctx.appData.decks || []).filter((d) => !d.folderId || !getFolderById(d.folderId));
+  }
+
+  function exitBulkSelectMode() {
+    bulkSelectMode = false;
+    selectedDeckIds.clear();
+  }
+
+  function updateHomeBulkUI() {
+    const visible = getVisibleDecks();
+    const visibleIds = new Set(visible.map((d) => d.id));
+    for (const id of Array.from(selectedDeckIds)) {
+      if (!visibleIds.has(id)) selectedDeckIds.delete(id);
+    }
+    if (visible.length === 0 && bulkSelectMode) {
+      bulkSelectMode = false;
+      selectedDeckIds.clear();
+    }
+
+    const activeFolder = getFolderById(ctx.state.currentFolderId);
+    const homeBtn = $('btn-home-bulk-toggle');
+    const folderBtn = $('btn-folder-bulk-toggle');
+
+    if (homeBtn) {
+      homeBtn.classList.toggle('hidden', Boolean(activeFolder) || visible.length === 0);
+      homeBtn.textContent = bulkSelectMode ? '完了' : '選択';
+      homeBtn.classList.toggle('active', bulkSelectMode);
+    }
+    if (folderBtn) {
+      folderBtn.classList.toggle('hidden', !activeFolder || visible.length === 0);
+      folderBtn.textContent = bulkSelectMode ? '完了' : '選択';
+      folderBtn.classList.toggle('active', bulkSelectMode);
+    }
+
+    const bar = $('home-bulk-bar');
+    const countLabel = $('home-bulk-selected');
+    const selectAllBtn = $('btn-home-bulk-select-all');
+    const moveBtn = $('btn-home-bulk-move');
+    const delBtn = $('btn-home-bulk-del');
+
+    if (bar) bar.classList.toggle('hidden', !bulkSelectMode || visible.length === 0);
+    const n = selectedDeckIds.size;
+    if (countLabel) countLabel.textContent = `${n}冊選択`;
+    if (selectAllBtn) {
+      const allSelected = visible.length > 0 && visible.every((d) => selectedDeckIds.has(d.id));
+      selectAllBtn.textContent = allSelected ? '全解除' : '全選択';
+    }
+    if (moveBtn) moveBtn.disabled = n === 0;
+    if (delBtn) delBtn.disabled = n === 0;
+  }
+
+  async function executeHomeBulkDelete() {
+    const visibleIds = new Set(getVisibleDecks().map((d) => d.id));
+    const targetIds = new Set(Array.from(selectedDeckIds).filter((id) => visibleIds.has(id)));
+    if (targetIds.size === 0) return;
+
+    const allDecks = ctx.appData.decks || [];
+    if (targetIds.size >= allDecks.length) {
+      await showAlert('削除できません', '最後の1冊は残す必要があります。すべての単語帳を一度に削除することはできません。');
+      return;
+    }
+
+    const targets = allDecks.filter((d) => targetIds.has(d.id));
+    const totalCards = targets.reduce((sum, d) => sum + (d.cards?.length || 0), 0);
+    const ok = await showConfirm(
+      `${targets.length}冊の単語帳を削除しますか？`,
+      `計${totalCards}問と学習履歴が削除されます。`,
+      { confirmLabel: '削除', danger: true }
+    );
+    if (!ok) return;
+
+    const removedEntries = [];
+    const prevActiveId = ctx.appData.activeDeckId;
+    allDecks.forEach((d, idx) => {
+      if (targetIds.has(d.id)) removedEntries.push({ idx, deck: d });
+    });
+
+    ctx.appData.decks = allDecks.filter((d) => !targetIds.has(d.id));
+    removedEntries.forEach(({ deck }) => clearAllSavedSessionsForDeck(ctx.appData, deck.id));
+
+    if (targetIds.has(ctx.appData.activeDeckId) && ctx.appData.decks.length > 0) {
+      ctx.appData.activeDeckId = ctx.appData.decks[0].id;
+    }
+
+    exitBulkSelectMode();
+    ctx.save();
+    render();
+    ctx.haptic(14);
+
+    showToast(`${removedEntries.length}冊の単語帳を削除しました`, {
+      actionLabel: '元に戻す',
+      duration: 5000,
+      onAction: () => {
+        removedEntries.forEach(({ idx, deck }) => {
+          ctx.appData.decks.splice(Math.min(idx, ctx.appData.decks.length), 0, deck);
+        });
+        if (prevActiveId && ctx.appData.decks.some((d) => d.id === prevActiveId)) {
+          ctx.appData.activeDeckId = prevActiveId;
+        }
+        ctx.save();
+        render();
+      }
+    });
   }
 
   function moveDeckToFolder(deckId, targetFolderId) {
@@ -189,20 +301,28 @@ export function createHomeView(ctx) {
     const weak = deck.cards.filter((c) => c.wrongCount > c.correctCount || c.pinned).length;
     const pct = total > 0 ? Math.round((mastered / total) * 100) : 0;
 
+    const dragAllowed = canDrag && !bulkSelectMode;
+    const isSelected = bulkSelectMode && selectedDeckIds.has(deck.id);
+
     const cardEl = document.createElement('div');
-    cardEl.className = 'deck-card' + (canDrag ? ' draggable-enabled' : '');
-    cardEl.setAttribute('draggable', canDrag ? 'true' : 'false');
+    cardEl.className = 'deck-card'
+      + (dragAllowed ? ' draggable-enabled' : '')
+      + (isSelected ? ' is-selected' : '');
+    cardEl.setAttribute('draggable', dragAllowed ? 'true' : 'false');
     cardEl.dataset.deckId = deck.id;
     cardEl.innerHTML = `
       <div class="deck-card-top">
         <div class="deck-card-title-wrap">
-          ${canDrag ? '<span class="deck-drag-handle" title="ドラッグしてフォルダ移動" aria-hidden="true">⋮⋮</span>' : ''}
+          ${bulkSelectMode ? `<input type="checkbox" class="home-bulk-chk" ${isSelected ? 'checked' : ''} aria-label="選択">` : ''}
+          ${dragAllowed ? '<span class="deck-drag-handle" title="ドラッグしてフォルダ移動" aria-hidden="true">⋮⋮</span>' : ''}
           <div class="deck-card-title">${escapeHtml(deck.title)}</div>
         </div>
         <div class="deck-card-right-tools">
           <span class="deck-card-count">${total}問</span>
-          <button type="button" class="deck-tool-btn deck-move-btn" title="フォルダ移動" aria-label="フォルダ移動">${ICONS.folder}</button>
-          <button type="button" class="deck-play-btn" title="すぐ学習" aria-label="すぐ学習">${ICONS.play}</button>
+          ${bulkSelectMode ? '' : `
+            <button type="button" class="deck-tool-btn deck-move-btn" title="フォルダ移動" aria-label="フォルダ移動">${ICONS.folder}</button>
+            <button type="button" class="deck-play-btn" title="すぐ学習" aria-label="すぐ学習">${ICONS.play}</button>
+          `}
         </div>
       </div>
       <div class="progress-slim">
@@ -214,7 +334,33 @@ export function createHomeView(ctx) {
       </div>
     `;
 
-    if (canDrag) {
+    if (bulkSelectMode) {
+      const toggleSelect = (nextChecked) => {
+        const checked = typeof nextChecked === 'boolean' ? nextChecked : !selectedDeckIds.has(deck.id);
+        if (checked) selectedDeckIds.add(deck.id);
+        else selectedDeckIds.delete(deck.id);
+        const chk = cardEl.querySelector('.home-bulk-chk');
+        if (chk) chk.checked = checked;
+        cardEl.classList.toggle('is-selected', checked);
+        updateHomeBulkUI();
+      };
+
+      const chk = cardEl.querySelector('.home-bulk-chk');
+      chk?.addEventListener('click', (e) => e.stopPropagation());
+      chk?.addEventListener('change', (e) => {
+        ctx.haptic(6);
+        toggleSelect(e.target.checked);
+      });
+
+      cardEl.addEventListener('click', () => {
+        ctx.haptic(6);
+        toggleSelect();
+      });
+
+      return cardEl;
+    }
+
+    if (dragAllowed) {
       // Desktop HTML5 Drag & Drop
       cardEl.addEventListener('dragstart', (e) => {
         draggingDeckId = deck.id;
@@ -277,6 +423,7 @@ export function createHomeView(ctx) {
     const createRow = $('home-create-row');
     if (!folderList || !deckList) return;
     updateDedupeBadge();
+    updateHomeBulkUI();
 
     folderList.innerHTML = '';
     deckList.innerHTML = '';
@@ -375,32 +522,40 @@ export function createHomeView(ctx) {
 
   function show(folderId = ctx.state.currentFolderId) {
     ctx.state.currentFolderId = folderId && getFolderById(folderId) ? folderId : null;
+    exitBulkSelectMode();
     $('view-study')?.classList.add('hidden');
     $('view-deck')?.classList.add('hidden');
     $('view-home')?.classList.remove('hidden');
     render();
   }
 
-  function openFolderMoveModal(deckId) {
-    const deck = ctx.appData.decks.find((d) => d.id === deckId);
-    if (!deck) return;
-    movingDeckId = deck.id;
-    $('move-modal-deck-name').textContent = `対象：${deck.title}`;
-    renderFolderMoveChoices(deck);
+  function openFolderMoveModal(deckIdsOrSingle) {
+    const idList = Array.isArray(deckIdsOrSingle) ? deckIdsOrSingle : [deckIdsOrSingle];
+    const idSet = new Set(idList.filter(Boolean));
+    const targets = (ctx.appData.decks || []).filter((d) => idSet.has(d.id));
+    if (targets.length === 0) return;
+
+    movingDeckIds = targets.map((d) => d.id);
+    $('move-modal-deck-name').textContent = targets.length === 1
+      ? `対象：${targets[0].title}`
+      : `対象：${targets.length}冊の単語帳`;
+    renderFolderMoveChoices(targets);
     $('folder-move-modal').classList.remove('hidden');
   }
 
   function closeFolderMoveModal() {
-    movingDeckId = null;
+    movingDeckIds = [];
     $('folder-move-modal')?.classList.add('hidden');
   }
 
-  function renderFolderMoveChoices(deck) {
+  function renderFolderMoveChoices(targets) {
     const list = $('folder-move-list');
     if (!list) return;
     list.innerHTML = '';
 
-    const currentFid = deck.folderId && getFolderById(deck.folderId) ? deck.folderId : '';
+    const normalizedFids = targets.map((d) => (d.folderId && getFolderById(d.folderId) ? d.folderId : ''));
+    const allSame = normalizedFids.every((fid) => fid === normalizedFids[0]);
+    const commonFid = allSame ? normalizedFids[0] : null;
 
     const addRow = (fid, label, isSelected) => {
       const btn = document.createElement('button');
@@ -408,19 +563,25 @@ export function createHomeView(ctx) {
       btn.className = 'folder-choice-item' + (isSelected ? ' active' : '');
       btn.innerHTML = `<span>${escapeHtml(label)}</span><span>${isSelected ? ICONS.check : ''}</span>`;
       btn.addEventListener('click', () => {
-        deck.folderId = fid;
+        targets.forEach((d) => { d.folderId = fid; });
+        const movedCount = targets.length;
+        if (bulkSelectMode) exitBulkSelectMode();
         ctx.save();
         ctx.haptic(10);
         closeFolderMoveModal();
         if (!$('view-home').classList.contains('hidden')) render();
-        showToast('フォルダを移動しました');
+        if (movedCount === 1) {
+          showToast('フォルダを移動しました');
+        } else {
+          showToast(fid ? `${movedCount}冊を「${label}」へ移動しました` : `${movedCount}冊をトップ一覧へ移動しました`);
+        }
       });
       list.appendChild(btn);
     };
 
-    addRow('', 'フォルダなし（トップ一覧）', currentFid === '');
+    addRow('', 'フォルダなし（トップ一覧）', commonFid === '');
     (ctx.appData.folders || []).forEach((f) => {
-      addRow(f.id, f.name, currentFid === f.id);
+      addRow(f.id, f.name, commonFid === f.id);
     });
   }
 
@@ -821,18 +982,21 @@ export function createHomeView(ctx) {
     });
 
     $('btn-move-create-folder')?.addEventListener('click', async () => {
-      const deck = ctx.appData.decks.find((d) => d.id === movingDeckId);
-      if (!deck) return;
+      const idSet = new Set(movingDeckIds);
+      const targets = (ctx.appData.decks || []).filter((d) => idSet.has(d.id));
+      if (targets.length === 0) return;
       const name = await showPrompt('新しいフォルダの名前', '', { confirmLabel: '作成して移動' });
       if (!name || !name.trim()) return;
       const newFolder = { id: uid('folder'), name: name.trim() };
       ctx.appData.folders.push(newFolder);
-      deck.folderId = newFolder.id;
+      targets.forEach((d) => { d.folderId = newFolder.id; });
+      const movedCount = targets.length;
+      if (bulkSelectMode) exitBulkSelectMode();
       ctx.save();
       ctx.haptic(10);
       closeFolderMoveModal();
       if (!$('view-home').classList.contains('hidden')) render();
-      showToast(`「${newFolder.name}」へ移動しました`);
+      showToast(movedCount > 1 ? `${movedCount}冊を「${newFolder.name}」へ移動しました` : `「${newFolder.name}」へ移動しました`);
     });
 
     $('btn-move-cancel')?.addEventListener('click', closeFolderMoveModal);
@@ -930,6 +1094,34 @@ export function createHomeView(ctx) {
         testTimer: folderTestCfg.timer
       });
     });
+
+    const toggleHomeBulkMode = () => {
+      bulkSelectMode = !bulkSelectMode;
+      if (!bulkSelectMode) selectedDeckIds.clear();
+      ctx.haptic(8);
+      render();
+    };
+    $('btn-home-bulk-toggle')?.addEventListener('click', toggleHomeBulkMode);
+    $('btn-folder-bulk-toggle')?.addEventListener('click', toggleHomeBulkMode);
+
+    $('btn-home-bulk-select-all')?.addEventListener('click', () => {
+      const visible = getVisibleDecks();
+      const allSelected = visible.length > 0 && visible.every((d) => selectedDeckIds.has(d.id));
+      if (allSelected) visible.forEach((d) => selectedDeckIds.delete(d.id));
+      else visible.forEach((d) => selectedDeckIds.add(d.id));
+      ctx.haptic(8);
+      render();
+    });
+
+    $('btn-home-bulk-move')?.addEventListener('click', () => {
+      const visibleIds = new Set(getVisibleDecks().map((d) => d.id));
+      const ids = Array.from(selectedDeckIds).filter((id) => visibleIds.has(id));
+      if (ids.length === 0) return;
+      ctx.haptic(10);
+      openFolderMoveModal(ids);
+    });
+
+    $('btn-home-bulk-del')?.addEventListener('click', executeHomeBulkDelete);
 
     $('btn-home-dedupe')?.addEventListener('click', () => {
       ctx.haptic(8);

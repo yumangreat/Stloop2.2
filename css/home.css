@@ -71,6 +71,10 @@
 }
 
 .home-hero {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
   padding: 2px 2px 0;
 }
 
@@ -587,4 +591,51 @@
 .solid-action-btn.danger-solid:disabled {
   opacity: 0.45;
   pointer-events: none;
+}
+
+/* ==================== ホーム単語帳 複数選択（まとめて移動・削除） ==================== */
+.folder-nav-bar .sub-header-tools {
+  align-items: center;
+}
+
+.home-bulk-bar {
+  position: sticky;
+  top: 8px;
+  z-index: 15;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 9px 12px;
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  border: 1.5px solid var(--brand);
+  box-shadow: var(--shadow-md);
+}
+
+.home-bulk-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.home-bulk-bar button:disabled {
+  opacity: 0.45;
+  pointer-events: none;
+}
+
+.home-bulk-chk {
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  accent-color: var(--brand);
+  flex-shrink: 0;
+  cursor: pointer;
+}
+
+.deck-card.is-selected {
+  border-color: var(--brand);
+  background: var(--brand-soft);
 }
