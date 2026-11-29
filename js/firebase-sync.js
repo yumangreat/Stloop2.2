@@ -167,6 +167,8 @@ export function buildCloudPayload(appData) {
       unorderedDelimiters: appData.unorderedDelimiters || '',
       preferences: appData.preferences || {},
       studyLog: appData.studyLog || {},
+      savedSessions: appData.savedSessions || {},
+      activeStudy: appData.activeStudy || null,
       folders: appData.folders || [],
       decks: cleanDecks
     }

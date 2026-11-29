@@ -51,6 +51,8 @@ export function defaultPreferences() {
     shuffle: false,
     redsheet: 'mark', // 'hide' | 'mark' | 'plain'
     questionTimerSec: 0, // 0 (OFF) or 1..300 sec
+    autoListen: false,
+    autoListenLoop: true,
     testCount: '10',       // 'ALL' or positive integer string
     testGrading: 'instant',// 'instant' | 'batch'
     testTimer: false
@@ -180,6 +182,8 @@ function hydrateData(parsed) {
   prefs.redsheet = normalizeRedsheetMode(prefs.redsheet);
   const qt = Math.round(Number(prefs.questionTimerSec || 0));
   prefs.questionTimerSec = Number.isFinite(qt) && qt > 0 ? Math.min(300, qt) : 0;
+  prefs.autoListen = Boolean(prefs.autoListen);
+  prefs.autoListenLoop = prefs.autoListenLoop !== false;
   prefs.testCount = normalizeTestCount(prefs.testCount);
   if (!['instant', 'batch'].includes(prefs.testGrading)) prefs.testGrading = 'instant';
 
@@ -246,8 +250,8 @@ export function replaceAppDataInPlace(target, incomingRaw, cloudUpdatedAt = Date
   target.preferences = hydrated.preferences;
   target.studyLog = hydrated.studyLog;
   target.updatedAt = Number(cloudUpdatedAt || Date.now());
-  target.savedSessions = {};
-  target.activeStudy = null;
+  target.savedSessions = hydrated.savedSessions || {};
+  target.activeStudy = hydrated.activeStudy || null;
 }
 
 function migrateLegacyData() {
