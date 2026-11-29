@@ -14,6 +14,7 @@ import {
   generateSampleCsvText,
   generateFullBackupCsvText,
   generateFullBackupJsonText,
+  generateDeckBackupJsonText,
   downloadTextFile
 } from '../backup.js';
 import {
@@ -138,6 +139,12 @@ export function createDeckView(ctx) {
     if (qTimerCustom && document.activeElement !== qTimerCustom) {
       qTimerCustom.value = isCustomActive && qTimerNum > 0 ? String(qTimerNum) : '';
     }
+
+    const autoListenEl = $('opt-auto-listen');
+    if (autoListenEl) autoListenEl.checked = Boolean(s.autoListen);
+    const autoListenLoopEl = $('opt-auto-listen-loop');
+    if (autoListenLoopEl) autoListenLoopEl.checked = s.autoListenLoop !== false;
+    $('row-opt-auto-listen-loop')?.classList.toggle('hidden', !s.autoListen);
 
     syncUnorderedOptionUI();
   }
@@ -745,6 +752,19 @@ export function createDeckView(ctx) {
       ctx.savePreferences();
     });
 
+    $('opt-auto-listen')?.addEventListener('change', (e) => {
+      ctx.settings.autoListen = e.target.checked;
+      ctx.savePreferences();
+      ctx.haptic(8);
+      syncControlsFromSettings();
+    });
+
+    $('opt-auto-listen-loop')?.addEventListener('change', (e) => {
+      ctx.settings.autoListenLoop = e.target.checked;
+      ctx.savePreferences();
+      ctx.haptic(8);
+    });
+
     $('opt-reverse')?.addEventListener('change', (e) => {
       ctx.settings.reverse = e.target.checked;
       ctx.savePreferences();
@@ -902,6 +922,20 @@ export function createDeckView(ctx) {
       return imgMap;
     };
 
+    $('btn-export-deck-json')?.addEventListener('click', async () => {
+      const deck = ctx.getActiveDeck();
+      if (!deck) return;
+      const dateStr = new Date().toISOString().slice(0, 10);
+      const safeTitle = String(deck.title || 'deck').replace(/[\\/:*?"<>|]/g, '_').trim() || 'deck';
+      const imgMap = await appendBackImagesToMap([deck], await exportImageMap([deck]));
+      downloadTextFile(
+        generateDeckBackupJsonText(ctx.appData, [deck], imgMap),
+        `${safeTitle}_${dateStr}.json`,
+        'application/json;charset=utf-8'
+      );
+      showToast(`「${deck.title}」のJSONバックアップを保存しました`);
+    });
+
     $('btn-export-json')?.addEventListener('click', async () => {
       const dateStr = new Date().toISOString().slice(0, 10);
       const imgMap = await appendBackImagesToMap(ctx.appData.decks, await exportImageMap(ctx.appData.decks));
@@ -910,7 +944,7 @@ export function createDeckView(ctx) {
         `StudyLoop_backup_${dateStr}.json`,
         'application/json;charset=utf-8'
       );
-      showToast('JSONバックアップを保存しました');
+      showToast('全単語帳のJSONバックアップを保存しました');
     });
 
     $('import-csv-file')?.addEventListener('change', async (e) => {

@@ -221,6 +221,26 @@ export function generateFullBackupJsonText(appData, imageMap = {}) {
   return JSON.stringify(payload, null, 2);
 }
 
+export function generateDeckBackupJsonText(appData, decksInput, imageMap = {}) {
+  const targetDecks = (Array.isArray(decksInput) ? decksInput : [decksInput]).filter(Boolean);
+  const usedFolderIds = new Set(targetDecks.map((d) => d.folderId).filter(Boolean));
+  const folders = (appData?.folders || []).filter((f) => f && usedFolderIds.has(f.id));
+
+  const payload = {
+    format: 'studyloop_backup_v2',
+    scope: 'partial',
+    exportedAt: new Date().toISOString(),
+    data: {
+      unorderedEnabled: appData?.unorderedEnabled !== false,
+      unorderedDelimiters: appData?.unorderedDelimiters || '',
+      folders,
+      decks: targetDecks
+    },
+    images: imageMap
+  };
+  return JSON.stringify(payload, null, 2);
+}
+
 export function parseBackupJson(rawText) {
   try {
     const parsed = JSON.parse(rawText);

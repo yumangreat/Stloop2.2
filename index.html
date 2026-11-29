@@ -89,6 +89,7 @@
       <span id="home-bulk-selected" class="muted-small" style="font-weight: 700;">0冊選択</span>
       <div class="home-bulk-actions">
         <button type="button" id="btn-home-bulk-select-all" class="mini-link-btn">全選択</button>
+        <button type="button" id="btn-home-bulk-json" class="mini-link-btn">JSON保存</button>
         <button type="button" id="btn-home-bulk-move" class="mini-link-btn">フォルダ移動</button>
         <button type="button" id="btn-home-bulk-del" class="mini-link-btn danger-link">削除</button>
       </div>
@@ -300,6 +301,14 @@
           </div>
 
           <div class="switch-list">
+            <label class="switch-row" for="opt-auto-listen">
+              <span class="switch-title">音声聞き流し（◯×なしで自動送り）</span>
+              <input type="checkbox" id="opt-auto-listen" class="ios-switch">
+            </label>
+            <label class="switch-row hidden" id="row-opt-auto-listen-loop" for="opt-auto-listen-loop">
+              <span class="switch-title">最後まで行ったら最初から繰り返す</span>
+              <input type="checkbox" id="opt-auto-listen-loop" class="ios-switch" checked>
+            </label>
             <div class="switch-col-block">
               <label class="switch-row bare" for="opt-unordered">
                 <span class="switch-title">赤文字入力の順不同を許容</span>
@@ -362,11 +371,15 @@
           <button type="button" id="btn-download-sample-csv" class="mini-link-btn">見本CSV</button>
         </div>
 
+        <label class="solid-action-btn primary file-trigger" style="width: 100%;">
+          CSV / JSON 読込
+          <input type="file" id="import-csv-file" accept=".csv,.json,text/csv,application/json" hidden>
+        </label>
+
         <div class="grid-2">
-          <label class="solid-action-btn primary file-trigger">
-            CSV / JSON 読込
-            <input type="file" id="import-csv-file" accept=".csv,.json,text/csv,application/json" hidden>
-          </label>
+          <button type="button" id="btn-export-deck-json" class="solid-action-btn">
+            この単語帳をJSON
+          </button>
           <button type="button" id="btn-export-csv" class="solid-action-btn">
             この単語帳をCSV
           </button>
@@ -374,10 +387,10 @@
 
         <div class="grid-2">
           <button type="button" id="btn-export-json" class="outline-full-btn">
-            完全バックアップ (JSON)
+            全単語帳をJSON
           </button>
           <button type="button" id="btn-export-all-csv" class="outline-full-btn">
-            全単語帳をCSV保存
+            全単語帳をCSV
           </button>
         </div>
 
@@ -484,6 +497,7 @@
         <span id="study-timer-pill" class="timer-pill hidden">00:00</span>
 
         <div class="study-tools">
+          <button type="button" id="btn-study-autoplay" class="study-autoplay-btn hidden" title="聞き流しの一時停止・再開">一時停止</button>
           <button type="button" id="btn-study-focus" class="study-focus-btn" title="集中タイマー・BGM">
             <span id="study-focus-label">集中</span>
           </button>

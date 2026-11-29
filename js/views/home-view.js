@@ -5,7 +5,8 @@ import { getFilteredCards, clearAllSavedSessionsForDeck } from '../study-engine.
 import {
   downloadTextFile,
   generateFullBackupCsvText,
-  generateFullBackupJsonText
+  generateFullBackupJsonText,
+  generateDeckBackupJsonText
 } from '../backup.js';
 import { exportImageMap, getImageUrl } from '../image-db.js';
 import { showAlert, showPrompt, showConfirm, showChoiceDialog, showToast } from './modal.js';
@@ -80,6 +81,7 @@ export function createHomeView(ctx) {
     const bar = $('home-bulk-bar');
     const countLabel = $('home-bulk-selected');
     const selectAllBtn = $('btn-home-bulk-select-all');
+    const jsonBtn = $('btn-home-bulk-json');
     const moveBtn = $('btn-home-bulk-move');
     const delBtn = $('btn-home-bulk-del');
 
@@ -90,6 +92,7 @@ export function createHomeView(ctx) {
       const allSelected = visible.length > 0 && visible.every((d) => selectedDeckIds.has(d.id));
       selectAllBtn.textContent = allSelected ? '全解除' : '全選択';
     }
+    if (jsonBtn) jsonBtn.disabled = n === 0;
     if (moveBtn) moveBtn.disabled = n === 0;
     if (delBtn) delBtn.disabled = n === 0;
   }
@@ -1004,6 +1007,32 @@ export function createHomeView(ctx) {
       if (e.target === $('folder-move-modal')) closeFolderMoveModal();
     });
 
+    const collectDeckImagesMap = async (decks) => {
+      const imgMap = await exportImageMap(decks);
+      for (const d of decks || []) {
+        for (const c of d.cards || []) {
+          if (!c.backImage || imgMap[c.backImage]) continue;
+          try {
+            const url = await getImageUrl(c.backImage);
+            if (!url) continue;
+            if (url.startsWith('data:image/')) {
+              imgMap[c.backImage] = url;
+            } else {
+              const blob = await fetch(url).then((r) => r.blob());
+              const dataUrl = await new Promise((resolve, reject) => {
+                const fr = new FileReader();
+                fr.onload = () => resolve(String(fr.result || ''));
+                fr.onerror = () => reject(fr.error);
+                fr.readAsDataURL(blob);
+              });
+              if (dataUrl.startsWith('data:image/')) imgMap[c.backImage] = dataUrl;
+            }
+          } catch (_) {}
+        }
+      }
+      return imgMap;
+    };
+
     $('btn-home-export')?.addEventListener('click', async () => {
       const choice = await showChoiceDialog(
         'バックアップ形式を選択',
@@ -1015,28 +1044,7 @@ export function createHomeView(ctx) {
       );
       const dateStr = new Date().toISOString().slice(0, 10);
       if (choice === 'json') {
-        const imgMap = await exportImageMap(ctx.appData.decks);
-        for (const d of ctx.appData.decks || []) {
-          for (const c of d.cards || []) {
-            if (!c.backImage || imgMap[c.backImage]) continue;
-            try {
-              const url = await getImageUrl(c.backImage);
-              if (!url) continue;
-              if (url.startsWith('data:image/')) {
-                imgMap[c.backImage] = url;
-              } else {
-                const blob = await fetch(url).then((r) => r.blob());
-                const dataUrl = await new Promise((resolve, reject) => {
-                  const fr = new FileReader();
-                  fr.onload = () => resolve(String(fr.result || ''));
-                  fr.onerror = () => reject(fr.error);
-                  fr.readAsDataURL(blob);
-                });
-                if (dataUrl.startsWith('data:image/')) imgMap[c.backImage] = dataUrl;
-              }
-            } catch (_) {}
-          }
-        }
+        const imgMap = await collectDeckImagesMap(ctx.appData.decks);
         const json = generateFullBackupJsonText(ctx.appData, imgMap);
         downloadTextFile(json, `StudyLoop_backup_${dateStr}.json`, 'application/json;charset=utf-8');
         showToast('JSONバックアップを保存しました');
@@ -1111,6 +1119,25 @@ export function createHomeView(ctx) {
       else visible.forEach((d) => selectedDeckIds.add(d.id));
       ctx.haptic(8);
       render();
+    });
+
+    $('btn-home-bulk-json')?.addEventListener('click', async () => {
+      const visible = getVisibleDecks();
+      const targets = visible.filter((d) => selectedDeckIds.has(d.id));
+      if (targets.length === 0) return;
+      const dateStr = new Date().toISOString().slice(0, 10);
+      const imgMap = await collectDeckImagesMap(targets);
+      const json = generateDeckBackupJsonText(ctx.appData, targets, imgMap);
+      const filename = targets.length === 1
+        ? `${(String(targets[0].title || 'deck').replace(/[\\/:*?"<>|]/g, '_').trim() || 'deck')}_${dateStr}.json`
+        : `StudyLoop_${targets.length}冊_${dateStr}.json`;
+      downloadTextFile(json, filename, 'application/json;charset=utf-8');
+      ctx.haptic(10);
+      showToast(
+        targets.length === 1
+          ? `「${targets[0].title}」のJSONバックアップを保存しました`
+          : `選択した ${targets.length}冊のJSONバックアップを保存しました`
+      );
     });
 
     $('btn-home-bulk-move')?.addEventListener('click', () => {
