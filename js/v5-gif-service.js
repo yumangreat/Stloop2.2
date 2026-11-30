@@ -1,16 +1,58 @@
-import { doc, setDoc, onSnapshot } from 'https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js';
+import { doc, onSnapshot, setDoc } from 'https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js';
 import { db } from './firebase-sync.js';
 import { uploadRawFileToCloudinary, isRemoteImageUrl } from './cloudinary-service.js';
 
-const LOCAL_FAV_KEY = 'studyloop_v5_personal_gifs_v1';
-const GAS_OVERRIDE_KEY = 'studyloop_v5_gas_url_v1';
-const SEARCH_CACHE_PREFIX = 'studyloop_v5_gif_cache_';
-const MAX_PERSONAL_GIFS = 120;
+export const QUICK_GIF_TAGS = [
+  '応援', '勉強', '草', '猫', 'いいね', 'お疲れ', '眠い', '拍手', 'すごい', '焦る', '犬', '休憩'
+];
+
+const LOCAL_GIFS_KEY = 'studyloop_v5_personal_gifs_v1';
+const GAS_OVERRIDE_KEY = 'studyloop_v5_gas_override_url_v1';
+const SEARCH_CACHE_PREFIX = 'studyloop_v6_gif_search_';
+
+const JA_TO_EN_GIF_MAP = [
+  ['勉強', 'study'], ['べんきょう', 'study'], ['自習', 'studying'], ['テスト', 'exam'],
+  ['試験', 'exam'], ['受験', 'study hard'], ['暗記', 'memorize'], ['宿題', 'homework'],
+  ['集中', 'focus working'], ['頑張れ', 'good luck cheer'], ['がんばれ', 'good luck cheer'],
+  ['応援', 'cheering'], ['ファイト', 'you got this'], ['お疲れ', 'good job'], ['おつかれ', 'good job'],
+  ['ありがとう', 'thank you'], ['感謝', 'thank you'], ['おめでとう', 'congratulations'],
+  ['すごい', 'amazing'], ['神', 'amazing'], ['天才', 'genius'], ['最高', 'awesome'],
+  ['いいね', 'thumbs up'], ['ナイス', 'nice'], ['了解', 'ok'], ['りょ', 'ok'],
+  ['拍手', 'clap'], ['パチパチ', 'applause'], ['草', 'lol funny'], ['www', 'laughing'],
+  ['ワロタ', 'laughing'], ['笑', 'laugh'], ['爆笑', 'lmao'], ['面白い', 'funny'],
+  ['猫', 'cat'], ['ねこ', 'cat'], ['ネコ', 'cat'], ['ぬこ', 'cat'],
+  ['犬', 'dog'], ['いぬ', 'dog'], ['イヌ', 'dog'], ['柴犬', 'shiba inu'],
+  ['うさぎ', 'bunny'], ['パンダ', 'panda'], ['鳥', 'bird'], ['ペンギン', 'penguin'],
+  ['ハムスター', 'hamster'], ['カワウソ', 'otter'], ['くま', 'bear'], ['魚', 'fish'],
+  ['眠い', 'sleepy'], ['ねむい', 'sleepy'], ['寝る', 'sleep'], ['おやすみ', 'good night'],
+  ['おはよう', 'good morning'], ['疲れた', 'tired'], ['つかれた', 'tired'],
+  ['休憩', 'coffee break'], ['コーヒー', 'coffee'], ['ご飯', 'food eating'], ['お腹すいた', 'hungry'],
+  ['ラーメン', 'ramen'], ['カレー', 'curry'], ['スイーツ', 'cake'], ['お茶', 'tea'],
+  ['泣く', 'crying'], ['泣き', 'crying'], ['悲しい', 'sad'], ['ぴえん', 'sad crying'],
+  ['無理', 'give up'], ['終わった', 'exhausted fail'], ['オワタ', 'fail'], ['絶望', 'despair'],
+  ['焦る', 'panic'], ['やばい', 'shocked'], ['驚き', 'shocked'], ['びっくり', 'surprised'],
+  ['怒る', 'angry'], ['イライラ', 'frustrated'], ['嬉しい', 'happy'], ['うれしい', 'happy'],
+  ['楽しい', 'happy fun'], ['やった', 'celebrate'], ['勝利', 'victory'], ['優勝', 'winner'],
+  ['ハート', 'heart'], ['好き', 'love'], ['かわいい', 'cute'], ['可愛い', 'cute'],
+  ['かっこいい', 'cool'], ['ダンス', 'dance'], ['踊る', 'dance'], ['音楽', 'music'],
+  ['ノリノリ', 'vibing'], ['ゲーム', 'gaming'], ['マイクラ', 'minecraft'], ['アニメ', 'anime'],
+  ['爆発', 'explosion'], ['炎', 'fire'], ['燃える', 'fire'], ['キラキラ', 'sparkle'],
+  ['雨', 'rain'], ['雪', 'snow'], ['桜', 'sakura'], ['夏', 'summer'],
+  ['冬', 'winter'], ['花火', 'fireworks'], ['クリスマス', 'christmas'], ['正月', 'new year'],
+  ['誕生日', 'birthday'], ['バイバイ', 'bye'], ['またね', 'bye'], ['よろしく', 'hello'],
+  ['こんにちは', 'hello'], ['こんばんは', 'hello'], ['ごめん', 'sorry'], ['謝る', 'sorry'],
+  ['お願い', 'please'], ['助けて', 'help'], ['質問', 'question'], ['考える', 'thinking'],
+  ['なるほど', 'nodding'], ['わかる', 'agree'], ['それな', 'agree'], ['マジ', 'shocked'],
+  ['えっ', 'confused'], ['はてな', 'confused'], ['待つ', 'waiting'], ['急いで', 'hurry'],
+  ['走る', 'running'], ['逃げる', 'run away'], ['パンチ', 'punch'], ['キック', 'kick'],
+  ['ハイタッチ', 'high five'], ['乾杯', 'cheers'], ['グッド', 'good'],
+  ['ダメ', 'no'], ['やめて', 'stop'], ['見て', 'look'], ['監視', 'watching'],
+  ['静か', 'quiet'], ['数学', 'math'], ['英語', 'english'], ['科学', 'science'],
+  ['化学', 'chemistry'], ['物理', 'physics'], ['歴史', 'history'], ['本', 'book']
+];
 
 let cachedGasUrl = null;
 const memGifSearchCache = new Map();
-
-export const QUICK_GIF_TAGS = ['応援', '勉強', '草', '猫', 'お疲れ', 'ありがとう', '眠い', '神', '拍手', '焦る'];
 
 export function loadGasOverrideUrl() {
   try {
@@ -21,11 +63,11 @@ export function loadGasOverrideUrl() {
 }
 
 export function saveGasOverrideUrl(url) {
+  const clean = String(url || '').trim();
+  cachedGasUrl = null;
   try {
-    const clean = String(url || '').trim();
     if (clean) localStorage.setItem(GAS_OVERRIDE_KEY, clean);
     else localStorage.removeItem(GAS_OVERRIDE_KEY);
-    cachedGasUrl = null;
   } catch (_) {}
 }
 
@@ -82,136 +124,152 @@ export async function resolveGasUrl() {
 }
 
 export function extractGifUrlFromText(rawText) {
-  const txt = String(rawText || '').trim();
-  if (!txt) return '';
-  if (txt.startsWith('[GIF]')) {
-    const u = txt.slice(5).trim();
-    return isRemoteImageUrl(u) ? u : '';
-  }
-  if (/^https?:\/\/\S+$/i.test(txt)) {
-    if (
-      /\.gif(\?.*)?$/i.test(txt) ||
-      /media\d*\.giphy\.com\//i.test(txt) ||
-      /media\.tenor\.com\//i.test(txt) ||
-      (/res\.cloudinary\.com\//i.test(txt) && /\.gif/i.test(txt))
-    ) {
-      return txt;
-    }
-  }
+  const s = String(rawText || '').trim();
+  if (!s) return '';
+  const tagMatch = s.match(/^\[GIF\]\s*(https?:\/\/\S+)$/i);
+  if (tagMatch && isRemoteImageUrl(tagMatch[1])) return tagMatch[1];
+  if (/^https?:\/\/\S+\.(?:gif|webp)(?:\?\S*)?$/i.test(s)) return s;
+  if (/^https?:\/\/media\d*\.giphy\.com\/media\/\S+$/i.test(s)) return s;
   return '';
 }
 
 export function formatGifMessagePayload(url) {
-  return `[GIF]${String(url || '').trim()}`;
-}
-
-function normalizeGifEntry(raw) {
-  if (!raw || typeof raw !== 'object') return null;
-  const url = String(raw.url || '').trim();
-  if (!isRemoteImageUrl(url)) return null;
-  return {
-    id: String(raw.id || `gif_${Math.random().toString(36).slice(2, 9)}`),
-    url,
-    previewUrl: String(raw.previewUrl || url).trim(),
-    title: String(raw.title || '').trim().slice(0, 60),
-    savedAt: Number(raw.savedAt || Date.now())
-  };
+  return `[GIF] ${String(url || '').trim()}`;
 }
 
 export function loadLocalPersonalGifs() {
   try {
-    const raw = localStorage.getItem(LOCAL_FAV_KEY);
+    const raw = localStorage.getItem(LOCAL_GIFS_KEY);
     if (!raw) return [];
     const arr = JSON.parse(raw);
-    if (!Array.isArray(arr)) return [];
-    return arr.map(normalizeGifEntry).filter(Boolean);
+    return Array.isArray(arr) ? arr.filter((x) => x && isRemoteImageUrl(x.url)) : [];
   } catch (_) {
     return [];
   }
 }
 
-export function saveLocalPersonalGifs(list) {
+function saveLocalPersonalGifs(list) {
   try {
-    const clean = (list || []).map(normalizeGifEntry).filter(Boolean).slice(0, MAX_PERSONAL_GIFS);
-    localStorage.setItem(LOCAL_FAV_KEY, JSON.stringify(clean));
+    localStorage.setItem(LOCAL_GIFS_KEY, JSON.stringify((list || []).slice(0, 120)));
   } catch (_) {}
 }
 
-function getUserGifsDocRef(uid) {
-  return doc(db, 'users', uid, 'sync', 'gifs');
-}
-
 export function watchPersonalGifs(uid, onUpdate) {
-  if (!uid) {
-    onUpdate(loadLocalPersonalGifs());
-    return () => {};
-  }
+  const local = loadLocalPersonalGifs();
+  if (typeof onUpdate === 'function') onUpdate(local);
+  if (!uid) return () => {};
+
   return onSnapshot(
-    getUserGifsDocRef(uid),
+    doc(db, 'users', uid, 'sync', 'gifs'),
     (snap) => {
       if (snap.exists()) {
         const data = snap.data() || {};
-        const items = Array.isArray(data.items)
-          ? data.items.map(normalizeGifEntry).filter(Boolean)
-          : [];
-        saveLocalPersonalGifs(items);
-        onUpdate(items);
-      } else {
-        onUpdate(loadLocalPersonalGifs());
+        if (Array.isArray(data.items)) {
+          const clean = data.items.filter((x) => x && isRemoteImageUrl(x.url));
+          saveLocalPersonalGifs(clean);
+          if (typeof onUpdate === 'function') onUpdate(clean);
+        }
       }
     },
-    () => {
-      onUpdate(loadLocalPersonalGifs());
-    }
+    () => {}
   );
 }
 
-async function persistPersonalGifs(uid, list) {
-  const clean = (list || []).map(normalizeGifEntry).filter(Boolean).slice(0, MAX_PERSONAL_GIFS);
-  saveLocalPersonalGifs(clean);
+export async function togglePersonalGifFavorite(uid, currentList, gifObj) {
+  const url = String(gifObj?.url || '').trim();
+  if (!isRemoteImageUrl(url)) return { saved: false, list: currentList || [] };
+
+  const list = Array.isArray(currentList) ? [...currentList] : [];
+  const idx = list.findIndex((g) => g.url === url);
+  let saved = false;
+  if (idx >= 0) {
+    list.splice(idx, 1);
+    saved = false;
+  } else {
+    list.unshift({
+      id: String(gifObj.id || `gif_${Date.now()}`),
+      url,
+      previewUrl: String(gifObj.previewUrl || url),
+      title: String(gifObj.title || '').slice(0, 80),
+      addedAt: Date.now()
+    });
+    saved = true;
+  }
+
+  saveLocalPersonalGifs(list);
   if (uid) {
     try {
-      await setDoc(getUserGifsDocRef(uid), {
+      await setDoc(doc(db, 'users', uid, 'sync', 'gifs'), {
         updatedAt: Date.now(),
-        items: clean
+        items: list.slice(0, 120)
       });
     } catch (_) {}
   }
-  return clean;
-}
-
-export async function togglePersonalGifFavorite(uid, currentList, item) {
-  const url = String(item?.url || '').trim();
-  if (!isRemoteImageUrl(url)) return { saved: false, list: currentList || [] };
-  const base = Array.isArray(currentList) ? [...currentList] : loadLocalPersonalGifs();
-  const existsIdx = base.findIndex((g) => g.url === url);
-  if (existsIdx >= 0) {
-    base.splice(existsIdx, 1);
-    const next = await persistPersonalGifs(uid, base);
-    return { saved: false, list: next };
-  }
-  const entry = normalizeGifEntry({
-    id: `gif_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
-    url,
-    previewUrl: item.previewUrl || url,
-    title: item.title || '',
-    savedAt: Date.now()
-  });
-  const next = await persistPersonalGifs(uid, [entry, ...base]);
-  return { saved: true, list: next };
+  return { saved, list };
 }
 
 export async function uploadPersonalGifFile(file) {
-  if (!file) throw new Error('GIFファイルを選択してください');
-  if (file.size > 8 * 1024 * 1024) {
-    throw new Error('GIFファイルは 8MB 以下にしてください');
+  if (!file) throw new Error('ファイルが選択されていません');
+  return uploadRawFileToCloudinary(file);
+}
+
+export function translateGifQueryJaToEn(rawQuery) {
+  const q = String(rawQuery || '').trim();
+  if (!q) return '';
+  const hasJa = /[\u3040-\u30ff\u3400-\u9fff]/.test(q);
+  if (!hasJa) return q;
+
+  const lower = q.toLowerCase();
+  const matched = [];
+  for (const [ja, en] of JA_TO_EN_GIF_MAP) {
+    if (lower.includes(ja.toLowerCase())) {
+      matched.push(en);
+    }
   }
-  return await uploadRawFileToCloudinary(file, { isGif: true });
+  if (matched.length > 0) {
+    return Array.from(new Set(matched)).slice(0, 2).join(' ');
+  }
+  return q;
+}
+
+async function fetchGasGifQuery(gasUrl, q, limit) {
+  const action = q ? 'gifSearch' : 'gifTrending';
+  const endpoint = `${gasUrl}${gasUrl.includes('?') ? '&' : '?'}action=${action}&limit=${limit}${q ? `&q=${encodeURIComponent(q)}` : ''}`;
+  const res = await fetch(endpoint);
+  const json = await res.json().catch(() => ({}));
+  if (!res.ok || !json || json.ok === false) {
+    return {
+      ok: false,
+      notConfigured: Boolean(json?.notConfigured) || /unknown action/i.test(String(json?.error || '')),
+      error: json?.error || 'GAS 側の GIF 検索がまだ設定されていません',
+      items: []
+    };
+  }
+  const seen = new Set();
+  const items = [];
+  for (const it of (json.items || [])) {
+    const url = String(it.url || '').trim();
+    const previewUrl = String(it.previewUrl || url).trim();
+    const key = String(it.id || url);
+    if (!isRemoteImageUrl(url) || seen.has(key) || seen.has(url)) continue;
+    seen.add(key);
+    seen.add(url);
+    items.push({
+      id: String(it.id || ''),
+      url,
+      previewUrl,
+      title: String(it.title || '')
+    });
+  }
+  return { ok: true, items, cached: Boolean(json.cached) };
 }
 
 export async function searchGifsViaGas(query = '', limit = 24) {
-  const q = String(query || '').trim();
-  const cacheKey = `${q.toLowerCase()}:${limit}`;
+  const rawQ = String(query || '').trim();
+  const translatedQ = translateGifQueryJaToEn(rawQ);
+  const effectiveQ = translatedQ || rawQ;
+  const cacheKey = `${effectiveQ.toLowerCase()}:${limit}`;
+
   if (memGifSearchCache.has(cacheKey)) {
     return memGifSearchCache.get(cacheKey);
   }
@@ -231,32 +289,25 @@ export async function searchGifsViaGas(query = '', limit = 24) {
     return { ok: false, notConfigured: true, error: 'GAS URL が未設定です（URL共有または通知設定で設定可能）', items: [] };
   }
 
-  const action = q ? 'gifSearch' : 'gifTrending';
-  const endpoint = `${gasUrl}${gasUrl.includes('?') ? '&' : '?'}action=${action}&limit=${limit}${q ? `&q=${encodeURIComponent(q)}` : ''}`;
-
   try {
-    const res = await fetch(endpoint);
-    const json = await res.json().catch(() => ({}));
-    if (!res.ok || !json || json.ok === false) {
-      return {
-        ok: false,
-        notConfigured: Boolean(json?.notConfigured) || /unknown action/i.test(String(json?.error || '')),
-        error: json?.error || 'GAS 側の GIF 検索がまだ設定されていません',
-        items: []
-      };
-    }
-    const items = (json.items || []).map((it) => ({
-      id: String(it.id || ''),
-      url: String(it.url || ''),
-      previewUrl: String(it.previewUrl || it.url || ''),
-      title: String(it.title || '')
-    })).filter((it) => isRemoteImageUrl(it.url));
+    let result = await fetchGasGifQuery(gasUrl, effectiveQ, limit);
 
-    const result = { ok: true, items, cached: Boolean(json.cached) };
-    memGifSearchCache.set(cacheKey, result);
-    try {
-      sessionStorage.setItem(SEARCH_CACHE_PREFIX + cacheKey, JSON.stringify({ ts: Date.now(), res: result }));
-    } catch (_) {}
+    if (result.ok && result.items.length === 0 && rawQ && effectiveQ !== rawQ) {
+      result = await fetchGasGifQuery(gasUrl, rawQ, limit);
+    }
+
+    if (result.ok && result.items.length === 0 && effectiveQ.includes(' ')) {
+      const firstWord = effectiveQ.split(/\s+/)[0];
+      if (firstWord) result = await fetchGasGifQuery(gasUrl, firstWord, limit);
+    }
+
+    if (result.ok) {
+      result.translatedTo = rawQ && effectiveQ !== rawQ ? effectiveQ : '';
+      memGifSearchCache.set(cacheKey, result);
+      try {
+        sessionStorage.setItem(SEARCH_CACHE_PREFIX + cacheKey, JSON.stringify({ ts: Date.now(), res: result }));
+      } catch (_) {}
+    }
     return result;
   } catch (err) {
     return {

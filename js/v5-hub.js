@@ -366,6 +366,9 @@ function setActiveChatId(chatId) {
     renderFilesCountBadge();
   }
   switchRoomTab('talk');
+  window.dispatchEvent(new CustomEvent('studyloop:active-chat-changed', {
+    detail: { chatId: state.activeChatId, chat: state.chats.find((c) => c.id === state.activeChatId) || null }
+  }));
 }
 
 function openChatRoomById(chatId) {
@@ -458,6 +461,9 @@ function startWatchingUserChats(uid) {
 
       updateUnreadBadges();
       refreshPerChatUnreadCounts(uid);
+      window.dispatchEvent(new CustomEvent('studyloop:chats-updated', {
+        detail: { chats: state.chats, activeChatId: state.activeChatId }
+      }));
     },
     () => {}
   );
@@ -480,6 +486,13 @@ function switchRoomTab(tab) {
 
   const talkEls = [
     $('social-messages-list'),
+    $('v6-channel-bar'),
+    $('v6-presence-bar'),
+    $('v6-channel-messages-list'),
+    $('v6-channel-readonly-bar'),
+    $('v6-reply-bar'),
+    $('v6-edit-bar'),
+    $('v6-mention-popup'),
     $('social-deck-picker'),
     $('social-edit-banner'),
     $('v5-gif-picker'),
@@ -807,12 +820,15 @@ function switchGifTab(tab) {
   }
 }
 
+let gifSearchSeq = 0;
 async function runGifSearch(q) {
+  const mySeq = ++gifSearchSeq;
   state.gifLoading = true;
   state.gifApiError = '';
   renderGifPickerContent();
 
   const res = await searchGifsViaGas(q, 24);
+  if (mySeq !== gifSearchSeq) return;
   state.gifLoading = false;
   if (res.ok) {
     state.gifSearchResults = res.items;
@@ -918,16 +934,18 @@ function refreshMessageGifStarButtons() {
   });
 }
 
+let upgradingGifsFlag = false;
 function upgradeGifBubblesInChat() {
   const list = $('social-messages-list');
-  if (!list) return;
-
+  if (!list || upgradingGifsFlag) return;
+  upgradingGifsFlag = true;
+  try {
   const walker = document.createTreeWalker(list, NodeFilter.SHOW_TEXT);
   const targets = [];
   let node;
   while ((node = walker.nextNode())) {
     const parent = node.parentElement;
-    if (!parent || parent.closest('.v5-msg-gif-card')) continue;
+    if (!parent || parent.closest('.v5-msg-gif-card') || parent.dataset.v5GifUpgraded === '1') continue;
     const raw = (node.nodeValue || '').trim();
     const gifUrl = extractGifUrlFromText(raw);
     if (gifUrl) {
@@ -964,8 +982,16 @@ function upgradeGifBubblesInChat() {
     card.appendChild(img);
     card.appendChild(starBtn);
     parent.classList.add('v5-has-gif');
-    node.parentNode.replaceChild(card, node);
+    parent.dataset.v5GifUpgraded = '1';
+    if (!parent.querySelector('.v5-msg-gif-card')) {
+      node.parentNode.replaceChild(card, node);
+    } else {
+      node.nodeValue = '';
+    }
   });
+  } finally {
+    upgradingGifsFlag = false;
+  }
 }
 
 function cleanGifPreviewsInChatList() {
@@ -1557,7 +1583,7 @@ function initV5Hub() {
     if (state.gifTab === 'fav') renderGifPickerContent();
   });
   $('input-v5-gif-search')?.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter') {
+    if (e.key === 'Enter' && !e.isComposing && e.keyCode !== 229) {
       e.preventDefault();
       $('btn-v5-gif-search-go')?.click();
     }
@@ -1743,3 +1769,26 @@ if (document.readyState === 'loading') {
 } else {
   initV5Hub();
 }
+
+window.__studyloopV5 = {
+  getState: () => state,
+  getActiveChat: () => state.chats.find((c) => c.id === state.activeChatId) || resolveChatByDomTitle() || null,
+  getActiveChatId: () => state.activeChatId || resolveChatByDomTitle()?.id || '',
+  getChats: () => state.chats,
+  getUser: () => state.user || getCurrentUser(),
+  getMyDisplayName,
+  getChatDisplayTitle,
+  openLightbox,
+  openChatRoomById,
+  toggleGifPicker,
+  isGifFavorited,
+  togglePersonalGifFavorite: async (gifObj) => {
+    const res = await togglePersonalGifFavorite(state.user?.uid, state.personalGifs, gifObj);
+    state.personalGifs = res.list;
+    if (state.gifTab === 'fav') renderGifPickerContent();
+    return res;
+  },
+  sendPushToChatMembers,
+  playNotifChime,
+  showInAppChatBanner
+};

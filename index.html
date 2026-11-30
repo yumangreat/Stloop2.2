@@ -12,17 +12,18 @@
   <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png">
   <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
-  <link rel="stylesheet" href="./css/tokens.css?v=5.1.1">
-  <link rel="stylesheet" href="./css/base.css?v=5.1.1">
-  <link rel="stylesheet" href="./css/home.css?v=5.1.1">
-  <link rel="stylesheet" href="./css/deck.css?v=5.1.1">
-  <link rel="stylesheet" href="./css/study.css?v=5.1.1">
-  <link rel="stylesheet" href="./css/stats.css?v=5.1.1">
-  <link rel="stylesheet" href="./css/cloud.css?v=5.1.1">
-  <link rel="stylesheet" href="./css/social.css?v=5.1.1">
-  <link rel="stylesheet" href="./css/focus.css?v=5.1.1">
-  <link rel="stylesheet" href="./css/responsive.css?v=5.1.1">
-  <link rel="stylesheet" href="./css/v5-hub.css?v=5.1.1">
+  <link rel="stylesheet" href="./css/tokens.css?v=6.0.0">
+  <link rel="stylesheet" href="./css/base.css?v=6.0.0">
+  <link rel="stylesheet" href="./css/home.css?v=6.0.0">
+  <link rel="stylesheet" href="./css/deck.css?v=6.0.0">
+  <link rel="stylesheet" href="./css/study.css?v=6.0.0">
+  <link rel="stylesheet" href="./css/stats.css?v=6.0.0">
+  <link rel="stylesheet" href="./css/cloud.css?v=6.0.0">
+  <link rel="stylesheet" href="./css/social.css?v=6.0.0">
+  <link rel="stylesheet" href="./css/focus.css?v=6.0.0">
+  <link rel="stylesheet" href="./css/responsive.css?v=6.0.0">
+  <link rel="stylesheet" href="./css/v5-hub.css?v=6.0.0">
+  <link rel="stylesheet" href="./css/v6-discord.css?v=6.0.0">
   <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js"></script>
 </head>
@@ -1162,6 +1163,9 @@
                 <span>自分のID:</span>
                 <span id="social-my-code" class="social-code-pill">---</span>
               </div>
+              <div class="v6-status-row">
+                <button type="button" id="btn-v6-my-status" class="mini-link-btn v6-my-status-btn" title="カスタムステータスを設定">🟢 ステータス設定</button>
+              </div>
             </div>
             <div class="social-profile-actions">
               <button type="button" id="btn-social-notif" class="mini-link-btn" title="チャット通知のON/OFF">通知ON</button>
@@ -1256,15 +1260,29 @@
             </div>
           </div>
 
-          <!-- v5.1 Slim Room Topbar (トーク / 共有ファイル / ルーム設定) -->
+          <!-- v6.0 Slim Room Topbar (トーク / 共有ファイル / ピン / 自習通話 / 設定) -->
           <div class="v5-room-topbar">
             <button type="button" id="btn-v5-room-back-proxy" class="mini-link-btn v5-room-mobile-back" aria-label="チャット一覧へ戻る">← 戻る</button>
             <div class="v5-room-tabs">
               <button type="button" id="btn-v5-room-tab-talk" class="v5-room-tab-btn active">💬 トーク</button>
               <button type="button" id="btn-v5-room-tab-files" class="v5-room-tab-btn">📁 共有ファイル <span id="v5-files-count-badge" class="v5-tab-pill hidden">0</span></button>
             </div>
-            <button type="button" id="btn-v5-room-settings" class="mini-link-btn v5-room-settings-btn" aria-label="ルーム設定" title="ルーム設定・メンバー・連携">⚙ 設定</button>
+            <button type="button" id="btn-v6-pins" class="mini-link-btn v6-top-act-btn" title="ピン留めメッセージ">📌<span id="v6-pins-count" class="v6-top-pill-badge hidden">0</span></button>
+            <button type="button" id="btn-v6-voice-join" class="mini-link-btn v6-top-act-btn" title="アプリ内もくもく通話">🎙<span id="v6-voice-count" class="v6-top-pill-badge hidden">0</span></button>
+            <button type="button" id="btn-v5-room-settings" class="mini-link-btn v5-room-settings-btn" aria-label="ルーム設定" title="ルーム設定・メンバー・連携">⚙</button>
           </div>
+
+          <!-- v6.0 Topic / Announcement Channel Bar -->
+          <div id="v6-channel-bar" class="v6-channel-bar">
+            <div id="v6-channel-list" class="v6-channel-list"></div>
+            <div class="v6-channel-bar-tools">
+              <button type="button" id="btn-v6-add-channel" class="mini-link-btn" title="新しいチャンネルを作成">＋ch</button>
+              <button type="button" id="btn-v6-del-channel" class="mini-link-btn danger-link hidden" title="このチャンネルを削除">削除</button>
+            </div>
+          </div>
+
+          <!-- v6.0 Real-time Activity & Custom Status Presence Bar -->
+          <div id="v6-presence-bar" class="v6-presence-bar hidden"></div>
 
           <!-- v5.0 Collaborative Shared Files Workspace -->
           <div id="v5-files-panel" class="v5-files-panel hidden">
@@ -1334,6 +1352,7 @@
           </div>
 
           <div id="social-messages-list" class="social-messages-list"></div>
+          <div id="v6-channel-messages-list" class="v6-channel-messages-list hidden"></div>
 
           <div id="social-deck-picker" class="social-deck-picker hidden">
             <div class="row-between">
@@ -1391,6 +1410,22 @@
                 <button type="button" id="btn-v5-gif-save-send" class="solid-action-btn primary">保存して送信</button>
               </div>
             </div>
+          </div>
+
+          <div id="v6-channel-readonly-bar" class="v6-channel-readonly-bar hidden">
+            📢 アナウンスチャンネル：作成者のみ投稿できます（リアクション・スレッドは利用可能）
+          </div>
+
+          <div id="v6-mention-popup" class="v6-mention-popup hidden"></div>
+
+          <div id="v6-reply-bar" class="v6-reply-bar hidden">
+            <span id="v6-reply-preview" class="v6-reply-preview">↩ 返信先</span>
+            <button type="button" id="btn-v6-reply-cancel" class="mini-link-btn">×</button>
+          </div>
+
+          <div id="v6-edit-bar" class="v6-edit-bar hidden">
+            <span class="v6-reply-preview">✏️ メッセージを編集中</span>
+            <button type="button" id="btn-v6-edit-cancel" class="mini-link-btn">キャンセル</button>
           </div>
 
           <div class="social-composer">
@@ -1520,6 +1555,18 @@
             <span class="switch-title">休憩中はBGMを自動停止</span>
             <input type="checkbox" id="opt-focus-sync-audio" class="ios-switch">
           </label>
+        </div>
+
+        <div class="v6-autolog-box">
+          <div class="group-heading" style="margin: 0;">🤖 自習室入退室の自動ログ</div>
+          <label class="switch-row" for="opt-v6-autolog-enabled">
+            <span class="switch-title">タイマー開始・休憩・終了をチャットへ自動通知</span>
+            <input type="checkbox" id="opt-v6-autolog-enabled" class="ios-switch">
+          </label>
+          <select id="select-v6-autolog-chat" class="clean-input"></select>
+          <div id="v6-autolog-hint" class="muted-small" style="line-height: 1.4;">
+            スタートすると「🔥 〇〇 が自習室に入室しました（25分集中）」とボット風ログが自動投稿されます。
+          </div>
         </div>
       </div>
 
@@ -1931,7 +1978,143 @@
     <img id="v5-lightbox-img" src="" alt="拡大画像">
   </div>
 
-  <script type="module" src="./js/main.js?v=5.1.1"></script>
-  <script type="module" src="./js/v5-hub.js?v=5.1.1"></script>
+  <!-- ==================== v6.0 絵文字リアクションポップオーバー ==================== -->
+  <div id="v6-reaction-popover" class="v6-reaction-popover hidden">
+    <div class="v6-rx-quick-row"></div>
+    <div class="v6-rx-custom-row">
+      <input type="text" id="input-v6-custom-emoji" class="clean-input" placeholder="他の絵文字を入力..." style="padding: 5px 8px; font-size: 0.8rem;">
+      <button type="button" id="btn-v6-custom-emoji-ok" class="mini-link-btn primary-pill">追加</button>
+    </div>
+  </div>
+
+  <!-- ==================== v6.0 ピン留めメッセージモーダル ==================== -->
+  <div id="v6-pins-modal" class="modal-backdrop hidden">
+    <div class="modal-card wide">
+      <div class="modal-header-row">
+        <div class="modal-title">📌 ピン留めメッセージ</div>
+        <button type="button" id="btn-v6-pins-close" class="modal-close-btn" aria-label="閉じる">
+          <svg class="ic sm" viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
+      <div class="modal-scroll-body">
+        <div id="v6-pins-list" class="form-stack"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== v6.0 スレッドモーダル ==================== -->
+  <div id="v6-thread-modal" class="modal-backdrop hidden">
+    <div class="modal-card wide">
+      <div class="modal-header-row">
+        <div class="modal-title">🧵 スレッド</div>
+        <button type="button" id="btn-v6-thread-close" class="modal-close-btn" aria-label="閉じる">
+          <svg class="ic sm" viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
+      <div id="v6-thread-parent" class="v6-thread-parent"></div>
+      <div id="v6-thread-messages" class="v6-thread-messages"></div>
+      <div class="v6-thread-composer">
+        <input type="text" id="input-v6-thread-msg" class="clean-input" placeholder="スレッドに返信...">
+        <button type="button" id="btn-v6-thread-send" class="solid-action-btn primary" style="white-space: nowrap; padding: 8px 14px;">送信</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== v6.0 チャンネル作成モーダル ==================== -->
+  <div id="v6-channel-modal" class="modal-backdrop hidden">
+    <div class="modal-card wide">
+      <div class="modal-header-row">
+        <div class="modal-title">新しいチャンネルを作成</div>
+        <button type="button" id="btn-v6-channel-close" class="modal-close-btn" aria-label="閉じる">
+          <svg class="ic sm" viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
+      <div class="modal-scroll-body">
+        <div class="form-stack">
+          <div class="group-heading" style="margin: 0;">プリセットから選ぶ</div>
+          <div id="v6-channel-presets" class="v6-preset-chips"></div>
+          <input type="text" id="input-v6-channel-name" class="clean-input" placeholder="チャンネル名（例：質問・解説）">
+          <input type="text" id="input-v6-channel-desc" class="clean-input" placeholder="説明（任意）">
+          <div class="switch-list">
+            <label class="switch-row" for="opt-v6-channel-announce">
+              <span class="switch-title">📢 アナウンスチャンネル（作成者のみ投稿可能）</span>
+              <input type="checkbox" id="opt-v6-channel-announce" class="ios-switch">
+            </label>
+          </div>
+          <button type="button" id="btn-v6-channel-create" class="solid-action-btn primary" style="width: 100%;">チャンネルを作成</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== v6.0 カスタムステータス設定モーダル ==================== -->
+  <div id="v6-status-modal" class="modal-backdrop hidden">
+    <div class="modal-card wide">
+      <div class="modal-header-row">
+        <div class="modal-title">カスタムステータス</div>
+        <button type="button" id="btn-v6-status-close" class="modal-close-btn" aria-label="閉じる">
+          <svg class="ic sm" viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
+      <div class="modal-scroll-body">
+        <div class="form-stack">
+          <div class="group-heading" style="margin: 0;">プリセット</div>
+          <div id="v6-status-presets" class="v6-preset-chips"></div>
+          <div style="display: flex; gap: 8px;">
+            <input type="text" id="input-v6-status-emoji" class="clean-input" placeholder="🔥" style="width: 64px; text-align: center;">
+            <input type="text" id="input-v6-status-text" class="clean-input" placeholder="いまの一言（例：期末テストまであと3日）" style="flex: 1;">
+          </div>
+          <div class="grid-2">
+            <button type="button" id="btn-v6-status-clear" class="solid-action-btn">クリア</button>
+            <button type="button" id="btn-v6-status-save" class="solid-action-btn primary">保存する</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== v6.0 アプリ内もくもく通話 参加モーダル ==================== -->
+  <div id="v6-voice-join-modal" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <div class="modal-header-row">
+        <div id="v6-vj-room-name" class="modal-title">🎙 もくもく自習通話</div>
+        <button type="button" id="btn-v6-vj-close" class="modal-close-btn" aria-label="閉じる">
+          <svg class="ic sm" viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
+      <div class="form-stack">
+        <div id="v6-vj-members" class="muted-small" style="line-height: 1.5;"></div>
+        <div class="muted-small" style="line-height: 1.5;">
+          StudyLoop 画面内でそのまま音声通話ができます。単語帳やタイマー画面に切り替えても通話とチャット読み上げは維持されます。
+        </div>
+        <button type="button" id="btn-v6-vj-mic" class="solid-action-btn primary" style="width: 100%;">🎙 マイクONで参加</button>
+        <button type="button" id="btn-v6-vj-listen" class="solid-action-btn" style="width: 100%;">🎧 聞き専で参加（マイク不要＋読み上げ可）</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== v6.0 常駐フローティング通話・読み上げバー ==================== -->
+  <div id="v6-voice-bar" class="v6-voice-bar hidden" role="region" aria-label="自習通話コントロール">
+    <div class="v6-vb-top">
+      <div id="v6-vb-room" class="v6-vb-room">🎙 自習通話</div>
+      <div class="v6-vb-controls">
+        <button type="button" id="btn-v6-vb-mute" class="mini-link-btn v6-vb-btn">🎤 マイクON</button>
+        <button type="button" id="btn-v6-vb-tts" class="mini-link-btn v6-vb-btn">🔈 読み上げOFF</button>
+        <select id="select-v6-vb-tts-rate" class="v6-vb-rate-sel" title="読み上げ速度">
+          <option value="1">1.0x</option>
+          <option value="1.15" selected>1.15x</option>
+          <option value="1.35">1.35x</option>
+          <option value="1.6">1.6x</option>
+        </select>
+        <button type="button" id="btn-v6-vb-leave" class="mini-link-btn danger-link v6-vb-btn">退出</button>
+      </div>
+    </div>
+    <div id="v6-vb-members" class="v6-vb-members"></div>
+    <div id="v6-voice-audios" style="display: none;"></div>
+  </div>
+
+  <script type="module" src="./js/main.js?v=6.0.0"></script>
+  <script type="module" src="./js/v5-hub.js?v=6.0.0"></script>
+  <script type="module" src="./js/v6-discord.js?v=6.0.0"></script>
 </body>
 </html>

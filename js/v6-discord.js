@@ -1,0 +1,1965 @@
+import { watchAuthState, getCurrentUser } from './firebase-sync.js';
+import { escapeHtml } from './math-renderer.js';
+import { showAlert, showConfirm, showToast } from './views/modal.js';
+import { extractGifUrlFromText } from './v5-gif-service.js';
+import {
+  QUICK_REACTIONS,
+  CUSTOM_STATUS_PRESETS,
+  CHANNEL_PRESETS,
+  loadCustomStatus,
+  saveCustomStatusLocal,
+  loadAutoLogPrefs,
+  saveAutoLogPrefs,
+  loadTtsPrefs,
+  saveTtsPrefs,
+  watchChannels,
+  createChannel,
+  deleteChannel,
+  watchChannelMessages,
+  sendChannelMessage,
+  editChannelMessage,
+  deleteChannelMessage,
+  toggleMessagePin,
+  toggleMessageReaction,
+  watchThreadMessages,
+  sendThreadMessage,
+  toggleThreadReaction,
+  deleteThreadMessage,
+  syncCustomStatusToUser,
+  watchUserCustomStatus,
+  publishPresenceToChats,
+  watchChatPresence,
+  joinVoicePresence,
+  updateVoicePresence,
+  leaveVoicePresence,
+  watchVoiceParticipants,
+  sendVoiceSignal,
+  watchVoiceSignalsForMe
+} from './v6-discord-service.js';
+
+const $ = (id) => document.getElementById(id);
+
+const ICE_SERVERS = [
+  { urls: 'stun:stun.l.google.com:19302' },
+  { urls: 'stun:stun1.l.google.com:19302' }
+];
+
+const v6State = {
+  user: null,
+  activeChatId: '',
+  activeChannelId: 'general',
+  channels: [],
+  messages: [],
+  presence: [],
+  roomVoiceMembers: [],
+
+  unsubChannels: null,
+  unsubMessages: null,
+  unsubPresence: null,
+  unsubRoomVoice: null,
+  unsubCustomStatus: null,
+
+  replyTo: null,      // { id, senderName, text }
+  editingMsg: null,   // { id, text }
+  reactionTarget: null, // { mode: 'channel'|'thread', msgId, currentReactions }
+
+  // Thread state
+  threadOpen: false,
+  threadParentMsg: null,
+  threadMessages: [],
+  unsubThread: null,
+
+  // Status & Activity
+  customStatus: loadCustomStatus(),
+  lastPresenceHash: '',
+  presenceTimer: null,
+
+  // Auto-log Pomodoro
+  autoLog: loadAutoLogPrefs(),
+  pomoWasRunning: false,
+  pomoLastPhase: '',
+  pomoStartTimeMs: 0,
+  pomoPlannedMin: 25,
+
+  // Voice & TTS
+  tts: loadTtsPrefs(),
+  voiceActive: false,
+  voiceChatId: '',
+  voiceChatTitle: '',
+  voiceMuted: false,
+  voiceListenOnly: false,
+  voiceLocalStream: null,
+  voicePeers: new Map(),      // remoteUid -> RTCPeerConnection
+  voiceAudios: new Map(),     // remoteUid -> HTMLAudioElement
+  voiceParticipants: [],
+  unsubActiveVoice: null,
+  unsubVoiceSignals: null,
+  unsubVoiceChatMsgs: null,
+  voiceMsgsPrimed: false,
+  voiceSpokenIds: new Set(),
+  voiceHeartbeatTimer: null,
+  voiceAnalyserTimer: null,
+  voiceAudioCtx: null,
+  voiceSpeaking: false
+};
+
+/* ==================== Helpers ==================== */
+function getBridge() {
+  return window.__studyloopV5 || {};
+}
+
+function getMyUid() {
+  return v6State.user?.uid || getCurrentUser()?.uid || '';
+}
+
+function getMyName() {
+  const b = getBridge();
+  if (typeof b.getMyDisplayName === 'function') return b.getMyDisplayName();
+  const n = ($('social-my-name')?.textContent || '').trim();
+  return n && n !== 'ユーザー' ? n : (v6State.user?.displayName || 'ユーザー');
+}
+
+function getActiveChatObj() {
+  const b = getBridge();
+  const chats = typeof b.getChats === 'function' ? b.getChats() : [];
+  if (v6State.activeChatId) {
+    const found = chats.find((c) => c.id === v6State.activeChatId);
+    if (found) return found;
+  }
+  return typeof b.getActiveChat === 'function' ? b.getActiveChat() : null;
+}
+
+function getActiveChannelObj() {
+  if (!v6State.activeChannelId || v6State.activeChannelId === 'general') {
+    return { id: 'general', name: '一般', type: 'text', createdBy: '' };
+  }
+  return v6State.channels.find((c) => c.id === v6State.activeChannelId) || { id: 'general', name: '一般', type: 'text', createdBy: '' };
+}
+
+function formatMsgTime(ms) {
+  if (!ms) return '';
+  const d = new Date(ms);
+  if (Number.isNaN(d.getTime())) return '';
+  const now = new Date();
+  const hh = String(d.getHours()).padStart(2, '0');
+  const mi = String(d.getMinutes()).padStart(2, '0');
+  const sameDay = d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth() && d.getDate() === now.getDate();
+  if (sameDay) return `${hh}:${mi}`;
+  return `${d.getMonth() + 1}/${d.getDate()} ${hh}:${mi}`;
+}
+
+function getChatMemberList(chat) {
+  if (!chat) return [];
+  const names = chat.memberNames && typeof chat.memberNames === 'object' ? chat.memberNames : {};
+  const members = Array.isArray(chat.members) ? chat.members : [];
+  return members.map((uid) => ({
+    uid,
+    name: String(names[uid] || (uid === getMyUid() ? getMyName() : 'メンバー'))
+  }));
+}
+
+function parseMentionsFromText(text, chat) {
+  const found = [];
+  if (!text) return found;
+  if (text.includes('@全員') || text.toLowerCase().includes('@everyone')) {
+    found.push('@全員');
+  }
+  const members = getChatMemberList(chat);
+  members.forEach((m) => {
+    if (m.name && text.includes(`@${m.name}`)) {
+      found.push(m.uid);
+    }
+  });
+  return Array.from(new Set(found));
+}
+
+function renderFormattedMessageText(text, chat) {
+  const escaped = escapeHtml(text || '');
+  // Highlight @mentions
+  const memberNames = getChatMemberList(chat).map((m) => m.name).filter(Boolean);
+  let html = escaped.replace(/(https?:\/\/[^\s<]+)/g, (url) => {
+    return `<a href="${url}" target="_blank" rel="noopener noreferrer" class="v6-msg-link">${url}</a>`;
+  });
+  html = html.replace(/(@全員|@everyone)/gi, '<span class="v6-mention-chip all">$1</span>');
+  memberNames.forEach((name) => {
+    const safe = escapeHtml(name).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    if (!safe) return;
+    const re = new RegExp(`@${safe}`, 'g');
+    html = html.replace(re, `<span class="v6-mention-chip">@${escapeHtml(name)}</span>`);
+  });
+  return html.replace(/\n/g, '<br>');
+}
+
+function isMessageMentioningMe(msg) {
+  const myUid = getMyUid();
+  const myName = getMyName();
+  if (!msg || !myUid) return false;
+  if (Array.isArray(msg.mentions) && (msg.mentions.includes('@全員') || msg.mentions.includes(myUid))) {
+    return true;
+  }
+  const txt = String(msg.text || '');
+  if (txt.includes('@全員') || txt.toLowerCase().includes('@everyone')) return true;
+  if (myName && txt.includes(`@${myName}`)) return true;
+  return false;
+}
+
+/* ==================== Deck Import Proxy (Keep existing deck sharing 100% working) ==================== */
+function triggerHiddenDeckImport(deckTitle, deckOrdinalIndex) {
+  const origList = $('social-messages-list');
+  if (!origList) {
+    showToast('元の単語帳ボタンが見つかりません');
+    return;
+  }
+  const btns = Array.from(origList.querySelectorAll('button')).filter((b) =>
+    (b.textContent || '').includes('マイ単語帳に取り込む') || (b.textContent || '').includes('取り込む')
+  );
+  if (btns.length === 0) {
+    showToast('単語帳の読み込み中です。少し待って再度お試しください');
+    return;
+  }
+  // Try matching by deckTitle inside parent bubble first
+  if (deckTitle) {
+    const matched = btns.find((b) => {
+      const box = b.closest('div');
+      return box && (box.textContent || '').includes(deckTitle);
+    });
+    if (matched) {
+      matched.click();
+      return;
+    }
+  }
+  const byIdx = btns[deckOrdinalIndex] || btns[btns.length - 1];
+  if (byIdx) byIdx.click();
+}
+
+/* ==================== Channels UI ==================== */
+function renderChannelBar() {
+  const bar = $('v6-channel-bar');
+  const listEl = $('v6-channel-list');
+  const delBtn = $('btn-v6-del-channel');
+  if (!bar || !listEl) return;
+
+  listEl.innerHTML = '';
+  const allChannels = [
+    { id: 'general', name: '一般', type: 'text', createdBy: '' },
+    ...v6State.channels
+  ];
+
+  allChannels.forEach((ch) => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'v6-channel-pill' + (ch.id === v6State.activeChannelId ? ' active' : '');
+    const icon = ch.type === 'announcement' ? '📢' : '#';
+    btn.textContent = `${icon} ${ch.name}`;
+    btn.title = ch.description || (ch.type === 'announcement' ? 'アナウンス（管理者のみ投稿可）' : ch.name);
+    btn.addEventListener('click', () => switchChannel(ch.id));
+    listEl.appendChild(btn);
+  });
+
+  const activeCh = getActiveChannelObj();
+  const canDelete = activeCh.id !== 'general' && (!activeCh.createdBy || activeCh.createdBy === getMyUid());
+  if (delBtn) delBtn.classList.toggle('hidden', !canDelete);
+
+  updateComposerReadOnlyState();
+}
+
+function updateComposerReadOnlyState() {
+  const activeCh = getActiveChannelObj();
+  const isAnnounce = activeCh.type === 'announcement';
+  const myUid = getMyUid();
+  const isCreator = !activeCh.createdBy || activeCh.createdBy === myUid;
+  const readOnly = isAnnounce && !isCreator;
+
+  const roBar = $('v6-channel-readonly-bar');
+  const composer = document.querySelector('#social-room-panel .social-composer');
+  const input = $('social-chat-input');
+  const deckBtn = $('btn-chat-share-deck');
+
+  if (roBar) roBar.classList.toggle('hidden', !readOnly);
+  if (composer) composer.classList.toggle('v6-composer-locked', readOnly);
+
+  // Deck sharing uses social-view.js which posts to #一般
+  if (deckBtn) {
+    deckBtn.classList.toggle('hidden', activeCh.id !== 'general');
+  }
+  if (input && !v6State.editingMsg) {
+    input.placeholder = activeCh.id === 'general'
+      ? 'メッセージを入力...（@でメンション）'
+      : `#${activeCh.name} にメッセージを入力...`;
+  }
+}
+
+function switchChannel(channelId) {
+  const nextId = String(channelId || 'general');
+  v6State.activeChannelId = nextId;
+  clearReplyState();
+  clearEditState();
+  hideMentionPopup();
+  renderChannelBar();
+  startWatchingActiveChannelMessages();
+}
+
+/* ==================== Channel Messages Watching & Rendering ==================== */
+function startWatchingActiveChannelMessages() {
+  if (v6State.unsubMessages) {
+    v6State.unsubMessages();
+    v6State.unsubMessages = null;
+  }
+  v6State.messages = [];
+  renderMessagesList();
+
+  const chatId = v6State.activeChatId;
+  if (!chatId) return;
+
+  const origList = $('social-messages-list');
+  const v6List = $('v6-channel-messages-list');
+  if (origList) origList.classList.add('v6-orig-msgs-hidden');
+  if (v6List) v6List.classList.remove('hidden');
+
+  v6State.unsubMessages = watchChannelMessages(
+    chatId,
+    v6State.activeChannelId,
+    (list) => {
+      v6State.messages = list;
+      renderMessagesList();
+      updatePinsBadge();
+      if (v6State.threadOpen && v6State.threadParentMsg) {
+        const updatedParent = list.find((m) => m.id === v6State.threadParentMsg.id);
+        if (updatedParent) v6State.threadParentMsg = updatedParent;
+      }
+    },
+    () => {
+      // Fallback to original list if rules block subcollection
+      if (v6State.activeChannelId === 'general') {
+        if (origList) origList.classList.remove('v6-orig-msgs-hidden');
+        if (v6List) v6List.classList.add('hidden');
+      } else {
+        if (v6List) {
+          v6List.innerHTML = '<div class="v6-empty-msg">このチャンネルを読み込むには Firestore ルールに <code>chats/{chatId}/{subcollection=**}</code> の許可を追加してください。</div>';
+        }
+      }
+    }
+  );
+}
+
+function updatePinsBadge() {
+  const pinned = v6State.messages.filter((m) => m.pinned && !m.deleted);
+  const badge = $('v6-pins-count');
+  const btn = $('btn-v6-pins');
+  if (badge) {
+    badge.textContent = String(pinned.length);
+    badge.classList.toggle('hidden', pinned.length === 0);
+  }
+  if (btn) {
+    btn.classList.toggle('has-pins', pinned.length > 0);
+  }
+}
+
+function renderMessagesList() {
+  const listEl = $('v6-channel-messages-list');
+  if (!listEl) return;
+
+  const wasNearBottom = listEl.scrollHeight - listEl.scrollTop - listEl.clientHeight < 120;
+  const myUid = getMyUid();
+  const chat = getActiveChatObj();
+  const activeCh = getActiveChannelObj();
+
+  listEl.innerHTML = '';
+
+  if (v6State.messages.length === 0) {
+    const icon = activeCh.type === 'announcement' ? '📢' : '#';
+    listEl.innerHTML = `<div class="v6-empty-msg"><strong>${icon} ${escapeHtml(activeCh.name)}</strong><br>まだメッセージはありません。最初のメッセージを送ってみましょう！</div>`;
+    return;
+  }
+
+  let deckOrdinal = 0;
+
+  v6State.messages.forEach((msg) => {
+    const isMe = Boolean(myUid && msg.senderId === myUid && !msg.isBot);
+    const isMentioned = !isMe && !msg.deleted && isMessageMentioningMe(msg);
+
+    const row = document.createElement('div');
+    row.className = 'v6-msg-row'
+      + (isMe ? ' is-me' : '')
+      + (msg.isBot ? ' is-bot' : '')
+      + (isMentioned ? ' is-mentioned' : '')
+      + (msg.pinned && !msg.deleted ? ' is-pinned' : '');
+    row.dataset.msgId = msg.id;
+
+    // Reply quote header
+    if (msg.replyTo && !msg.deleted) {
+      const replyDiv = document.createElement('button');
+      replyDiv.type = 'button';
+      replyDiv.className = 'v6-reply-quote';
+      const qTxt = msg.replyTo.text.startsWith('[GIF]') ? '🎞 GIF' : msg.replyTo.text;
+      replyDiv.innerHTML = `<span class="v6-rq-arrow">↩</span><strong>${escapeHtml(msg.replyTo.senderName)}</strong><span class="v6-rq-text">${escapeHtml(qTxt)}</span>`;
+      replyDiv.addEventListener('click', () => scrollToMessage(msg.replyTo.id));
+      row.appendChild(replyDiv);
+    }
+
+    // Sender & meta row
+    const meta = document.createElement('div');
+    meta.className = 'v6-msg-meta';
+    const nameSpan = document.createElement('span');
+    nameSpan.className = 'v6-msg-sender';
+    nameSpan.textContent = msg.isBot ? (msg.senderName || 'StudyLoop 自習室') : msg.senderName;
+    meta.appendChild(nameSpan);
+
+    if (msg.isBot) {
+      const botTag = document.createElement('span');
+      botTag.className = 'v6-bot-badge';
+      botTag.textContent = msg.botLabel || 'BOT';
+      meta.appendChild(botTag);
+    }
+    if (msg.pinned && !msg.deleted) {
+      const pinTag = document.createElement('span');
+      pinTag.className = 'v6-pin-tag';
+      pinTag.textContent = '📌 ピン留め';
+      meta.appendChild(pinTag);
+    }
+    const timeSpan = document.createElement('span');
+    timeSpan.className = 'v6-msg-time';
+    timeSpan.textContent = formatMsgTime(msg.createdAtMs) + (msg.editedAtMs && !msg.deleted ? ' (編集済み)' : '');
+    meta.appendChild(timeSpan);
+    row.appendChild(meta);
+
+    // Bubble body
+    const bubbleWrap = document.createElement('div');
+    bubbleWrap.className = 'v6-msg-bubble-wrap';
+
+    const bubble = document.createElement('div');
+    bubble.className = 'v6-msg-bubble';
+
+    const gifUrl = !msg.deleted ? extractGifUrlFromText(msg.text) : '';
+    const isDeckMsg = !msg.deleted && (msg.type === 'deck' || Boolean(msg.deck) || (Array.isArray(msg.decks) && msg.decks.length > 0));
+
+    if (msg.deleted) {
+      bubble.classList.add('is-deleted');
+      bubble.textContent = 'このメッセージは削除されました';
+    } else if (gifUrl) {
+      bubble.classList.add('is-gif');
+      const card = document.createElement('div');
+      card.className = 'v5-msg-gif-card';
+      const img = document.createElement('img');
+      img.src = gifUrl;
+      img.alt = 'GIF';
+      img.loading = 'lazy';
+      img.addEventListener('click', () => getBridge().openLightbox?.(gifUrl));
+
+      const starBtn = document.createElement('button');
+      starBtn.type = 'button';
+      const fav = Boolean(getBridge().isGifFavorited?.(gifUrl));
+      starBtn.className = 'v5-msg-gif-star' + (fav ? ' is-fav' : '');
+      starBtn.textContent = fav ? '★' : '☆';
+      starBtn.title = fav ? 'マイGIF保存済み' : 'マイGIFに保存';
+      starBtn.addEventListener('click', async (e) => {
+        e.stopPropagation();
+        const res = await getBridge().togglePersonalGifFavorite?.({ url: gifUrl, title: 'チャットから保存' });
+        if (res) {
+          starBtn.classList.toggle('is-fav', res.saved);
+          starBtn.textContent = res.saved ? '★' : '☆';
+          showToast(res.saved ? 'マイGIFに保存しました ★' : 'マイGIFから削除しました');
+        }
+      });
+
+      card.appendChild(img);
+      card.appendChild(starBtn);
+      bubble.appendChild(card);
+    } else if (isDeckMsg) {
+      const thisOrdinal = deckOrdinal++;
+      bubble.classList.add('is-deck');
+      const dTitle = msg.deckTitle || msg.text || '共有単語帳';
+      const dCount = msg.deckCount ? `（${msg.deckCount}問）` : '';
+      const info = document.createElement('div');
+      info.className = 'v6-deck-card-title';
+      info.textContent = `📚 ${dTitle}${dCount}`;
+      const impBtn = document.createElement('button');
+      impBtn.type = 'button';
+      impBtn.className = 'solid-action-btn primary v6-deck-import-btn';
+      impBtn.textContent = 'マイ単語帳に取り込む';
+      impBtn.addEventListener('click', () => triggerHiddenDeckImport(msg.deckTitle, thisOrdinal));
+      bubble.appendChild(info);
+      bubble.appendChild(impBtn);
+    } else {
+      bubble.innerHTML = renderFormattedMessageText(msg.text, chat);
+    }
+
+    bubbleWrap.appendChild(bubble);
+
+    // Quick Action Bar (only for non-deleted messages)
+    if (!msg.deleted) {
+      const actions = document.createElement('div');
+      actions.className = 'v6-msg-actions';
+
+      const reactBtn = makeActionBtn('😀', 'リアクション', (e) => {
+        e.stopPropagation();
+        openReactionPopover(e.currentTarget, {
+          mode: 'channel',
+          msgId: msg.id,
+          currentReactions: msg.reactions || {}
+        });
+      });
+      const replyBtn = makeActionBtn('↩', '返信', () => startReplyTo(msg));
+      const threadBtn = makeActionBtn('🧵', 'スレッドを開く', () => openThreadModal(msg));
+      const pinBtn = makeActionBtn('📌', msg.pinned ? 'ピン解除' : 'ピン留め', async () => {
+        await toggleMessagePin(v6State.activeChatId, v6State.activeChannelId, msg.id, !msg.pinned, getMyName());
+        showToast(msg.pinned ? 'ピン留めを解除しました' : 'メッセージをピン留めしました 📌');
+      });
+
+      actions.appendChild(reactBtn);
+      actions.appendChild(replyBtn);
+      actions.appendChild(threadBtn);
+      actions.appendChild(pinBtn);
+
+      if (isMe && !isDeckMsg && !gifUrl) {
+        actions.appendChild(makeActionBtn('✏️', '編集', () => startEditMessage(msg)));
+      }
+      if (isMe || msg.isBot) {
+        actions.appendChild(makeActionBtn('🗑', '削除', async () => {
+          const ok = await showConfirm('メッセージを削除', 'このメッセージを削除しますか？');
+          if (!ok) return;
+          await deleteChannelMessage(v6State.activeChatId, v6State.activeChannelId, msg.id);
+        }));
+      }
+      bubbleWrap.appendChild(actions);
+    }
+
+    row.appendChild(bubbleWrap);
+
+    // Reactions row
+    const reactionKeys = Object.keys(msg.reactions || {});
+    if (reactionKeys.length > 0 && !msg.deleted) {
+      const rxRow = document.createElement('div');
+      rxRow.className = 'v6-reactions-row';
+      reactionKeys.forEach((emoji) => {
+        const uids = msg.reactions[emoji] || [];
+        if (uids.length === 0) return;
+        const pill = document.createElement('button');
+        pill.type = 'button';
+        const reacted = Boolean(myUid && uids.includes(myUid));
+        pill.className = 'v6-reaction-pill' + (reacted ? ' active' : '');
+        pill.textContent = `${emoji} ${uids.length}`;
+        pill.addEventListener('click', () => {
+          toggleMessageReaction(v6State.activeChatId, v6State.activeChannelId, msg.id, emoji, myUid, msg.reactions);
+        });
+        rxRow.appendChild(pill);
+      });
+      row.appendChild(rxRow);
+    }
+
+    // Thread badge
+    if (msg.threadCount > 0 && !msg.deleted) {
+      const thBtn = document.createElement('button');
+      thBtn.type = 'button';
+      thBtn.className = 'v6-thread-badge-btn';
+      thBtn.textContent = `🧵 ${msg.threadCount}件の返信を表示`;
+      thBtn.addEventListener('click', () => openThreadModal(msg));
+      row.appendChild(thBtn);
+    }
+
+    listEl.appendChild(row);
+  });
+
+  if (wasNearBottom) {
+    requestAnimationFrame(() => {
+      listEl.scrollTop = listEl.scrollHeight;
+    });
+  }
+}
+
+function makeActionBtn(label, title, onClick) {
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.className = 'v6-msg-act-btn';
+  b.textContent = label;
+  b.title = title;
+  b.setAttribute('aria-label', title);
+  b.addEventListener('click', onClick);
+  return b;
+}
+
+function scrollToMessage(msgId) {
+  if (!msgId) return;
+  const el = $('v6-channel-messages-list')?.querySelector(`[data-msg-id="${CSS.escape(msgId)}"]`);
+  if (!el) {
+    showToast('該当メッセージは表示範囲外です');
+    return;
+  }
+  el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  el.classList.add('v6-msg-flash');
+  setTimeout(() => el.classList.remove('v6-msg-flash'), 1600);
+}
+
+/* ==================== Reply & Edit Composer State ==================== */
+function startReplyTo(msg) {
+  clearEditState();
+  v6State.replyTo = {
+    id: msg.id,
+    senderName: msg.senderName,
+    text: msg.text || '（添付）'
+  };
+  const bar = $('v6-reply-bar');
+  const prev = $('v6-reply-preview');
+  if (prev) {
+    const shortTxt = v6State.replyTo.text.startsWith('[GIF]') ? '🎞 GIF' : v6State.replyTo.text.slice(0, 60);
+    prev.textContent = `↩ ${v6State.replyTo.senderName} に返信: ${shortTxt}`;
+  }
+  bar?.classList.remove('hidden');
+  $('social-chat-input')?.focus();
+}
+
+function clearReplyState() {
+  v6State.replyTo = null;
+  $('v6-reply-bar')?.classList.add('hidden');
+}
+
+function startEditMessage(msg) {
+  clearReplyState();
+  v6State.editingMsg = { id: msg.id, text: msg.text };
+  $('v6-edit-bar')?.classList.remove('hidden');
+  const input = $('social-chat-input');
+  if (input) {
+    input.value = msg.text;
+    input.focus();
+  }
+}
+
+function clearEditState() {
+  v6State.editingMsg = null;
+  $('v6-edit-bar')?.classList.add('hidden');
+}
+
+/* ==================== Send / Edit Interceptor ==================== */
+async function handleV6ComposerSend() {
+  const input = $('social-chat-input');
+  const txt = (input?.value || '').trim();
+  const chatId = v6State.activeChatId;
+  const uid = getMyUid();
+  if (!txt || !chatId || !uid) return;
+
+  const activeCh = getActiveChannelObj();
+  if (activeCh.type === 'announcement' && activeCh.createdBy && activeCh.createdBy !== uid) {
+    showToast('アナウンスチャンネルは作成者のみ投稿できます');
+    return;
+  }
+
+  // Edit mode
+  if (v6State.editingMsg) {
+    const targetId = v6State.editingMsg.id;
+    clearEditState();
+    input.value = '';
+    try {
+      await editChannelMessage(chatId, v6State.activeChannelId, targetId, txt);
+      showToast('メッセージを編集しました');
+    } catch (err) {
+      showToast('編集に失敗しました');
+    }
+    return;
+  }
+
+  // New message
+  const chat = getActiveChatObj();
+  const senderName = getMyName();
+  const replyPayload = v6State.replyTo ? { ...v6State.replyTo } : null;
+  const mentions = parseMentionsFromText(txt, chat);
+
+  input.value = '';
+  clearReplyState();
+  hideMentionPopup();
+
+  try {
+    await sendChannelMessage({
+      chatId,
+      channelId: v6State.activeChannelId,
+      channelName: activeCh.name,
+      senderId: uid,
+      senderName,
+      text: txt,
+      replyTo: replyPayload,
+      mentions
+    });
+
+    if (chat) {
+      getBridge().sendPushToChatMembers?.({
+        chat,
+        senderUid: uid,
+        senderName,
+        text: activeCh.id !== 'general' ? `[#${activeCh.name}] ${txt}` : txt
+      });
+    }
+  } catch (err) {
+    input.value = txt;
+    showAlert('送信エラー', err?.message || 'メッセージの送信に失敗しました');
+  }
+}
+
+/* ==================== Mention Autocomplete ==================== */
+function hideMentionPopup() {
+  $('v6-mention-popup')?.classList.add('hidden');
+}
+
+function updateMentionPopup() {
+  const input = $('social-chat-input');
+  const popup = $('v6-mention-popup');
+  if (!input || !popup) return;
+
+  const val = input.value || '';
+  const cursor = input.selectionStart ?? val.length;
+  const before = val.slice(0, cursor);
+  const m = before.match(/(?:^|\s)@([^\s@]{0,20})$/);
+  if (!m) {
+    hideMentionPopup();
+    return;
+  }
+
+  const query = m[1].toLowerCase();
+  const chat = getActiveChatObj();
+  const candidates = [];
+  if (chat?.type === 'group') {
+    candidates.push({ label: '@全員', desc: 'グループ全員に通知', insert: '@全員 ' });
+  }
+  getChatMemberList(chat).forEach((mem) => {
+    if (mem.uid === getMyUid()) return;
+    candidates.push({ label: `@${mem.name}`, desc: 'メンバー', insert: `@${mem.name} ` });
+  });
+
+  const filtered = candidates.filter((c) => !query || c.label.toLowerCase().includes(query));
+  if (filtered.length === 0) {
+    hideMentionPopup();
+    return;
+  }
+
+  popup.innerHTML = '';
+  filtered.slice(0, 8).forEach((cand) => {
+    const item = document.createElement('button');
+    item.type = 'button';
+    item.className = 'v6-mention-item';
+    item.innerHTML = `<strong>${escapeHtml(cand.label)}</strong><span>${escapeHtml(cand.desc)}</span>`;
+    item.addEventListener('click', () => {
+      const startIdx = before.lastIndexOf('@');
+      const nextVal = val.slice(0, startIdx) + cand.insert + val.slice(cursor);
+      input.value = nextVal;
+      const newPos = startIdx + cand.insert.length;
+      input.focus();
+      input.setSelectionRange(newPos, newPos);
+      hideMentionPopup();
+    });
+    popup.appendChild(item);
+  });
+  popup.classList.remove('hidden');
+}
+
+/* ==================== Reaction Popover ==================== */
+function openReactionPopover(anchorEl, target) {
+  const pop = $('v6-reaction-popover');
+  if (!pop) return;
+  v6State.reactionTarget = target;
+
+  const row = pop.querySelector('.v6-rx-quick-row');
+  if (row) {
+    row.innerHTML = '';
+    QUICK_REACTIONS.forEach((emoji) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'v6-rx-pick-btn';
+      b.textContent = emoji;
+      b.addEventListener('click', () => applyPickedReaction(emoji));
+      row.appendChild(b);
+    });
+  }
+
+  pop.classList.remove('hidden');
+  const rect = anchorEl.getBoundingClientRect();
+  const popW = Math.min(300, window.innerWidth - 20);
+  let left = Math.max(10, Math.min(rect.left - popW / 2 + rect.width / 2, window.innerWidth - popW - 10));
+  let top = rect.top - 96;
+  if (top < 12) top = rect.bottom + 8;
+  pop.style.left = `${left}px`;
+  pop.style.top = `${top}px`;
+}
+
+function closeReactionPopover() {
+  $('v6-reaction-popover')?.classList.add('hidden');
+  v6State.reactionTarget = null;
+}
+
+async function applyPickedReaction(emoji) {
+  const clean = String(emoji || '').trim().slice(0, 8);
+  const t = v6State.reactionTarget;
+  const uid = getMyUid();
+  closeReactionPopover();
+  if (!clean || !t || !uid || !v6State.activeChatId) return;
+
+  try {
+    if (t.mode === 'thread' && v6State.threadParentMsg) {
+      await toggleThreadReaction(v6State.activeChatId, v6State.threadParentMsg.id, t.msgId, clean, uid, t.currentReactions);
+    } else {
+      await toggleMessageReaction(v6State.activeChatId, v6State.activeChannelId, t.msgId, clean, uid, t.currentReactions);
+    }
+  } catch (_) {
+    showToast('リアクションの更新に失敗しました');
+  }
+}
+
+/* ==================== Pinned Messages Modal ==================== */
+function openPinsModal() {
+  const modal = $('v6-pins-modal');
+  const listEl = $('v6-pins-list');
+  if (!modal || !listEl) return;
+
+  const pinned = v6State.messages.filter((m) => m.pinned && !m.deleted).slice().reverse();
+  listEl.innerHTML = '';
+
+  if (pinned.length === 0) {
+    listEl.innerHTML = '<div class="v6-empty-msg">このチャンネルにピン留めされたメッセージはありません。<br>各メッセージの「📌」から重要なお知らせを固定できます。</div>';
+  } else {
+    pinned.forEach((m) => {
+      const card = document.createElement('div');
+      card.className = 'v6-pin-card';
+      const bodyTxt = m.text.startsWith('[GIF]') ? '🎞 GIF画像' : m.text;
+      card.innerHTML = `
+        <div class="v6-pin-card-head">
+          <strong>${escapeHtml(m.senderName)}</strong>
+          <span>${escapeHtml(formatMsgTime(m.createdAtMs))}</span>
+        </div>
+        <div class="v6-pin-card-body">${escapeHtml(bodyTxt)}</div>
+      `;
+      const foot = document.createElement('div');
+      foot.className = 'v6-pin-card-actions';
+
+      const jumpBtn = document.createElement('button');
+      jumpBtn.type = 'button';
+      jumpBtn.className = 'mini-link-btn primary-pill';
+      jumpBtn.textContent = 'メッセージへ移動';
+      jumpBtn.addEventListener('click', () => {
+        modal.classList.add('hidden');
+        scrollToMessage(m.id);
+      });
+
+      const unpinBtn = document.createElement('button');
+      unpinBtn.type = 'button';
+      unpinBtn.className = 'mini-link-btn danger-link';
+      unpinBtn.textContent = 'ピン解除';
+      unpinBtn.addEventListener('click', async () => {
+        await toggleMessagePin(v6State.activeChatId, v6State.activeChannelId, m.id, false, '');
+        card.remove();
+        showToast('ピン留めを解除しました');
+      });
+
+      foot.appendChild(jumpBtn);
+      foot.appendChild(unpinBtn);
+      card.appendChild(foot);
+      listEl.appendChild(card);
+    });
+  }
+
+  modal.classList.remove('hidden');
+}
+
+/* ==================== Thread Modal ==================== */
+function openThreadModal(parentMsg) {
+  const modal = $('v6-thread-modal');
+  const parentBox = $('v6-thread-parent');
+  if (!modal || !parentMsg || !v6State.activeChatId) return;
+
+  if (v6State.unsubThread) {
+    v6State.unsubThread();
+    v6State.unsubThread = null;
+  }
+
+  v6State.threadOpen = true;
+  v6State.threadParentMsg = parentMsg;
+  v6State.threadMessages = [];
+
+  if (parentBox) {
+    const preview = parentMsg.text.startsWith('[GIF]') ? '🎞 GIF画像' : parentMsg.text;
+    parentBox.innerHTML = `
+      <div class="v6-thread-parent-meta"><strong>${escapeHtml(parentMsg.senderName)}</strong> <span>${escapeHtml(formatMsgTime(parentMsg.createdAtMs))}</span></div>
+      <div class="v6-thread-parent-text">${escapeHtml(preview)}</div>
+    `;
+  }
+
+  renderThreadMessages();
+  modal.classList.remove('hidden');
+
+  v6State.unsubThread = watchThreadMessages(
+    v6State.activeChatId,
+    parentMsg.id,
+    (list) => {
+      v6State.threadMessages = list;
+      renderThreadMessages();
+    },
+    () => {
+      if ($('v6-thread-messages')) {
+        $('v6-thread-messages').innerHTML = '<div class="v6-empty-msg">スレッドの読み込み権限がありません（Firestoreルールを確認してください）。</div>';
+      }
+    }
+  );
+}
+
+function closeThreadModal() {
+  $('v6-thread-modal')?.classList.add('hidden');
+  v6State.threadOpen = false;
+  v6State.threadParentMsg = null;
+  if (v6State.unsubThread) {
+    v6State.unsubThread();
+    v6State.unsubThread = null;
+  }
+}
+
+function renderThreadMessages() {
+  const listEl = $('v6-thread-messages');
+  if (!listEl) return;
+  const myUid = getMyUid();
+  const chat = getActiveChatObj();
+  listEl.innerHTML = '';
+
+  if (v6State.threadMessages.length === 0) {
+    listEl.innerHTML = '<div class="v6-empty-msg">まだスレッド返信はありません。この話題について議論を始めましょう！</div>';
+    return;
+  }
+
+  v6State.threadMessages.forEach((tm) => {
+    const isMe = Boolean(myUid && tm.senderId === myUid);
+    const item = document.createElement('div');
+    item.className = 'v6-thread-item' + (isMe ? ' is-me' : '');
+
+    const head = document.createElement('div');
+    head.className = 'v6-msg-meta';
+    head.innerHTML = `<span class="v6-msg-sender">${escapeHtml(tm.senderName)}</span><span class="v6-msg-time">${escapeHtml(formatMsgTime(tm.createdAtMs))}</span>`;
+    item.appendChild(head);
+
+    const body = document.createElement('div');
+    body.className = 'v6-msg-bubble' + (tm.deleted ? ' is-deleted' : '');
+    if (tm.deleted) {
+      body.textContent = 'この返信は削除されました';
+    } else {
+      body.innerHTML = renderFormattedMessageText(tm.text, chat);
+    }
+    item.appendChild(body);
+
+    if (!tm.deleted) {
+      const acts = document.createElement('div');
+      acts.className = 'v6-thread-item-acts';
+      acts.appendChild(makeActionBtn('😀', 'リアクション', (e) => {
+        e.stopPropagation();
+        openReactionPopover(e.currentTarget, {
+          mode: 'thread',
+          msgId: tm.id,
+          currentReactions: tm.reactions || {}
+        });
+      }));
+      if (isMe) {
+        acts.appendChild(makeActionBtn('🗑', '削除', async () => {
+          await deleteThreadMessage(v6State.activeChatId, v6State.activeChannelId, v6State.threadParentMsg.id, tm.id);
+        }));
+      }
+      item.appendChild(acts);
+
+      const rKeys = Object.keys(tm.reactions || {});
+      if (rKeys.length > 0) {
+        const rxRow = document.createElement('div');
+        rxRow.className = 'v6-reactions-row';
+        rKeys.forEach((em) => {
+          const uids = tm.reactions[em] || [];
+          if (!uids.length) return;
+          const p = document.createElement('button');
+          p.type = 'button';
+          p.className = 'v6-reaction-pill' + (uids.includes(myUid) ? ' active' : '');
+          p.textContent = `${em} ${uids.length}`;
+          p.addEventListener('click', () => {
+            toggleThreadReaction(v6State.activeChatId, v6State.threadParentMsg.id, tm.id, em, myUid, tm.reactions);
+          });
+          rxRow.appendChild(p);
+        });
+        item.appendChild(rxRow);
+      }
+    }
+
+    listEl.appendChild(item);
+  });
+
+  requestAnimationFrame(() => {
+    listEl.scrollTop = listEl.scrollHeight;
+  });
+}
+
+async function handleSendThreadMessage() {
+  const input = $('input-v6-thread-msg');
+  const txt = (input?.value || '').trim();
+  const uid = getMyUid();
+  if (!txt || !uid || !v6State.activeChatId || !v6State.threadParentMsg) return;
+  input.value = '';
+  try {
+    await sendThreadMessage({
+      chatId: v6State.activeChatId,
+      channelId: v6State.activeChannelId,
+      parentMsgId: v6State.threadParentMsg.id,
+      senderId: uid,
+      senderName: getMyName(),
+      text: txt
+    });
+  } catch (err) {
+    input.value = txt;
+    showAlert('スレッド送信エラー', err?.message || '送信に失敗しました');
+  }
+}
+
+/* ==================== Channel Creation Modal ==================== */
+function openChannelCreateModal() {
+  const modal = $('v6-channel-modal');
+  const presetsEl = $('v6-channel-presets');
+  if (!modal) return;
+  if ($('input-v6-channel-name')) $('input-v6-channel-name').value = '';
+  if ($('input-v6-channel-desc')) $('input-v6-channel-desc').value = '';
+  if ($('opt-v6-channel-announce')) $('opt-v6-channel-announce').checked = false;
+
+  if (presetsEl && presetsEl.children.length === 0) {
+    CHANNEL_PRESETS.forEach((p) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'mini-link-btn';
+      b.textContent = `${p.type === 'announcement' ? '📢' : '#'} ${p.name}`;
+      b.addEventListener('click', () => {
+        if ($('input-v6-channel-name')) $('input-v6-channel-name').value = p.name;
+        if ($('input-v6-channel-desc')) $('input-v6-channel-desc').value = p.desc;
+        if ($('opt-v6-channel-announce')) $('opt-v6-channel-announce').checked = p.type === 'announcement';
+      });
+      presetsEl.appendChild(b);
+    });
+  }
+  modal.classList.remove('hidden');
+}
+
+/* ==================== Real-time Activity Presence & Custom Status ==================== */
+function detectCurrentActivity() {
+  const studyView = $('view-study');
+  const studyVisible = Boolean(studyView && !studyView.classList.contains('hidden'));
+  const toggleText = ($('btn-focus-toggle')?.textContent || '').trim();
+  const timerRunning = toggleText.includes('停止') || toggleText.includes('一時');
+  const phase = ($('focus-phase-pill')?.textContent || '').trim();
+  const clock = ($('focus-clock-display')?.textContent || '').trim();
+
+  if (timerRunning) {
+    if (phase.includes('休憩')) {
+      return { activityType: 'break', activityText: `☕ 休憩中 (${clock})` };
+    }
+    return { activityType: 'focus', activityText: `🔥 集中中 (${clock})` };
+  }
+
+  if (studyVisible) {
+    const deckTitle = ($('deck-view-title')?.textContent || $('study-deck-title')?.textContent || '').trim();
+    const label = deckTitle && deckTitle !== '単語帳' ? `📖 ${deckTitle.slice(0, 14)} を暗記中` : '📖 単語帳を学習中';
+    return { activityType: 'study', activityText: label };
+  }
+
+  if (v6State.voiceActive) {
+    return { activityType: 'voice', activityText: '🎙 自習通話に参加中' };
+  }
+
+  const noisePlaying = ($('noise-status-badge')?.textContent || '').includes('再生');
+  const embedOpen = Boolean($('embed-player-card') && !$('embed-player-card').classList.contains('hidden'));
+  if (noisePlaying || embedOpen) {
+    return { activityType: 'bgm', activityText: '🎵 BGMで作業中' };
+  }
+
+  return { activityType: 'online', activityText: '🟢 オンライン' };
+}
+
+function renderMyStatusButton() {
+  const btn = $('btn-v6-my-status');
+  if (!btn) return;
+  const st = v6State.customStatus;
+  if (st.emoji || st.text) {
+    btn.textContent = `${st.emoji || '💬'} ${st.text || 'ステータス'}`;
+    btn.classList.add('has-custom');
+  } else {
+    btn.textContent = '🟢 ステータス設定';
+    btn.classList.remove('has-custom');
+  }
+}
+
+async function broadcastMyPresence(force = false, online = true) {
+  const uid = getMyUid();
+  if (!uid) return;
+  const chats = getBridge().getChats?.() || [];
+  if (chats.length === 0) return;
+
+  const act = online ? detectCurrentActivity() : { activityType: 'offline', activityText: '' };
+  const payload = {
+    name: getMyName(),
+    activityType: act.activityType,
+    activityText: act.activityText,
+    customEmoji: v6State.customStatus.emoji || '',
+    customText: v6State.customStatus.text || '',
+    online
+  };
+
+  const hash = JSON.stringify(payload);
+  if (!force && hash === v6State.lastPresenceHash) return;
+  v6State.lastPresenceHash = hash;
+
+  const chatIds = chats.map((c) => c.id);
+  await publishPresenceToChats(chatIds, uid, payload);
+}
+
+function renderPresenceBar() {
+  const bar = $('v6-presence-bar');
+  if (!bar) return;
+
+  const now = Date.now();
+  const active = v6State.presence.filter((p) => p.online && now - (p.updatedAtMs || 0) < 150000);
+  if (active.length === 0) {
+    bar.classList.add('hidden');
+    return;
+  }
+
+  bar.classList.remove('hidden');
+  bar.innerHTML = '';
+  active.forEach((p) => {
+    const chip = document.createElement('span');
+    chip.className = `v6-presence-chip type-${p.activityType || 'online'}`;
+    const custom = (p.customEmoji || p.customText) ? ` ・ ${p.customEmoji}${p.customText}` : '';
+    const actTxt = p.activityText || '🟢 オンライン';
+    chip.innerHTML = `<span class="v6-p-dot"></span><strong>${escapeHtml(p.name)}</strong><span class="v6-p-act">${escapeHtml(actTxt + custom)}</span>`;
+    bar.appendChild(chip);
+  });
+}
+
+function openCustomStatusModal() {
+  const modal = $('v6-status-modal');
+  const presetsEl = $('v6-status-presets');
+  if (!modal) return;
+
+  if ($('input-v6-status-emoji')) $('input-v6-status-emoji').value = v6State.customStatus.emoji || '';
+  if ($('input-v6-status-text')) $('input-v6-status-text').value = v6State.customStatus.text || '';
+
+  if (presetsEl && presetsEl.children.length === 0) {
+    CUSTOM_STATUS_PRESETS.forEach((p) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'mini-link-btn';
+      b.textContent = `${p.emoji} ${p.text}`;
+      b.addEventListener('click', () => {
+        if ($('input-v6-status-emoji')) $('input-v6-status-emoji').value = p.emoji;
+        if ($('input-v6-status-text')) $('input-v6-status-text').value = p.text;
+      });
+      presetsEl.appendChild(b);
+    });
+  }
+  modal.classList.remove('hidden');
+}
+
+/* ==================== Study Room Auto-Log (Pomodoro BOT) ==================== */
+function syncAutoLogChatDropdown() {
+  const sel = $('select-v6-autolog-chat');
+  const cb = $('opt-v6-autolog-enabled');
+  if (cb) cb.checked = Boolean(v6State.autoLog.enabled);
+  if (!sel) return;
+
+  const chats = getBridge().getChats?.() || [];
+  const prev = v6State.autoLog.chatId || sel.value || '';
+  sel.innerHTML = '';
+
+  if (chats.length === 0) {
+    const opt = document.createElement('option');
+    opt.value = '';
+    opt.textContent = '（チャットにログインすると選択可能）';
+    sel.appendChild(opt);
+    return;
+  }
+
+  const placeholder = document.createElement('option');
+  placeholder.value = '';
+  placeholder.textContent = '投稿先のチャットを選択...';
+  sel.appendChild(placeholder);
+
+  chats.forEach((c) => {
+    const opt = document.createElement('option');
+    opt.value = c.id;
+    const title = getBridge().getChatDisplayTitle?.(c) || c.title || 'チャット';
+    opt.textContent = c.type === 'group' ? `👥 ${title}` : `💬 ${title}`;
+    sel.appendChild(opt);
+  });
+
+  if (prev && chats.some((c) => c.id === prev)) {
+    sel.value = prev;
+  } else if (chats.length > 0 && !prev) {
+    const firstGroup = chats.find((c) => c.type === 'group') || chats[0];
+    sel.value = firstGroup.id;
+    v6State.autoLog = saveAutoLogPrefs({ ...v6State.autoLog, chatId: firstGroup.id });
+  }
+}
+
+async function postStudyRoomBotLog(text) {
+  const uid = getMyUid();
+  if (!uid || !v6State.autoLog.enabled) return;
+  const targetChatId = v6State.autoLog.chatId || v6State.activeChatId;
+  if (!targetChatId) return;
+
+  try {
+    await sendChannelMessage({
+      chatId: targetChatId,
+      channelId: 'general',
+      channelName: '一般',
+      senderId: uid,
+      senderName: '自習室ボット',
+      text,
+      isBot: true,
+      botLabel: 'BOT'
+    });
+  } catch (_) {}
+}
+
+function setupPomodoroAutoLogObserver() {
+  const toggleBtn = $('btn-focus-toggle');
+  const phaseEl = $('focus-phase-pill');
+  if (!toggleBtn) return;
+
+  const checkPomoChange = () => {
+    const toggleTxt = (toggleBtn.textContent || '').trim();
+    const isRunning = toggleTxt.includes('停止') || toggleTxt.includes('一時');
+    const phaseTxt = (phaseEl?.textContent || '集中').trim();
+    const isBreak = phaseTxt.includes('休憩');
+    const focusMin = Number($('input-focus-min')?.value || 25) || 25;
+    const myName = getMyName();
+
+    if (isRunning && !v6State.pomoWasRunning) {
+      // Started
+      v6State.pomoWasRunning = true;
+      v6State.pomoLastPhase = isBreak ? 'break' : 'focus';
+      v6State.pomoStartTimeMs = Date.now();
+      v6State.pomoPlannedMin = focusMin;
+      if (!isBreak) {
+        postStudyRoomBotLog(`🔥 ${myName} が自習室に入室しました（${focusMin}分集中）`);
+      } else {
+        postStudyRoomBotLog(`☕ ${myName} が休憩タイマーを開始しました`);
+      }
+      broadcastMyPresence(true, true);
+    } else if (!isRunning && v6State.pomoWasRunning) {
+      // Stopped / Paused
+      v6State.pomoWasRunning = false;
+      const elapsedMin = Math.max(1, Math.round((Date.now() - v6State.pomoStartTimeMs) / 60000));
+      postStudyRoomBotLog(`🏁 ${myName} が自習室から退室しました（集中時間: 約${elapsedMin}分）`);
+      broadcastMyPresence(true, true);
+    } else if (isRunning && v6State.pomoWasRunning) {
+      const curPhase = isBreak ? 'break' : 'focus';
+      if (curPhase !== v6State.pomoLastPhase) {
+        v6State.pomoLastPhase = curPhase;
+        if (curPhase === 'break') {
+          postStudyRoomBotLog(`☕ ${myName} が集中を終えて休憩に入りました！お疲れさま🎉`);
+        } else {
+          postStudyRoomBotLog(`🔥 ${myName} が次の集中セットを開始しました（${focusMin}分）`);
+        }
+        broadcastMyPresence(true, true);
+      }
+    }
+  };
+
+  const mo = new MutationObserver(checkPomoChange);
+  mo.observe(toggleBtn, { childList: true, characterData: true, subtree: true });
+  if (phaseEl) mo.observe(phaseEl, { childList: true, characterData: true, subtree: true });
+}
+
+/* ==================== In-App Study Voice Room (WebRTC) + TTS Reading Bot ==================== */
+function updateVoiceTopButton() {
+  const btn = $('btn-v6-voice-join');
+  const badge = $('v6-voice-count');
+  const count = v6State.roomVoiceMembers.length;
+  if (badge) {
+    badge.textContent = String(count);
+    badge.classList.toggle('hidden', count === 0);
+  }
+  if (btn) {
+    const joinedHere = v6State.voiceActive && v6State.voiceChatId === v6State.activeChatId;
+    btn.classList.toggle('is-live', count > 0 || joinedHere);
+  }
+}
+
+function openVoiceJoinModal() {
+  const chat = getActiveChatObj();
+  if (!chat) {
+    showToast('先にチャットルームを開いてください');
+    return;
+  }
+  if (v6State.voiceActive && v6State.voiceChatId === chat.id) {
+    showToast('すでにこの部屋の自習通話に参加中です');
+    return;
+  }
+  const title = getBridge().getChatDisplayTitle?.(chat) || chat.title || 'チャット';
+  if ($('v6-vj-room-name')) $('v6-vj-room-name').textContent = `🎙 ${title} - もくもく自習通話`;
+  const memEl = $('v6-vj-members');
+  if (memEl) {
+    if (v6State.roomVoiceMembers.length === 0) {
+      memEl.textContent = '現在の参加者: 0人（最初に入室します）';
+    } else {
+      memEl.textContent = `現在の参加者 (${v6State.roomVoiceMembers.length}人): ` +
+        v6State.roomVoiceMembers.map((m) => m.name + (m.listenOnly ? '(聞き専)' : '')).join('・');
+    }
+  }
+  $('v6-voice-join-modal')?.classList.remove('hidden');
+}
+
+async function joinInAppVoiceRoom({ listenOnly = false } = {}) {
+  const chat = getActiveChatObj();
+  const uid = getMyUid();
+  if (!chat || !uid) return;
+
+  if (v6State.voiceActive) {
+    await leaveInAppVoiceRoom();
+  }
+
+  let localStream = null;
+  if (!listenOnly) {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      showToast('このブラウザはマイク通話非対応のため、聞き専モードで参加します');
+      listenOnly = true;
+    } else {
+      try {
+        localStream = await navigator.mediaDevices.getUserMedia({
+          audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+          video: false
+        });
+      } catch (err) {
+        showToast('マイク許可が取得できなかったため、聞き専モードで参加します');
+        listenOnly = true;
+      }
+    }
+  }
+
+  v6State.voiceActive = true;
+  v6State.voiceChatId = chat.id;
+  v6State.voiceChatTitle = getBridge().getChatDisplayTitle?.(chat) || chat.title || '自習室';
+  v6State.voiceListenOnly = listenOnly;
+  v6State.voiceMuted = listenOnly;
+  v6State.voiceLocalStream = localStream;
+  v6State.voiceMsgsPrimed = false;
+  v6State.voiceSpokenIds.clear();
+
+  try {
+    await joinVoicePresence(chat.id, uid, {
+      name: getMyName(),
+      muted: v6State.voiceMuted,
+      listenOnly,
+      speaking: false
+    });
+  } catch (err) {
+    await leaveInAppVoiceRoom();
+    showAlert('通話エラー', '通話ルームへの入室に失敗しました。Firestoreルールに chats/{chatId}/{subcollection=**} の許可があるか確認してください。');
+    return;
+  }
+
+  if (localStream) {
+    startSpeakingDetector(localStream);
+  }
+
+  // Watch participants & connect WebRTC peers
+  v6State.unsubActiveVoice = watchVoiceParticipants(chat.id, (participants) => {
+    v6State.voiceParticipants = participants;
+    renderVoiceBar();
+    syncVoicePeerConnections(participants);
+  });
+
+  // Watch WebRTC signals addressed to me
+  v6State.unsubVoiceSignals = watchVoiceSignalsForMe(chat.id, uid, handleIncomingVoiceSignal);
+
+  // Watch chat messages for TTS Reading Bot
+  v6State.unsubVoiceChatMsgs = watchChannelMessages(chat.id, 'general', (msgs) => {
+    if (!v6State.voiceMsgsPrimed) {
+      msgs.forEach((m) => v6State.voiceSpokenIds.add(m.id));
+      v6State.voiceMsgsPrimed = true;
+      return;
+    }
+    msgs.forEach((m) => {
+      if (v6State.voiceSpokenIds.has(m.id)) return;
+      v6State.voiceSpokenIds.add(m.id);
+      if (v6State.tts.enabled && !m.deleted) {
+        speakChatMessageTts(m);
+      }
+    });
+  });
+
+  // Heartbeat every 40s
+  v6State.voiceHeartbeatTimer = setInterval(() => {
+    if (v6State.voiceActive) {
+      updateVoicePresence(v6State.voiceChatId, uid, {
+        muted: v6State.voiceMuted,
+        listenOnly: v6State.voiceListenOnly
+      });
+    }
+  }, 40000);
+
+  renderVoiceBar();
+  updateVoiceTopButton();
+  broadcastMyPresence(true, true);
+  showToast(listenOnly ? '🎧 聞き専で自習通話に参加しました' : '🎙 自習通話に参加しました（単語帳へ移動しても継続します）');
+}
+
+function startSpeakingDetector(stream) {
+  try {
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtx) return;
+    const ctx = new AudioCtx();
+    const src = ctx.createMediaStreamSource(stream);
+    const analyser = ctx.createAnalyser();
+    analyser.fftSize = 256;
+    src.connect(analyser);
+    v6State.voiceAudioCtx = ctx;
+
+    const data = new Uint8Array(analyser.frequencyBinCount);
+    v6State.voiceAnalyserTimer = setInterval(() => {
+      if (!v6State.voiceActive || v6State.voiceMuted) {
+        if (v6State.voiceSpeaking) {
+          v6State.voiceSpeaking = false;
+          updateVoicePresence(v6State.voiceChatId, getMyUid(), { speaking: false });
+        }
+        return;
+      }
+      analyser.getByteFrequencyData(data);
+      let sum = 0;
+      for (let i = 0; i < data.length; i++) sum += data[i];
+      const avg = sum / data.length;
+      const nowSpeaking = avg > 18;
+      if (nowSpeaking !== v6State.voiceSpeaking) {
+        v6State.voiceSpeaking = nowSpeaking;
+        updateVoicePresence(v6State.voiceChatId, getMyUid(), { speaking: nowSpeaking });
+      }
+    }, 350);
+  } catch (_) {}
+}
+
+function createPeerConnection(remoteUid) {
+  const pc = new RTCPeerConnection({ iceServers: ICE_SERVERS });
+
+  if (v6State.voiceLocalStream) {
+    v6State.voiceLocalStream.getTracks().forEach((tr) => {
+      pc.addTrack(tr, v6State.voiceLocalStream);
+    });
+  } else {
+    try {
+      pc.addTransceiver('audio', { direction: 'recvonly' });
+    } catch (_) {}
+  }
+
+  pc.onicecandidate = (e) => {
+    if (e.candidate && v6State.voiceActive) {
+      sendVoiceSignal(v6State.voiceChatId, {
+        from: getMyUid(),
+        to: remoteUid,
+        type: 'ice',
+        payload: e.candidate.toJSON ? e.candidate.toJSON() : e.candidate
+      }).catch(() => {});
+    }
+  };
+
+  pc.ontrack = (e) => {
+    const stream = e.streams?.[0] || new MediaStream([e.track]);
+    let audio = v6State.voiceAudios.get(remoteUid);
+    if (!audio) {
+      audio = document.createElement('audio');
+      audio.autoplay = true;
+      audio.playsInline = true;
+      $('v6-voice-audios')?.appendChild(audio);
+      v6State.voiceAudios.set(remoteUid, audio);
+    }
+    audio.srcObject = stream;
+    audio.play().catch(() => {});
+  };
+
+  pc.onconnectionstatechange = () => {
+    if (pc.connectionState === 'failed' || pc.connectionState === 'closed') {
+      closePeer(remoteUid);
+    }
+  };
+
+  v6State.voicePeers.set(remoteUid, pc);
+  return pc;
+}
+
+function closePeer(remoteUid) {
+  const pc = v6State.voicePeers.get(remoteUid);
+  if (pc) {
+    try { pc.close(); } catch (_) {}
+    v6State.voicePeers.delete(remoteUid);
+  }
+  const audio = v6State.voiceAudios.get(remoteUid);
+  if (audio) {
+    audio.srcObject = null;
+    audio.remove();
+    v6State.voiceAudios.delete(remoteUid);
+  }
+}
+
+async function syncVoicePeerConnections(participants) {
+  const myUid = getMyUid();
+  if (!myUid || !v6State.voiceActive) return;
+
+  const activeSet = new Set(participants.map((p) => p.uid));
+  // Remove departed peers
+  Array.from(v6State.voicePeers.keys()).forEach((rid) => {
+    if (!activeSet.has(rid)) closePeer(rid);
+  });
+
+  // Deterministic initiator: higher UID initiates offer to lower UID to avoid glare
+  for (const p of participants) {
+    if (p.uid === myUid) continue;
+    if (v6State.voicePeers.has(p.uid)) continue;
+    if (myUid > p.uid) {
+      const pc = createPeerConnection(p.uid);
+      try {
+        const offer = await pc.createOffer({ offerToReceiveAudio: true });
+        await pc.setLocalDescription(offer);
+        await sendVoiceSignal(v6State.voiceChatId, {
+          from: myUid,
+          to: p.uid,
+          type: 'offer',
+          payload: { sdp: offer.sdp, type: offer.type }
+        });
+      } catch (_) {}
+    }
+  }
+}
+
+async function handleIncomingVoiceSignal(sig) {
+  if (!v6State.voiceActive || !sig?.from) return;
+  const remoteUid = sig.from;
+  let pc = v6State.voicePeers.get(remoteUid);
+
+  try {
+    if (sig.type === 'offer') {
+      if (pc) closePeer(remoteUid);
+      pc = createPeerConnection(remoteUid);
+      await pc.setRemoteDescription(new RTCSessionDescription(sig.payload));
+      const answer = await pc.createAnswer();
+      await pc.setLocalDescription(answer);
+      await sendVoiceSignal(v6State.voiceChatId, {
+        from: getMyUid(),
+        to: remoteUid,
+        type: 'answer',
+        payload: { sdp: answer.sdp, type: answer.type }
+      });
+    } else if (sig.type === 'answer' && pc) {
+      if (pc.signalingState === 'have-local-offer') {
+        await pc.setRemoteDescription(new RTCSessionDescription(sig.payload));
+      }
+    } else if (sig.type === 'ice' && pc) {
+      await pc.addIceCandidate(new RTCIceCandidate(sig.payload));
+    }
+  } catch (_) {}
+}
+
+async function toggleVoiceMute() {
+  if (!v6State.voiceActive) return;
+  if (v6State.voiceListenOnly) {
+    showToast('聞き専モードで参加中です（話すには一度退出してマイクONで再参加してください）');
+    return;
+  }
+  v6State.voiceMuted = !v6State.voiceMuted;
+  if (v6State.voiceLocalStream) {
+    v6State.voiceLocalStream.getAudioTracks().forEach((tr) => {
+      tr.enabled = !v6State.voiceMuted;
+    });
+  }
+  await updateVoicePresence(v6State.voiceChatId, getMyUid(), {
+    muted: v6State.voiceMuted,
+    speaking: false
+  });
+  renderVoiceBar();
+}
+
+async function leaveInAppVoiceRoom() {
+  const prevChatId = v6State.voiceChatId;
+  const uid = getMyUid();
+
+  v6State.voiceActive = false;
+  v6State.voiceChatId = '';
+  v6State.voiceChatTitle = '';
+  v6State.voiceParticipants = [];
+  v6State.voiceSpeaking = false;
+
+  if (v6State.unsubActiveVoice) { v6State.unsubActiveVoice(); v6State.unsubActiveVoice = null; }
+  if (v6State.unsubVoiceSignals) { v6State.unsubVoiceSignals(); v6State.unsubVoiceSignals = null; }
+  if (v6State.unsubVoiceChatMsgs) { v6State.unsubVoiceChatMsgs(); v6State.unsubVoiceChatMsgs = null; }
+  if (v6State.voiceHeartbeatTimer) { clearInterval(v6State.voiceHeartbeatTimer); v6State.voiceHeartbeatTimer = null; }
+  if (v6State.voiceAnalyserTimer) { clearInterval(v6State.voiceAnalyserTimer); v6State.voiceAnalyserTimer = null; }
+  if (v6State.voiceAudioCtx) {
+    try { v6State.voiceAudioCtx.close(); } catch (_) {}
+    v6State.voiceAudioCtx = null;
+  }
+  if (v6State.voiceLocalStream) {
+    v6State.voiceLocalStream.getTracks().forEach((t) => t.stop());
+    v6State.voiceLocalStream = null;
+  }
+  Array.from(v6State.voicePeers.keys()).forEach((rid) => closePeer(rid));
+
+  if (prevChatId && uid) {
+    await leaveVoicePresence(prevChatId, uid);
+  }
+  if (window.speechSynthesis) {
+    try { window.speechSynthesis.cancel(); } catch (_) {}
+  }
+
+  renderVoiceBar();
+  updateVoiceTopButton();
+  broadcastMyPresence(true, true);
+}
+
+function renderVoiceBar() {
+  const bar = $('v6-voice-bar');
+  if (!bar) return;
+  bar.classList.toggle('hidden', !v6State.voiceActive);
+  document.body.classList.toggle('v6-has-voice-bar', v6State.voiceActive);
+  if (!v6State.voiceActive) return;
+
+  if ($('v6-vb-room')) {
+    $('v6-vb-room').textContent = `🎙 ${v6State.voiceChatTitle} (${v6State.voiceParticipants.length}人)`;
+  }
+
+  const memWrap = $('v6-vb-members');
+  if (memWrap) {
+    memWrap.innerHTML = '';
+    v6State.voiceParticipants.forEach((p) => {
+      const chip = document.createElement('span');
+      chip.className = 'v6-vb-member'
+        + (p.speaking && !p.muted ? ' speaking' : '')
+        + (p.muted ? ' muted' : '');
+      const icon = p.listenOnly ? '🎧' : (p.muted ? '🔇' : '🎙');
+      chip.textContent = `${icon} ${p.name}`;
+      memWrap.appendChild(chip);
+    });
+  }
+
+  const muteBtn = $('btn-v6-vb-mute');
+  if (muteBtn) {
+    muteBtn.textContent = v6State.voiceListenOnly ? '🎧 聞き専' : (v6State.voiceMuted ? '🔇 ミュート中' : '🎤 マイクON');
+    muteBtn.classList.toggle('is-muted', v6State.voiceMuted || v6State.voiceListenOnly);
+  }
+
+  const ttsBtn = $('btn-v6-vb-tts');
+  if (ttsBtn) {
+    ttsBtn.textContent = v6State.tts.enabled ? '🔊 読み上げON' : '🔈 読み上げOFF';
+    ttsBtn.classList.toggle('active', v6State.tts.enabled);
+  }
+
+  const rateSel = $('select-v6-vb-tts-rate');
+  if (rateSel) rateSel.value = String(v6State.tts.rate);
+}
+
+function speakChatMessageTts(msg) {
+  if (!('speechSynthesis' in window) || !msg) return;
+  let body = String(msg.text || '').trim();
+  if (!body) return;
+  if (extractGifUrlFromText(body)) {
+    body = 'ジフ画像を送信しました';
+  } else {
+    body = body.replace(/https?:\/\/\S+/g, 'リンク');
+    if (body.length > 80) body = body.slice(0, 80) + '、以下省略';
+  }
+  const speaker = msg.isBot ? '' : `${msg.senderName}、`;
+  const utter = new SpeechSynthesisUtterance(`${speaker}${body}`);
+  utter.lang = 'ja-JP';
+  utter.rate = v6State.tts.rate || 1.15;
+  try {
+    window.speechSynthesis.speak(utter);
+  } catch (_) {}
+}
+
+/* ==================== Active Chat Room Switching ==================== */
+function onActiveChatChanged(chatId) {
+  const clean = String(chatId || '').trim();
+  if (clean === v6State.activeChatId && clean) return;
+
+  v6State.activeChatId = clean;
+  v6State.activeChannelId = 'general';
+  v6State.channels = [];
+  v6State.messages = [];
+  v6State.presence = [];
+  v6State.roomVoiceMembers = [];
+
+  clearReplyState();
+  clearEditState();
+  hideMentionPopup();
+  closeThreadModal();
+
+  if (v6State.unsubChannels) { v6State.unsubChannels(); v6State.unsubChannels = null; }
+  if (v6State.unsubMessages) { v6State.unsubMessages(); v6State.unsubMessages = null; }
+  if (v6State.unsubPresence) { v6State.unsubPresence(); v6State.unsubPresence = null; }
+  if (v6State.unsubRoomVoice) { v6State.unsubRoomVoice(); v6State.unsubRoomVoice = null; }
+
+  renderChannelBar();
+  renderPresenceBar();
+  updateVoiceTopButton();
+  updatePinsBadge();
+
+  if (!clean) return;
+
+  v6State.unsubChannels = watchChannels(clean, (list) => {
+    v6State.channels = list;
+    if (v6State.activeChannelId !== 'general' && !list.some((c) => c.id === v6State.activeChannelId)) {
+      v6State.activeChannelId = 'general';
+      startWatchingActiveChannelMessages();
+    }
+    renderChannelBar();
+  });
+
+  v6State.unsubPresence = watchChatPresence(clean, (list) => {
+    v6State.presence = list;
+    renderPresenceBar();
+  });
+
+  v6State.unsubRoomVoice = watchVoiceParticipants(clean, (list) => {
+    v6State.roomVoiceMembers = list;
+    updateVoiceTopButton();
+  });
+
+  startWatchingActiveChannelMessages();
+}
+
+/* ==================== Init ==================== */
+function initV6Discord() {
+  renderMyStatusButton();
+
+  // Capture-phase send interception so all messages support replies, mentions, edits, channels
+  $('btn-chat-send')?.addEventListener('click', (e) => {
+    if (!v6State.activeChatId) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    handleV6ComposerSend();
+  }, true);
+
+  $('social-chat-input')?.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && !e.isComposing && e.keyCode !== 229) {
+      if (!v6State.activeChatId) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      handleV6ComposerSend();
+    } else if (e.key === 'Escape') {
+      hideMentionPopup();
+    }
+  }, true);
+
+  $('social-chat-input')?.addEventListener('input', updateMentionPopup);
+
+  // Reply & Edit cancel
+  $('btn-v6-reply-cancel')?.addEventListener('click', clearReplyState);
+  $('btn-v6-edit-cancel')?.addEventListener('click', () => {
+    clearEditState();
+    if ($('social-chat-input')) $('social-chat-input').value = '';
+  });
+
+  // Pins modal
+  $('btn-v6-pins')?.addEventListener('click', openPinsModal);
+  $('btn-v6-pins-close')?.addEventListener('click', () => $('v6-pins-modal')?.classList.add('hidden'));
+  $('v6-pins-modal')?.addEventListener('click', (e) => {
+    if (e.target === $('v6-pins-modal')) $('v6-pins-modal')?.classList.add('hidden');
+  });
+
+  // Thread modal
+  $('btn-v6-thread-close')?.addEventListener('click', closeThreadModal);
+  $('v6-thread-modal')?.addEventListener('click', (e) => {
+    if (e.target === $('v6-thread-modal')) closeThreadModal();
+  });
+  $('btn-v6-thread-send')?.addEventListener('click', handleSendThreadMessage);
+  $('input-v6-thread-msg')?.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && !e.isComposing && e.keyCode !== 229) {
+      e.preventDefault();
+      handleSendThreadMessage();
+    }
+  });
+
+  // Channel create & delete
+  $('btn-v6-add-channel')?.addEventListener('click', openChannelCreateModal);
+  $('btn-v6-channel-close')?.addEventListener('click', () => $('v6-channel-modal')?.classList.add('hidden'));
+  $('v6-channel-modal')?.addEventListener('click', (e) => {
+    if (e.target === $('v6-channel-modal')) $('v6-channel-modal')?.classList.add('hidden');
+  });
+  $('btn-v6-channel-create')?.addEventListener('click', async () => {
+    const name = ($('input-v6-channel-name')?.value || '').trim();
+    const desc = ($('input-v6-channel-desc')?.value || '').trim();
+    const isAnnounce = Boolean($('opt-v6-channel-announce')?.checked);
+    if (!name) {
+      showToast('チャンネル名を入力してください');
+      return;
+    }
+    try {
+      const newId = await createChannel(v6State.activeChatId, {
+        name,
+        type: isAnnounce ? 'announcement' : 'text',
+        description: desc,
+        uid: getMyUid(),
+        userName: getMyName()
+      });
+      $('v6-channel-modal')?.classList.add('hidden');
+      showToast(`チャンネル「${name}」を作成しました`);
+      switchChannel(newId);
+    } catch (err) {
+      showAlert('チャンネル作成エラー', err?.message || 'Firestoreルールを確認してください');
+    }
+  });
+
+  $('btn-v6-del-channel')?.addEventListener('click', async () => {
+    const ch = getActiveChannelObj();
+    if (ch.id === 'general') return;
+    const ok = await showConfirm('チャンネルを削除', `チャンネル「#${ch.name}」を削除しますか？`);
+    if (!ok) return;
+    try {
+      await deleteChannel(v6State.activeChatId, ch.id);
+      showToast('チャンネルを削除しました');
+      switchChannel('general');
+    } catch (_) {
+      showToast('削除に失敗しました');
+    }
+  });
+
+  // Reaction popover close & custom emoji
+  document.addEventListener('click', (e) => {
+    const pop = $('v6-reaction-popover');
+    if (pop && !pop.classList.contains('hidden') && !pop.contains(e.target)) {
+      closeReactionPopover();
+    }
+  });
+  $('btn-v6-custom-emoji-ok')?.addEventListener('click', () => {
+    const val = ($('input-v6-custom-emoji')?.value || '').trim();
+    if ($('input-v6-custom-emoji')) $('input-v6-custom-emoji').value = '';
+    if (val) applyPickedReaction(val);
+  });
+
+  // Custom Status modal
+  $('btn-v6-my-status')?.addEventListener('click', openCustomStatusModal);
+  $('btn-v6-status-close')?.addEventListener('click', () => $('v6-status-modal')?.classList.add('hidden'));
+  $('v6-status-modal')?.addEventListener('click', (e) => {
+    if (e.target === $('v6-status-modal')) $('v6-status-modal')?.classList.add('hidden');
+  });
+  $('btn-v6-status-save')?.addEventListener('click', async () => {
+    const emoji = ($('input-v6-status-emoji')?.value || '').trim();
+    const text = ($('input-v6-status-text')?.value || '').trim();
+    v6State.customStatus = saveCustomStatusLocal({ emoji, text });
+    renderMyStatusButton();
+    $('v6-status-modal')?.classList.add('hidden');
+    await syncCustomStatusToUser(getMyUid(), v6State.customStatus);
+    await broadcastMyPresence(true, true);
+    showToast('カスタムステータスを更新しました');
+  });
+  $('btn-v6-status-clear')?.addEventListener('click', async () => {
+    v6State.customStatus = saveCustomStatusLocal({ emoji: '', text: '' });
+    renderMyStatusButton();
+    $('v6-status-modal')?.classList.add('hidden');
+    await syncCustomStatusToUser(getMyUid(), v6State.customStatus);
+    await broadcastMyPresence(true, true);
+    showToast('ステータスをクリアしました');
+  });
+
+  // Pomodoro Auto-log controls
+  $('opt-v6-autolog-enabled')?.addEventListener('change', (e) => {
+    v6State.autoLog = saveAutoLogPrefs({
+      ...v6State.autoLog,
+      enabled: Boolean(e.target.checked),
+      chatId: $('select-v6-autolog-chat')?.value || v6State.autoLog.chatId
+    });
+    showToast(v6State.autoLog.enabled ? '🤖 自習室の自動入退室アナウンスをONにしました' : '自動アナウンスをOFFにしました');
+  });
+  $('select-v6-autolog-chat')?.addEventListener('change', (e) => {
+    v6State.autoLog = saveAutoLogPrefs({
+      ...v6State.autoLog,
+      chatId: String(e.target.value || '')
+    });
+  });
+  setupPomodoroAutoLogObserver();
+
+  // Voice join modal & floating voice bar
+  $('btn-v6-voice-join')?.addEventListener('click', openVoiceJoinModal);
+  $('btn-v6-vj-close')?.addEventListener('click', () => $('v6-voice-join-modal')?.classList.add('hidden'));
+  $('v6-voice-join-modal')?.addEventListener('click', (e) => {
+    if (e.target === $('v6-voice-join-modal')) $('v6-voice-join-modal')?.classList.add('hidden');
+  });
+  $('btn-v6-vj-mic')?.addEventListener('click', () => {
+    $('v6-voice-join-modal')?.classList.add('hidden');
+    joinInAppVoiceRoom({ listenOnly: false });
+  });
+  $('btn-v6-vj-listen')?.addEventListener('click', () => {
+    $('v6-voice-join-modal')?.classList.add('hidden');
+    joinInAppVoiceRoom({ listenOnly: true });
+  });
+
+  $('btn-v6-vb-mute')?.addEventListener('click', toggleVoiceMute);
+  $('btn-v6-vb-tts')?.addEventListener('click', () => {
+    v6State.tts = saveTtsPrefs({ ...v6State.tts, enabled: !v6State.tts.enabled });
+    renderVoiceBar();
+    showToast(v6State.tts.enabled ? '🔊 チャット読み上げボットをONにしました' : '読み上げボットをOFFにしました');
+    if (v6State.tts.enabled && 'speechSynthesis' in window) {
+      try {
+        const u = new SpeechSynthesisUtterance('読み上げを開始します');
+        u.lang = 'ja-JP';
+        u.rate = v6State.tts.rate;
+        window.speechSynthesis.speak(u);
+      } catch (_) {}
+    }
+  });
+  $('select-v6-vb-tts-rate')?.addEventListener('change', (e) => {
+    v6State.tts = saveTtsPrefs({ ...v6State.tts, rate: Number(e.target.value) || 1.15 });
+  });
+  $('btn-v6-vb-leave')?.addEventListener('click', leaveInAppVoiceRoom);
+
+  // Events from v5-hub.js
+  window.addEventListener('studyloop:active-chat-changed', (e) => {
+    onActiveChatChanged(e.detail?.chatId || '');
+  });
+  window.addEventListener('studyloop:chats-updated', () => {
+    syncAutoLogChatDropdown();
+    broadcastMyPresence(false, true);
+  });
+
+  // Presence heartbeat & lifecycle
+  v6State.presenceTimer = setInterval(() => {
+    if (document.visibilityState === 'visible') {
+      broadcastMyPresence(true, true);
+      renderPresenceBar();
+    }
+  }, 45000);
+
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') {
+      broadcastMyPresence(true, true);
+    }
+  });
+  window.addEventListener('pagehide', () => {
+    broadcastMyPresence(true, false);
+    if (v6State.voiceActive && v6State.voiceChatId && getMyUid()) {
+      leaveVoicePresence(v6State.voiceChatId, getMyUid());
+    }
+  });
+
+  // Observe view-study for instant "暗記中" activity updates
+  const studyView = $('view-study');
+  if (studyView) {
+    new MutationObserver(() => broadcastMyPresence(false, true)).observe(studyView, { attributes: true, attributeFilter: ['class'] });
+  }
+
+  // Auth watcher
+  watchAuthState((user) => {
+    v6State.user = user || null;
+    if (v6State.unsubCustomStatus) {
+      v6State.unsubCustomStatus();
+      v6State.unsubCustomStatus = null;
+    }
+    if (user?.uid) {
+      v6State.unsubCustomStatus = watchUserCustomStatus(user.uid, (st) => {
+        v6State.customStatus = st;
+        renderMyStatusButton();
+        broadcastMyPresence(true, true);
+      });
+      setTimeout(() => {
+        syncAutoLogChatDropdown();
+        broadcastMyPresence(true, true);
+      }, 900);
+    } else {
+      leaveInAppVoiceRoom();
+    }
+  });
+}
+
+if (document.readyState === 'loading') {
+  document.addEventListener('DOMContentLoaded', initV6Discord);
+} else {
+  initV6Discord();
+}
