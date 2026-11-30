@@ -903,3 +903,194 @@ body.v5-has-bottom-nav #view-home {
   border-radius: 12px;
   box-shadow: 0 16px 48px rgba(0, 0, 0, 0.5);
 }
+
+/* ==================== StudyLoop v5.1.0 Improvements ==================== */
+
+/* 1. Hide cluttered original room head & subbar; move controls into slim topbar + Room Settings modal */
+#social-modal.v5-chat-page #social-room-panel > .social-room-head,
+#social-modal.v5-chat-page #social-room-panel > #social-room-subbar {
+  display: none !important;
+}
+
+.v5-room-topbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 8px;
+  flex-shrink: 0;
+}
+
+.v5-room-topbar .v5-room-tabs {
+  flex: 1;
+  margin: 0;
+}
+
+.v5-room-settings-btn {
+  white-space: nowrap;
+  padding: 8px 11px !important;
+  font-weight: 800 !important;
+  border-radius: 11px !important;
+  flex-shrink: 0;
+}
+
+.v5-room-mobile-back {
+  white-space: nowrap;
+  padding: 8px 10px !important;
+  flex-shrink: 0;
+}
+
+@media (min-width: 820px) {
+  .v5-room-mobile-back {
+    display: none !important;
+  }
+}
+
+/* Room Settings Modal */
+.v5-room-info-card {
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: var(--surface-tint);
+  border: 1px solid var(--border);
+}
+
+.v5-rs-title {
+  font-size: 1rem;
+  font-weight: 800;
+  color: var(--text);
+}
+
+.v5-rs-members {
+  margin-top: 6px;
+  font-size: 0.78rem;
+  color: var(--text-sub);
+  line-height: 1.55;
+  word-break: break-word;
+}
+
+.v5-rs-btn-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.v5-rs-btn-stack .solid-action-btn,
+.v5-rs-danger-btn {
+  width: 100%;
+  justify-content: center;
+}
+
+.v5-rs-danger-btn {
+  background: var(--wrong-soft) !important;
+  color: var(--wrong) !important;
+  border: 1px solid color-mix(in srgb, var(--wrong) 35%, transparent) !important;
+}
+
+/* 2. Per-Chat Unread Count Badge in #social-chats-list */
+#social-chats-list > * {
+  position: relative;
+}
+
+.v5-chat-row-has-unread {
+  border-color: color-mix(in srgb, var(--brand) 42%, var(--border)) !important;
+  background: color-mix(in srgb, var(--brand) 6%, var(--surface)) !important;
+}
+
+.v5-chat-row-badge {
+  position: absolute;
+  right: 12px;
+  bottom: 10px;
+  min-width: 21px;
+  height: 21px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--wrong);
+  color: #fff;
+  font-size: 0.72rem;
+  font-weight: 800;
+  line-height: 21px;
+  text-align: center;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.2);
+  pointer-events: none;
+  z-index: 2;
+}
+
+/* 3. Favorite Star for Vocabulary Decks (#home-deck-list) */
+.v5-home-hero-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.v5-fav-filter-btn {
+  white-space: nowrap;
+  font-weight: 800 !important;
+}
+
+.v5-fav-filter-btn.active {
+  background: color-mix(in srgb, #f59e0b 20%, var(--surface)) !important;
+  color: #b45309 !important;
+  border-color: color-mix(in srgb, #f59e0b 55%, var(--border)) !important;
+}
+
+[data-theme="dark"] .v5-fav-filter-btn.active {
+  color: #fbbf24 !important;
+}
+
+.v5-fav-decks-empty {
+  margin: 4px 0 12px;
+  padding: 18px 14px;
+  border-radius: 14px;
+  border: 1px dashed var(--border);
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 0.82rem;
+  text-align: center;
+  line-height: 1.5;
+}
+
+#home-deck-list {
+  display: flex;
+  flex-direction: column;
+}
+
+#home-deck-list > * {
+  position: relative;
+}
+
+#home-deck-list > .v5-deck-is-fav {
+  order: -1;
+  border-color: color-mix(in srgb, #f59e0b 48%, var(--border)) !important;
+}
+
+#home-deck-list > .v5-deck-filtered-out {
+  display: none !important;
+}
+
+.v5-deck-fav-btn {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  z-index: 4;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  border: 1px solid var(--border);
+  background: color-mix(in srgb, var(--surface) 92%, transparent);
+  color: var(--muted);
+  font-size: 1.05rem;
+  line-height: 1;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  transition: transform 0.12s ease, color 0.12s ease, border-color 0.12s ease, background 0.12s ease;
+}
+
+.v5-deck-fav-btn:active {
+  transform: scale(0.9);
+}
+
+.v5-deck-fav-btn.is-fav {
+  color: #f59e0b;
+  border-color: color-mix(in srgb, #f59e0b 50%, var(--border));
+  background: color-mix(in srgb, #f59e0b 14%, var(--surface));
+}

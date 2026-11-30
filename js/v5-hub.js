@@ -1,5 +1,7 @@
 import {
   collection,
+  doc,
+  setDoc,
   query,
   where,
   onSnapshot
@@ -34,6 +36,7 @@ import {
   getActiveVapidKey,
   markChatAsRead,
   countUnreadChats,
+  fetchChatUnreadCount,
   playNotifChime,
   showSystemNotification,
   registerFcmPushToken,
@@ -85,7 +88,14 @@ const state = {
   chatsSnapshotPrimed: false,
   lastSeenMsgTsByChat: new Map(),
   toastTimer: null,
-  pendingDeepLinkChatId: ''
+  pendingDeepLinkChatId: '',
+  unreadCountByChat: new Map(),
+  unreadFetchedTsByChat: new Map(),
+  favDeckKeys: new Set(),
+  favDeckFilterOnly: false,
+  unsubFavDecks: null,
+  decoratingChatList: false,
+  decoratingDeckList: false
 };
 
 function setupFocusAndBgmSplit() {
@@ -183,8 +193,91 @@ function updateBottomNavState() {
   $('btn-v5-nav-chat')?.classList.toggle('active', chatOpen);
 }
 
+function getTotalUnreadCount() {
+  let total = 0;
+  state.unreadCountByChat.forEach((n) => {
+    total += Math.max(0, Number(n || 0));
+  });
+  if (total === 0) {
+    return countUnreadChats(state.chats, state.user?.uid);
+  }
+  return total;
+}
+
+function matchChatForRow(row, rowIdx) {
+  const txt = (row.textContent || '').trim();
+  const byExact = state.chats.find((c) => {
+    const title = getChatDisplayTitle(c);
+    return title && txt.includes(title);
+  });
+  return byExact || state.chats[rowIdx] || null;
+}
+
+function decorateChatListUnreadBadges() {
+  const list = $('social-chats-list');
+  if (!list || state.decoratingChatList) return;
+  state.decoratingChatList = true;
+  try {
+    const rows = Array.from(list.children);
+    rows.forEach((row, idx) => {
+      const chat = matchChatForRow(row, idx);
+      const count = chat ? Number(state.unreadCountByChat.get(chat.id) || 0) : 0;
+      const existing = row.querySelector('.v5-chat-row-badge');
+      if (count > 0) {
+        row.classList.add('v5-chat-row-has-unread');
+        const label = count >= 25 ? '25+' : String(count);
+        if (existing) {
+          if (existing.textContent !== label) existing.textContent = label;
+        } else {
+          const badge = document.createElement('span');
+          badge.className = 'v5-chat-row-badge';
+          badge.textContent = label;
+          row.appendChild(badge);
+        }
+      } else {
+        row.classList.remove('v5-chat-row-has-unread');
+        if (existing) existing.remove();
+      }
+    });
+  } finally {
+    state.decoratingChatList = false;
+  }
+}
+
+async function refreshPerChatUnreadCounts(uid) {
+  if (!uid) {
+    state.unreadCountByChat.clear();
+    state.unreadFetchedTsByChat.clear();
+    updateUnreadBadges();
+    decorateChatListUnreadBadges();
+    return;
+  }
+  const socialOpen = Boolean($('social-modal') && !$('social-modal').classList.contains('hidden'));
+  const roomOpen = Boolean($('social-room-panel') && !$('social-room-panel').classList.contains('hidden'));
+
+  const jobs = state.chats.map(async (ch) => {
+    const viewingThis = socialOpen && roomOpen && state.activeChatId === ch.id && document.visibilityState === 'visible';
+    if (viewingThis || !ch.lastMessageAtMs || ch.lastSenderId === uid) {
+      state.unreadCountByChat.set(ch.id, 0);
+      state.unreadFetchedTsByChat.set(ch.id, ch.lastMessageAtMs || 0);
+      return;
+    }
+    const prevFetchedTs = state.unreadFetchedTsByChat.get(ch.id) || 0;
+    if (prevFetchedTs === ch.lastMessageAtMs && state.unreadCountByChat.has(ch.id)) {
+      return;
+    }
+    const n = await fetchChatUnreadCount(ch, uid);
+    state.unreadCountByChat.set(ch.id, n);
+    state.unreadFetchedTsByChat.set(ch.id, ch.lastMessageAtMs);
+  });
+
+  await Promise.all(jobs);
+  updateUnreadBadges();
+  decorateChatListUnreadBadges();
+}
+
 function updateUnreadBadges() {
-  const unread = countUnreadChats(state.chats, state.user?.uid);
+  const unread = getTotalUnreadCount();
   const navBadge = $('v5-nav-chat-badge');
   const homeDot = $('social-badge-dot');
   const heroBadge = $('v5-home-chat-unread');
@@ -197,8 +290,8 @@ function updateUnreadBadges() {
     heroBadge.textContent = unread > 0 ? `${unread}件の新着` : '';
     heroBadge.classList.toggle('hidden', unread === 0);
   }
-  if (homeDot && unread > 0) {
-    homeDot.classList.remove('hidden');
+  if (homeDot) {
+    homeDot.classList.toggle('hidden', unread === 0);
   }
   document.title = unread > 0 ? `(${unread}) StudyLoop` : 'StudyLoop';
 }
@@ -246,8 +339,12 @@ function resolveChatByDomTitle() {
 function setActiveChatId(chatId) {
   const clean = String(chatId || '').trim();
   if (clean === state.activeChatId) {
-    if (clean) markChatAsRead(clean, Date.now());
+    if (clean) {
+      markChatAsRead(clean, Date.now());
+      state.unreadCountByChat.set(clean, 0);
+    }
     updateUnreadBadges();
+    decorateChatListUnreadBadges();
     return;
   }
   state.activeChatId = clean;
@@ -261,7 +358,9 @@ function setActiveChatId(chatId) {
 
   if (clean) {
     markChatAsRead(clean, Date.now());
+    state.unreadCountByChat.set(clean, 0);
     updateUnreadBadges();
+    decorateChatListUnreadBadges();
     startWatchingRoomFiles(clean);
   } else {
     renderFilesCountBadge();
@@ -358,6 +457,7 @@ function startWatchingUserChats(uid) {
       }
 
       updateUnreadBadges();
+      refreshPerChatUnreadCounts(uid);
     },
     () => {}
   );
@@ -952,6 +1052,173 @@ function openLightbox(url) {
   lb.classList.remove('hidden');
 }
 
+
+/* ==================== v5.1 Room Settings Modal ==================== */
+function openRoomSettingsModal() {
+  const modal = $('v5-room-settings-modal');
+  if (!modal) return;
+
+  const titleText = ($('social-room-title')?.textContent || 'チャット').trim();
+  const subEl = $('social-room-sub');
+  const subText = (subEl && !subEl.classList.contains('hidden')) ? (subEl.textContent || '').trim() : '';
+
+  if ($('v5-rs-title')) $('v5-rs-title').textContent = titleText || 'チャット';
+  const membersEl = $('v5-rs-members');
+  if (membersEl) {
+    membersEl.textContent = subText;
+    membersEl.classList.toggle('hidden', !subText);
+  }
+
+  const subbar = $('social-room-subbar');
+  const isGroup = Boolean(subbar && !subbar.classList.contains('hidden'));
+  $('v5-rs-group-section')?.classList.toggle('hidden', !isGroup);
+  $('v5-rs-danger-section')?.classList.toggle('hidden', !isGroup);
+
+  const vcBtn = $('btn-room-vc');
+  const hasVc = Boolean(vcBtn && !vcBtn.classList.contains('hidden'));
+  $('btn-v5-rs-vc')?.classList.toggle('hidden', !hasVc);
+
+  const discordBtn = $('btn-room-discord');
+  const rsDiscordBtn = $('btn-v5-rs-discord');
+  if (rsDiscordBtn && discordBtn) {
+    const label = (discordBtn.textContent || '').trim();
+    rsDiscordBtn.textContent = label.includes('連携中')
+      ? '🔗 Discord 連携中（設定を変更）'
+      : '🔗 Discord 連携・VC設定';
+  }
+
+  modal.classList.remove('hidden');
+}
+
+function closeRoomSettingsModal() {
+  $('v5-room-settings-modal')?.classList.add('hidden');
+}
+
+/* ==================== v5.1 Favorite Decks (Star) ==================== */
+const FAV_DECKS_LOCAL_KEY = 'studyloop_v5_fav_decks_v1';
+
+function loadLocalFavDecks() {
+  try {
+    const raw = localStorage.getItem(FAV_DECKS_LOCAL_KEY);
+    if (!raw) return new Set();
+    const arr = JSON.parse(raw);
+    return new Set(Array.isArray(arr) ? arr.map((x) => String(x)) : []);
+  } catch (_) {
+    return new Set();
+  }
+}
+
+function saveLocalFavDecks(setObj) {
+  try {
+    localStorage.setItem(FAV_DECKS_LOCAL_KEY, JSON.stringify(Array.from(setObj || [])));
+  } catch (_) {}
+}
+
+async function persistFavDecks(uid) {
+  const arr = Array.from(state.favDeckKeys);
+  saveLocalFavDecks(state.favDeckKeys);
+  if (uid) {
+    try {
+      await setDoc(doc(db, 'users', uid, 'sync', 'favDecks'), {
+        updatedAt: Date.now(),
+        ids: arr
+      });
+    } catch (_) {}
+  }
+}
+
+function watchFavDecks(uid) {
+  if (state.unsubFavDecks) {
+    state.unsubFavDecks();
+    state.unsubFavDecks = null;
+  }
+  state.favDeckKeys = loadLocalFavDecks();
+  decorateHomeDeckCards();
+
+  if (!uid) return;
+  state.unsubFavDecks = onSnapshot(
+    doc(db, 'users', uid, 'sync', 'favDecks'),
+    (snap) => {
+      if (snap.exists()) {
+        const data = snap.data() || {};
+        if (Array.isArray(data.ids)) {
+          state.favDeckKeys = new Set(data.ids.map((x) => String(x)));
+          saveLocalFavDecks(state.favDeckKeys);
+          decorateHomeDeckCards();
+        }
+      }
+    },
+    () => {}
+  );
+}
+
+function extractDeckCardKey(card) {
+  if (!card) return '';
+  const direct = card.dataset?.deckId || card.dataset?.id || card.getAttribute('data-deck-id') || card.getAttribute('data-id');
+  if (direct) return `id:${direct}`;
+
+  const titleEl = card.querySelector('.deck-title, .deck-name, h3, h4, strong');
+  const titleText = (titleEl?.textContent || card.textContent || '').split('\n')[0].trim().slice(0, 80);
+  if (titleText) return `title:${titleText}`;
+  return '';
+}
+
+function decorateHomeDeckCards() {
+  const list = $('home-deck-list');
+  if (!list || state.decoratingDeckList) return;
+  state.decoratingDeckList = true;
+  try {
+    const cards = Array.from(list.children).filter((el) => el.nodeType === 1);
+    let visibleFavCount = 0;
+
+    cards.forEach((card) => {
+      const key = extractDeckCardKey(card);
+      if (!key) return;
+      const isFav = state.favDeckKeys.has(key);
+
+      card.classList.toggle('v5-deck-is-fav', isFav);
+      card.classList.toggle('v5-deck-filtered-out', state.favDeckFilterOnly && !isFav);
+      if (isFav) visibleFavCount += 1;
+
+      let btn = card.querySelector(':scope > .v5-deck-fav-btn');
+      if (!btn) {
+        btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'v5-deck-fav-btn';
+        btn.addEventListener('click', async (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          const k = btn.dataset.deckKey || '';
+          if (!k) return;
+          if (state.favDeckKeys.has(k)) {
+            state.favDeckKeys.delete(k);
+            showToast('単語帳のお気に入りを解除しました');
+          } else {
+            state.favDeckKeys.add(k);
+            showToast('単語帳をお気に入りに追加しました ★');
+          }
+          decorateHomeDeckCards();
+          await persistFavDecks(state.user?.uid || '');
+        });
+        card.appendChild(btn);
+      }
+      btn.dataset.deckKey = key;
+      btn.classList.toggle('is-fav', isFav);
+      btn.textContent = isFav ? '★' : '☆';
+      btn.setAttribute('aria-label', isFav ? 'お気に入り解除' : 'お気に入りに追加');
+      btn.title = isFav ? 'お気に入り解除' : 'お気に入りに追加';
+    });
+
+    const emptyNotice = $('v5-fav-decks-empty');
+    if (emptyNotice) {
+      const showEmpty = state.favDeckFilterOnly && cards.length > 0 && visibleFavCount === 0;
+      emptyNotice.classList.toggle('hidden', !showEmpty);
+    }
+  } finally {
+    state.decoratingDeckList = false;
+  }
+}
+
 function initV5Hub() {
   setupFocusAndBgmSplit();
 
@@ -1044,7 +1311,10 @@ function initV5Hub() {
   }
   const chatList = $('social-chats-list');
   if (chatList) {
-    new MutationObserver(() => cleanGifPreviewsInChatList()).observe(chatList, { childList: true, subtree: true });
+    new MutationObserver(() => {
+      cleanGifPreviewsInChatList();
+      decorateChatListUnreadBadges();
+    }).observe(chatList, { childList: true, subtree: true });
   }
 
   const triggerOutgoingPush = () => {
@@ -1064,6 +1334,50 @@ function initV5Hub() {
   $('social-chat-input')?.addEventListener('keydown', (e) => {
     if (e.key === 'Enter' && !e.isComposing) triggerOutgoingPush();
   }, true);
+
+  $('btn-v5-room-back-proxy')?.addEventListener('click', () => $('btn-room-back')?.click());
+  $('btn-v5-room-settings')?.addEventListener('click', openRoomSettingsModal);
+  $('btn-v5-room-settings-close')?.addEventListener('click', closeRoomSettingsModal);
+  $('v5-room-settings-modal')?.addEventListener('click', (e) => {
+    if (e.target === $('v5-room-settings-modal')) closeRoomSettingsModal();
+  });
+  $('btn-v5-rs-collab')?.addEventListener('click', () => {
+    closeRoomSettingsModal();
+    $('btn-room-collab')?.click();
+  });
+  $('btn-v5-rs-add-member')?.addEventListener('click', () => {
+    closeRoomSettingsModal();
+    $('btn-room-add-member')?.click();
+  });
+  $('btn-v5-rs-vc')?.addEventListener('click', () => {
+    closeRoomSettingsModal();
+    $('btn-room-vc')?.click();
+  });
+  $('btn-v5-rs-discord')?.addEventListener('click', () => {
+    closeRoomSettingsModal();
+    $('btn-room-discord')?.click();
+  });
+  $('btn-v5-rs-leave')?.addEventListener('click', () => {
+    closeRoomSettingsModal();
+    $('btn-room-leave-group')?.click();
+  });
+
+  // Favorite Decks filter & observer
+  state.favDeckKeys = loadLocalFavDecks();
+  $('btn-v5-deck-fav-filter')?.addEventListener('click', () => {
+    state.favDeckFilterOnly = !state.favDeckFilterOnly;
+    const btn = $('btn-v5-deck-fav-filter');
+    if (btn) {
+      btn.classList.toggle('active', state.favDeckFilterOnly);
+      btn.setAttribute('aria-pressed', state.favDeckFilterOnly ? 'true' : 'false');
+    }
+    decorateHomeDeckCards();
+  });
+  const homeDeckList = $('home-deck-list');
+  if (homeDeckList) {
+    new MutationObserver(() => decorateHomeDeckCards()).observe(homeDeckList, { childList: true });
+    decorateHomeDeckCards();
+  }
 
   $('btn-v5-room-tab-talk')?.addEventListener('click', () => switchRoomTab('talk'));
   $('btn-v5-room-tab-files')?.addEventListener('click', () => switchRoomTab('files'));
@@ -1366,6 +1680,7 @@ function initV5Hub() {
       refreshMessageGifStarButtons();
     });
     startWatchingUserChats(user?.uid || '');
+    watchFavDecks(user?.uid || '');
 
     if (user?.uid) {
       const prefs = loadNotifPrefs();

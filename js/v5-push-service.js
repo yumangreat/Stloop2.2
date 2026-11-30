@@ -1,4 +1,4 @@
-import { doc, getDoc, setDoc, arrayUnion } from 'https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js';
+import { collection, doc, getDoc, getDocs, setDoc, arrayUnion, query, orderBy, limit } from 'https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js';
 import { app, db } from './firebase-sync.js';
 import { resolveGasUrl } from './v5-gif-service.js';
 
@@ -238,4 +238,49 @@ export async function sendPushToChatMembers({ chat, senderUid, senderName, text 
       })
     });
   } catch (_) {}
+}
+
+function toMsSafe(val) {
+  if (!val) return 0;
+  if (typeof val === 'number') return val;
+  if (typeof val?.toMillis === 'function') return val.toMillis();
+  if (typeof val?.seconds === 'number') return val.seconds * 1000;
+  return 0;
+}
+
+/**
+ * Counts unread messages in a specific chat since the local read timestamp.
+ * Only queries Firestore when lastMessageAtMs > readTs to keep reads minimal.
+ */
+export async function fetchChatUnreadCount(chat, myUid) {
+  if (!chat?.id || !myUid) return 0;
+  const lastTs = Number(chat.lastMessageAtMs || 0);
+  if (!lastTs) return 0;
+  if (chat.lastSenderId && chat.lastSenderId === myUid) return 0;
+
+  const map = loadReadMap();
+  const readTs = Number(map[chat.id] || 0);
+  if (lastTs <= readTs) return 0;
+
+  try {
+    const q = query(
+      collection(db, 'chats', chat.id, 'messages'),
+      orderBy('createdAt', 'desc'),
+      limit(25)
+    );
+    const snap = await getDocs(q);
+    let count = 0;
+    snap.forEach((d) => {
+      const data = d.data() || {};
+      const ts = toMsSafe(data.createdAt) || toMsSafe(data.sentAt) || toMsSafe(data.timestamp) || 0;
+      const sender = String(data.senderId || data.uid || '');
+      if (sender && sender === myUid) return;
+      if (readTs === 0 || ts > readTs) {
+        count += 1;
+      }
+    });
+    return Math.max(1, count);
+  } catch (_) {
+    return 1;
+  }
 }
