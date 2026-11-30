@@ -820,3 +820,214 @@
     padding: 8px 10px;
   }
 }
+
+/* ==================== v6.0.1 Discord Long-Press Action Sheet ==================== */
+.v6-pressable .v6-msg-bubble {
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+  transition: transform 0.14s ease, filter 0.14s ease;
+  cursor: pointer;
+}
+
+.v6-msg-pressing .v6-msg-bubble {
+  transform: scale(0.97);
+  filter: brightness(0.92);
+}
+
+.v6-msg-pressing {
+  background: color-mix(in srgb, var(--brand) 10%, transparent) !important;
+}
+
+/* Bottom Sheet Backdrop */
+.v6-sheet-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 3400;
+  background: rgba(0, 0, 0, 0.45);
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding: 12px;
+  padding-bottom: calc(14px + env(safe-area-inset-bottom, 0px));
+  backdrop-filter: blur(2px);
+}
+
+.v6-sheet-card {
+  width: min(440px, 100%);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 20px;
+  padding: 10px 14px 14px;
+  box-shadow: 0 18px 44px rgba(0, 0, 0, 0.32);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  animation: v6SheetSlideUp 0.18s cubic-bezier(0.2, 0.9, 0.25, 1);
+}
+
+@media (min-width: 760px) {
+  .v6-sheet-backdrop {
+    align-items: center;
+  }
+}
+
+@keyframes v6SheetSlideUp {
+  from {
+    opacity: 0;
+    transform: translateY(18px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.v6-sheet-handle {
+  width: 38px;
+  height: 4px;
+  border-radius: 999px;
+  background: var(--border);
+  margin: 0 auto 2px;
+}
+
+.v6-sheet-preview {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 10px;
+  border-radius: 12px;
+  background: var(--surface-tint);
+  border: 1px solid var(--border);
+  font-size: 0.78rem;
+}
+
+.v6-sheet-preview strong {
+  color: var(--text);
+  font-weight: 800;
+}
+
+.v6-sheet-preview span {
+  color: var(--text-sub);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.v6-sheet-quick-rx {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.v6-sheet-rx-btn {
+  flex: 1;
+  height: 42px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: var(--surface-tint);
+  font-size: 1.2rem;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  transition: transform 0.12s ease, border-color 0.12s ease, background 0.12s ease;
+}
+
+.v6-sheet-rx-btn:active {
+  transform: scale(0.92);
+}
+
+.v6-sheet-rx-btn.active {
+  background: var(--brand-soft);
+  border-color: var(--brand);
+}
+
+.v6-sheet-rx-more {
+  font-size: 1.1rem;
+  font-weight: 900;
+  color: var(--text-sub);
+}
+
+.v6-sheet-more-emojis {
+  padding: 8px;
+  border-radius: 12px;
+  background: var(--surface-tint);
+  border: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.v6-sheet-more-grid {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  gap: 6px;
+}
+
+.v6-sheet-more-grid .v6-sheet-rx-btn {
+  height: 36px;
+  font-size: 1.05rem;
+}
+
+.v6-sheet-actions-list {
+  display: flex;
+  flex-direction: column;
+  border-radius: 14px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  background: var(--surface-tint);
+}
+
+.v6-sheet-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 12px 14px;
+  border: none;
+  border-bottom: 1px solid var(--border);
+  background: transparent;
+  color: var(--text);
+  font-size: 0.9rem;
+  font-weight: 700;
+  text-align: left;
+  cursor: pointer;
+}
+
+.v6-sheet-item:last-child {
+  border-bottom: none;
+}
+
+.v6-sheet-item:hover,
+.v6-sheet-item:active {
+  background: color-mix(in srgb, var(--brand) 10%, transparent);
+}
+
+.v6-sheet-item.is-danger {
+  color: var(--wrong);
+}
+
+.v6-sheet-item.is-danger:hover,
+.v6-sheet-item.is-danger:active {
+  background: var(--wrong-soft);
+}
+
+.v6-sheet-item-ic {
+  width: 22px;
+  text-align: center;
+  font-size: 1rem;
+  flex-shrink: 0;
+}
+
+.v6-sheet-cancel-btn {
+  width: 100%;
+  padding: 10px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: var(--surface-tint);
+  color: var(--text-sub);
+  font-size: 0.86rem;
+  font-weight: 800;
+  cursor: pointer;
+}

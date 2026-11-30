@@ -12,18 +12,18 @@
   <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png">
   <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
-  <link rel="stylesheet" href="./css/tokens.css?v=6.0.0">
-  <link rel="stylesheet" href="./css/base.css?v=6.0.0">
-  <link rel="stylesheet" href="./css/home.css?v=6.0.0">
-  <link rel="stylesheet" href="./css/deck.css?v=6.0.0">
-  <link rel="stylesheet" href="./css/study.css?v=6.0.0">
-  <link rel="stylesheet" href="./css/stats.css?v=6.0.0">
-  <link rel="stylesheet" href="./css/cloud.css?v=6.0.0">
-  <link rel="stylesheet" href="./css/social.css?v=6.0.0">
-  <link rel="stylesheet" href="./css/focus.css?v=6.0.0">
-  <link rel="stylesheet" href="./css/responsive.css?v=6.0.0">
-  <link rel="stylesheet" href="./css/v5-hub.css?v=6.0.0">
-  <link rel="stylesheet" href="./css/v6-discord.css?v=6.0.0">
+  <link rel="stylesheet" href="./css/tokens.css?v=6.0.1">
+  <link rel="stylesheet" href="./css/base.css?v=6.0.1">
+  <link rel="stylesheet" href="./css/home.css?v=6.0.1">
+  <link rel="stylesheet" href="./css/deck.css?v=6.0.1">
+  <link rel="stylesheet" href="./css/study.css?v=6.0.1">
+  <link rel="stylesheet" href="./css/stats.css?v=6.0.1">
+  <link rel="stylesheet" href="./css/cloud.css?v=6.0.1">
+  <link rel="stylesheet" href="./css/social.css?v=6.0.1">
+  <link rel="stylesheet" href="./css/focus.css?v=6.0.1">
+  <link rel="stylesheet" href="./css/responsive.css?v=6.0.1">
+  <link rel="stylesheet" href="./css/v5-hub.css?v=6.0.1">
+  <link rel="stylesheet" href="./css/v6-discord.css?v=6.0.1">
   <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js"></script>
 </head>
@@ -1978,6 +1978,24 @@
     <img id="v5-lightbox-img" src="" alt="拡大画像">
   </div>
 
+  <!-- ==================== v6.0.1 Discord風 長押しメッセージメニュー ==================== -->
+  <div id="v6-msg-sheet" class="v6-sheet-backdrop hidden" role="dialog" aria-modal="true" aria-label="メッセージ操作">
+    <div class="v6-sheet-card">
+      <div class="v6-sheet-handle"></div>
+      <div id="v6-sheet-preview" class="v6-sheet-preview"></div>
+      <div id="v6-sheet-quick-rx" class="v6-sheet-quick-rx"></div>
+      <div id="v6-sheet-more-emojis" class="v6-sheet-more-emojis hidden">
+        <div id="v6-sheet-more-grid" class="v6-sheet-more-grid"></div>
+        <div class="v6-rx-custom-row">
+          <input type="text" id="input-v6-sheet-emoji" class="clean-input" placeholder="自由な絵文字を入力..." style="padding: 6px 8px; font-size: 0.82rem;">
+          <button type="button" id="btn-v6-sheet-emoji-ok" class="mini-link-btn primary-pill">送信</button>
+        </div>
+      </div>
+      <div id="v6-sheet-actions-list" class="v6-sheet-actions-list"></div>
+      <button type="button" id="btn-v6-sheet-cancel" class="v6-sheet-cancel-btn">キャンセル</button>
+    </div>
+  </div>
+
   <!-- ==================== v6.0 絵文字リアクションポップオーバー ==================== -->
   <div id="v6-reaction-popover" class="v6-reaction-popover hidden">
     <div class="v6-rx-quick-row"></div>
@@ -2113,8 +2131,8 @@
     <div id="v6-voice-audios" style="display: none;"></div>
   </div>
 
-  <script type="module" src="./js/main.js?v=6.0.0"></script>
-  <script type="module" src="./js/v5-hub.js?v=6.0.0"></script>
-  <script type="module" src="./js/v6-discord.js?v=6.0.0"></script>
+  <script type="module" src="./js/main.js?v=6.0.1"></script>
+  <script type="module" src="./js/v5-hub.js?v=6.0.1"></script>
+  <script type="module" src="./js/v6-discord.js?v=6.0.1"></script>
 </body>
 </html>

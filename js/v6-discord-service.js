@@ -199,16 +199,25 @@ function normalizeMessageDoc(d) {
       reactions[emoji] = arr.map((u) => String(u));
     }
   });
+  const deckObj = data.deck || data.deckData || data.sharedDeck || (Array.isArray(data.decks) && data.decks[0]) || null;
+  const resolvedCardCount = Number(
+    data.cardCount
+    || data.totalCards
+    || deckObj?.cards?.length
+    || deckObj?.cardCount
+    || (Array.isArray(data.decks) ? data.decks.reduce((acc, dk) => acc + Number(dk?.cards?.length || dk?.cardCount || 0), 0) : 0)
+    || 0
+  );
   return {
     id: d.id,
-    senderId: String(data.senderId || data.uid || ''),
+    senderId: String(data.senderId || data.senderUid || data.fromUid || data.authorUid || data.authorId || data.userId || data.uid || ''),
     senderName: String(data.senderName || data.authorName || 'ユーザー'),
     text: String(data.text ?? data.body ?? ''),
     type: String(data.type || 'text'),
     deck: data.deck || data.deckData || data.sharedDeck || null,
     decks: Array.isArray(data.decks) ? data.decks : null,
-    deckTitle: String(data.deckTitle || data.deck?.title || data.deck?.name || ''),
-    deckCount: Number(data.deckCount || data.deck?.cards?.length || 0),
+    deckTitle: String(data.deckTitle || deckObj?.title || deckObj?.name || ''),
+    deckCount: resolvedCardCount,
     createdAtMs: toMs(data.createdAt) || Number(data.createdAtMs || 0) || toMs(data.sentAt) || toMs(data.timestamp) || 0,
     editedAtMs: Number(data.editedAt || 0) || toMs(data.editedAt),
     deleted: Boolean(data.deleted),

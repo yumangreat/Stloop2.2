@@ -486,42 +486,17 @@ function renderMessagesList() {
 
     bubbleWrap.appendChild(bubble);
 
-    // Quick Action Bar (only for non-deleted messages)
     if (!msg.deleted) {
-      const actions = document.createElement('div');
-      actions.className = 'v6-msg-actions';
-
-      const reactBtn = makeActionBtn('😀', 'リアクション', (e) => {
-        e.stopPropagation();
-        openReactionPopover(e.currentTarget, {
+      row.classList.add('v6-pressable');
+      attachMessageLongPress(bubble, row, () => {
+        openMessageActionSheet({
           mode: 'channel',
-          msgId: msg.id,
-          currentReactions: msg.reactions || {}
+          msg,
+          isMe,
+          isDeckMsg,
+          gifUrl
         });
       });
-      const replyBtn = makeActionBtn('↩', '返信', () => startReplyTo(msg));
-      const threadBtn = makeActionBtn('🧵', 'スレッドを開く', () => openThreadModal(msg));
-      const pinBtn = makeActionBtn('📌', msg.pinned ? 'ピン解除' : 'ピン留め', async () => {
-        await toggleMessagePin(v6State.activeChatId, v6State.activeChannelId, msg.id, !msg.pinned, getMyName());
-        showToast(msg.pinned ? 'ピン留めを解除しました' : 'メッセージをピン留めしました 📌');
-      });
-
-      actions.appendChild(reactBtn);
-      actions.appendChild(replyBtn);
-      actions.appendChild(threadBtn);
-      actions.appendChild(pinBtn);
-
-      if (isMe && !isDeckMsg && !gifUrl) {
-        actions.appendChild(makeActionBtn('✏️', '編集', () => startEditMessage(msg)));
-      }
-      if (isMe || msg.isBot) {
-        actions.appendChild(makeActionBtn('🗑', '削除', async () => {
-          const ok = await showConfirm('メッセージを削除', 'このメッセージを削除しますか？');
-          if (!ok) return;
-          await deleteChannelMessage(v6State.activeChatId, v6State.activeChannelId, msg.id);
-        }));
-      }
-      bubbleWrap.appendChild(actions);
     }
 
     row.appendChild(bubbleWrap);
@@ -576,6 +551,237 @@ function makeActionBtn(label, title, onClick) {
   b.setAttribute('aria-label', title);
   b.addEventListener('click', onClick);
   return b;
+}
+
+
+let suppressClickUntil = 0;
+
+function attachMessageLongPress(targetEl, highlightEl, onTrigger) {
+  if (!targetEl || typeof onTrigger !== 'function') return;
+  let timer = null;
+  let startX = 0;
+  let startY = 0;
+  let triggered = false;
+
+  const cancel = () => {
+    if (timer) {
+      clearTimeout(timer);
+      timer = null;
+    }
+    highlightEl?.classList.remove('v6-msg-pressing');
+  };
+
+  targetEl.addEventListener('touchstart', (e) => {
+    if (e.target.closest('button, a, input, select')) return;
+    if (e.touches.length !== 1) return;
+    const t = e.touches[0];
+    startX = t.clientX;
+    startY = t.clientY;
+    triggered = false;
+    highlightEl?.classList.add('v6-msg-pressing');
+    timer = setTimeout(() => {
+      timer = null;
+      triggered = true;
+      suppressClickUntil = Date.now() + 450;
+      highlightEl?.classList.remove('v6-msg-pressing');
+      try { navigator.vibrate?.(15); } catch (_) {}
+      onTrigger();
+    }, 380);
+  }, { passive: true });
+
+  targetEl.addEventListener('touchmove', (e) => {
+    if (!timer || e.touches.length !== 1) return;
+    const t = e.touches[0];
+    if (Math.hypot(t.clientX - startX, t.clientY - startY) > 10) {
+      cancel();
+    }
+  }, { passive: true });
+
+  targetEl.addEventListener('touchend', () => {
+    cancel();
+  }, { passive: true });
+
+  targetEl.addEventListener('touchcancel', cancel, { passive: true });
+
+  // Prevent accidental click on GIF/link right after long-press
+  targetEl.addEventListener('click', (e) => {
+    if (triggered || Date.now() < suppressClickUntil) {
+      e.preventDefault();
+      e.stopPropagation();
+      triggered = false;
+    }
+  }, true);
+
+  // Desktop / trackpad right-click (and iPad secondary click)
+  targetEl.addEventListener('contextmenu', (e) => {
+    if (e.target.closest('input, textarea')) return;
+    e.preventDefault();
+    e.stopPropagation();
+    cancel();
+    onTrigger();
+  });
+
+  // Mouse long-press fallback on desktop
+  targetEl.addEventListener('mousedown', (e) => {
+    if (e.button !== 0 || e.target.closest('button, a, input, select')) return;
+    startX = e.clientX;
+    startY = e.clientY;
+    triggered = false;
+    timer = setTimeout(() => {
+      timer = null;
+      triggered = true;
+      suppressClickUntil = Date.now() + 400;
+      onTrigger();
+    }, 460);
+  });
+
+  targetEl.addEventListener('mousemove', (e) => {
+    if (!timer) return;
+    if (Math.hypot(e.clientX - startX, e.clientY - startY) > 8) cancel();
+  });
+
+  targetEl.addEventListener('mouseup', cancel);
+  targetEl.addEventListener('mouseleave', cancel);
+}
+
+function closeMessageActionSheet() {
+  $('v6-msg-sheet')?.classList.add('hidden');
+  $('v6-sheet-more-emojis')?.classList.add('hidden');
+}
+
+function openMessageActionSheet({ mode = 'channel', msg, isMe = false, isDeckMsg = false, gifUrl = '' }) {
+  const modal = $('v6-msg-sheet');
+  const prevEl = $('v6-sheet-preview');
+  const rxRow = $('v6-sheet-quick-rx');
+  const moreBox = $('v6-sheet-more-emojis');
+  const moreGrid = $('v6-sheet-more-grid');
+  const listEl = $('v6-sheet-actions-list');
+  if (!modal || !rxRow || !listEl || !msg) return;
+
+  const uid = getMyUid();
+
+  // Preview header
+  if (prevEl) {
+    const snippet = gifUrl
+      ? '🎞 GIF画像'
+      : (isDeckMsg ? `📚 ${msg.deckTitle || '共有単語帳'}` : String(msg.text || '').slice(0, 70));
+    prevEl.innerHTML = `<strong>${escapeHtml(msg.senderName || 'ユーザー')}</strong><span>${escapeHtml(snippet)}</span>`;
+  }
+
+  // Quick emoji bar (top 6 + expand button)
+  const applyEmoji = async (emoji) => {
+    const clean = String(emoji || '').trim().slice(0, 8);
+    closeMessageActionSheet();
+    if (!clean || !uid || !v6State.activeChatId) return;
+    try {
+      if (mode === 'thread' && v6State.threadParentMsg) {
+        await toggleThreadReaction(v6State.activeChatId, v6State.threadParentMsg.id, msg.id, clean, uid, msg.reactions || {});
+      } else {
+        await toggleMessageReaction(v6State.activeChatId, v6State.activeChannelId, msg.id, clean, uid, msg.reactions || {});
+      }
+    } catch (_) {
+      showToast('リアクションの更新に失敗しました');
+    }
+  };
+
+  rxRow.innerHTML = '';
+  QUICK_REACTIONS.slice(0, 6).forEach((emoji) => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    const reacted = Boolean(uid && Array.isArray(msg.reactions?.[emoji]) && msg.reactions[emoji].includes(uid));
+    b.className = 'v6-sheet-rx-btn' + (reacted ? ' active' : '');
+    b.textContent = emoji;
+    b.addEventListener('click', () => applyEmoji(emoji));
+    rxRow.appendChild(b);
+  });
+
+  const plusBtn = document.createElement('button');
+  plusBtn.type = 'button';
+  plusBtn.className = 'v6-sheet-rx-btn v6-sheet-rx-more';
+  plusBtn.textContent = '＋';
+  plusBtn.title = '他の絵文字';
+  plusBtn.addEventListener('click', () => {
+    moreBox?.classList.toggle('hidden');
+  });
+  rxRow.appendChild(plusBtn);
+
+  // Expanded emojis + custom input
+  if (moreBox) moreBox.classList.add('hidden');
+  if (moreGrid) {
+    moreGrid.innerHTML = '';
+    const extraEmojis = [...QUICK_REACTIONS.slice(6), '🙏', '😭', '✨', '👌', '🤝', '😮', '🤔', '💯', '🚀', '📚', '✏️', '☕'];
+    Array.from(new Set(extraEmojis)).forEach((emoji) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'v6-sheet-rx-btn';
+      b.textContent = emoji;
+      b.addEventListener('click', () => applyEmoji(emoji));
+      moreGrid.appendChild(b);
+    });
+  }
+
+  const customInput = $('input-v6-sheet-emoji');
+  const customBtn = $('btn-v6-sheet-emoji-ok');
+  if (customInput) customInput.value = '';
+  if (customBtn) {
+    customBtn.onclick = () => {
+      const v = (customInput?.value || '').trim();
+      if (v) applyEmoji(v);
+    };
+  }
+
+  // Action rows (Discord style)
+  listEl.innerHTML = '';
+  const addSheetItem = (icon, label, onClick, { danger = false } = {}) => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'v6-sheet-item' + (danger ? ' is-danger' : '');
+    btn.innerHTML = `<span class="v6-sheet-item-ic">${icon}</span><span class="v6-sheet-item-lbl">${escapeHtml(label)}</span>`;
+    btn.addEventListener('click', () => {
+      closeMessageActionSheet();
+      onClick();
+    });
+    listEl.appendChild(btn);
+  };
+
+  if (mode === 'channel') {
+    addSheetItem('↩', '返信する', () => startReplyTo(msg));
+    const thLabel = msg.threadCount > 0 ? `スレッドを開く（${msg.threadCount}件）` : 'スレッドを作成・開く';
+    addSheetItem('🧵', thLabel, () => openThreadModal(msg));
+    addSheetItem('📌', msg.pinned ? 'ピン留めを解除' : 'メッセージをピン留め', async () => {
+      await toggleMessagePin(v6State.activeChatId, v6State.activeChannelId, msg.id, !msg.pinned, getMyName());
+      showToast(msg.pinned ? 'ピン留めを解除しました' : 'メッセージをピン留めしました 📌');
+    });
+  }
+
+  if (!isDeckMsg && !gifUrl && msg.text) {
+    addSheetItem('📋', 'テキストをコピー', async () => {
+      try {
+        await navigator.clipboard.writeText(msg.text);
+        showToast('テキストをコピーしました');
+      } catch (_) {
+        showToast('コピーできませんでした');
+      }
+    });
+  }
+
+  if (mode === 'channel' && isMe && !isDeckMsg && !gifUrl) {
+    addSheetItem('✏️', 'メッセージを編集', () => startEditMessage(msg));
+  }
+
+  if (mode === 'channel' && (isMe || msg.isBot)) {
+    addSheetItem('🗑', 'メッセージを削除', async () => {
+      const ok = await showConfirm('メッセージを削除', 'このメッセージを削除しますか？');
+      if (!ok) return;
+      await deleteChannelMessage(v6State.activeChatId, v6State.activeChannelId, msg.id);
+    }, { danger: true });
+  } else if (mode === 'thread' && isMe && v6State.threadParentMsg) {
+    addSheetItem('🗑', '返信を削除', async () => {
+      await deleteThreadMessage(v6State.activeChatId, v6State.activeChannelId, v6State.threadParentMsg.id, msg.id);
+    }, { danger: true });
+  }
+
+  modal.classList.remove('hidden');
 }
 
 function scrollToMessage(msgId) {
@@ -939,22 +1145,16 @@ function renderThreadMessages() {
     item.appendChild(body);
 
     if (!tm.deleted) {
-      const acts = document.createElement('div');
-      acts.className = 'v6-thread-item-acts';
-      acts.appendChild(makeActionBtn('😀', 'リアクション', (e) => {
-        e.stopPropagation();
-        openReactionPopover(e.currentTarget, {
+      item.classList.add('v6-pressable');
+      attachMessageLongPress(body, item, () => {
+        openMessageActionSheet({
           mode: 'thread',
-          msgId: tm.id,
-          currentReactions: tm.reactions || {}
+          msg: tm,
+          isMe,
+          isDeckMsg: false,
+          gifUrl: ''
         });
-      }));
-      if (isMe) {
-        acts.appendChild(makeActionBtn('🗑', '削除', async () => {
-          await deleteThreadMessage(v6State.activeChatId, v6State.activeChannelId, v6State.threadParentMsg.id, tm.id);
-        }));
-      }
-      item.appendChild(acts);
+      });
 
       const rKeys = Object.keys(tm.reactions || {});
       if (rKeys.length > 0) {
@@ -1745,6 +1945,15 @@ function initV6Discord() {
   $('btn-v6-edit-cancel')?.addEventListener('click', () => {
     clearEditState();
     if ($('social-chat-input')) $('social-chat-input').value = '';
+  });
+
+  // Discord-style Long-Press Action Sheet
+  $('btn-v6-sheet-cancel')?.addEventListener('click', closeMessageActionSheet);
+  $('v6-msg-sheet')?.addEventListener('click', (e) => {
+    if (e.target === $('v6-msg-sheet')) closeMessageActionSheet();
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') closeMessageActionSheet();
   });
 
   // Pins modal
