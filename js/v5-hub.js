@@ -1,0 +1,1386 @@
+import {
+  collection,
+  query,
+  where,
+  onSnapshot
+} from 'https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js';
+import { db, watchAuthState, getCurrentUser } from './firebase-sync.js';
+import { uploadRawFileToCloudinary, isRemoteImageUrl } from './cloudinary-service.js';
+import { renderContent, escapeHtml } from './math-renderer.js';
+import { showAlert, showConfirm, showToast } from './views/modal.js';
+import {
+  QUICK_GIF_TAGS,
+  extractGifUrlFromText,
+  formatGifMessagePayload,
+  loadLocalPersonalGifs,
+  watchPersonalGifs,
+  togglePersonalGifFavorite,
+  uploadPersonalGifFile,
+  searchGifsViaGas,
+  resolveGasUrl,
+  loadGasOverrideUrl,
+  saveGasOverrideUrl
+} from './v5-gif-service.js';
+import {
+  FILE_CATEGORIES,
+  watchRoomFiles,
+  createRoomFile,
+  updateRoomFile,
+  deleteRoomFile
+} from './v5-files-service.js';
+import {
+  loadNotifPrefs,
+  saveNotifPrefs,
+  getActiveVapidKey,
+  markChatAsRead,
+  countUnreadChats,
+  playNotifChime,
+  showSystemNotification,
+  registerFcmPushToken,
+  sendPushToChatMembers
+} from './v5-push-service.js';
+
+const $ = (id) => document.getElementById(id);
+
+function formatRelativeTime(ts) {
+  if (!ts) return '';
+  const d = new Date(ts);
+  if (Number.isNaN(d.getTime())) return '';
+  const mm = String(d.getMonth() + 1).padStart(2, '0');
+  const dd = String(d.getDate()).padStart(2, '0');
+  const hh = String(d.getHours()).padStart(2, '0');
+  const mi = String(d.getMinutes()).padStart(2, '0');
+  return `${mm}/${dd} ${hh}:${mi}`;
+}
+
+function toTimestampMs(val) {
+  if (!val) return 0;
+  if (typeof val === 'number') return val;
+  if (typeof val?.toMillis === 'function') return val.toMillis();
+  if (typeof val?.seconds === 'number') return val.seconds * 1000;
+  return 0;
+}
+
+const state = {
+  user: null,
+  chats: [],
+  activeChatId: '',
+  activeRoomTab: 'talk',
+  files: [],
+  activeFileId: '',
+  fileMode: 'list',
+  editingFileImages: [],
+  editingFileKind: 'note',
+  personalGifs: loadLocalPersonalGifs(),
+  gifTab: 'fav',
+  gifSearchResults: [],
+  gifLoading: false,
+  gifApiNotConfigured: false,
+  gifApiError: '',
+  lastBgmSubTab: 'audio',
+  pendingFocusMode: null,
+  unsubChats: null,
+  unsubFiles: null,
+  unsubGifs: null,
+  chatsSnapshotPrimed: false,
+  lastSeenMsgTsByChat: new Map(),
+  toastTimer: null,
+  pendingDeepLinkChatId: ''
+};
+
+function setupFocusAndBgmSplit() {
+  const focusModal = $('focus-modal');
+  const focusTitle = focusModal?.querySelector('.modal-title');
+  const btnHomeTimer = $('btn-open-focus');
+  const btnHomeBgm = $('btn-open-bgm');
+  const btnStudyFocus = $('btn-study-focus');
+  const tabTimer = $('btn-focus-tab-timer');
+  const tabAudio = $('btn-focus-tab-audio');
+  const tabMusic = $('btn-focus-tab-music');
+
+  if (!focusModal) return;
+
+  const applyFocusMode = (mode) => {
+    focusModal.dataset.focusMode = mode;
+    if (mode === 'timer') {
+      if (focusTitle) focusTitle.textContent = 'ポモドーロタイマー';
+      tabTimer?.click();
+    } else if (mode === 'bgm') {
+      if (focusTitle) focusTitle.textContent = 'BGM・ノイズ調合';
+      if (state.lastBgmSubTab === 'music') tabMusic?.click();
+      else tabAudio?.click();
+    } else {
+      if (focusTitle) focusTitle.textContent = '集中タイマー・BGM';
+    }
+  };
+
+  tabAudio?.addEventListener('click', () => { state.lastBgmSubTab = 'audio'; });
+  tabMusic?.addEventListener('click', () => { state.lastBgmSubTab = 'music'; });
+
+  btnHomeTimer?.addEventListener('click', () => {
+    if (!state.pendingFocusMode) {
+      state.pendingFocusMode = 'timer';
+    }
+    const mode = state.pendingFocusMode;
+    state.pendingFocusMode = null;
+    requestAnimationFrame(() => applyFocusMode(mode));
+  });
+
+  btnHomeBgm?.addEventListener('click', () => {
+    state.pendingFocusMode = 'bgm';
+    btnHomeTimer?.click();
+  });
+
+  btnStudyFocus?.addEventListener('click', () => {
+    state.pendingFocusMode = 'all';
+    requestAnimationFrame(() => {
+      applyFocusMode('all');
+      state.pendingFocusMode = null;
+    });
+  });
+
+  const updateActiveDots = () => {
+    const toggleText = ($('btn-focus-toggle')?.textContent || '').trim();
+    const timerRunning = toggleText.includes('停止') || toggleText.includes('一時');
+    const noiseBadge = ($('noise-status-badge')?.textContent || '').trim();
+    const noisePlaying = noiseBadge.includes('再生');
+    const embedOpen = Boolean($('embed-player-card') && !$('embed-player-card').classList.contains('hidden'));
+    const bgmPlaying = noisePlaying || embedOpen;
+
+    $('focus-active-dot')?.classList.toggle('hidden', !timerRunning);
+    $('bgm-active-dot')?.classList.toggle('hidden', !bgmPlaying);
+  };
+
+  const mo = new MutationObserver(updateActiveDots);
+  [$('btn-focus-toggle'), $('noise-status-badge'), $('embed-player-card')].forEach((el) => {
+    if (el) mo.observe(el, { attributes: true, childList: true, characterData: true, subtree: true });
+  });
+  updateActiveDots();
+}
+
+function updateBottomNavState() {
+  const nav = $('v5-bottom-nav');
+  if (!nav) return;
+  const viewHome = $('view-home');
+  const viewDeck = $('view-deck');
+  const viewStudy = $('view-study');
+  const socialModal = $('social-modal');
+
+  const chatOpen = Boolean(socialModal && !socialModal.classList.contains('hidden'));
+  const homeVisible = Boolean(viewHome && !viewHome.classList.contains('hidden'));
+  const deckVisible = Boolean(viewDeck && !viewDeck.classList.contains('hidden'));
+  const studyVisible = Boolean(viewStudy && !viewStudy.classList.contains('hidden'));
+
+  const roomVisible = Boolean($('social-room-panel') && !$('social-room-panel').classList.contains('hidden'));
+  const isMobile = window.innerWidth < 820;
+  const hideForMobileRoom = chatOpen && roomVisible && isMobile;
+
+  const shouldShow = (homeVisible || chatOpen) && !studyVisible && !deckVisible && !hideForMobileRoom;
+  nav.classList.toggle('hidden', !shouldShow);
+  document.body.classList.toggle('v5-has-bottom-nav', shouldShow);
+
+  $('btn-v5-nav-home')?.classList.toggle('active', !chatOpen);
+  $('btn-v5-nav-chat')?.classList.toggle('active', chatOpen);
+}
+
+function updateUnreadBadges() {
+  const unread = countUnreadChats(state.chats, state.user?.uid);
+  const navBadge = $('v5-nav-chat-badge');
+  const homeDot = $('social-badge-dot');
+  const heroBadge = $('v5-home-chat-unread');
+
+  if (navBadge) {
+    navBadge.textContent = unread > 99 ? '99+' : String(unread);
+    navBadge.classList.toggle('hidden', unread === 0);
+  }
+  if (heroBadge) {
+    heroBadge.textContent = unread > 0 ? `${unread}件の新着` : '';
+    heroBadge.classList.toggle('hidden', unread === 0);
+  }
+  if (homeDot && unread > 0) {
+    homeDot.classList.remove('hidden');
+  }
+  document.title = unread > 0 ? `(${unread}) StudyLoop` : 'StudyLoop';
+}
+
+function openChatPage() {
+  const socialModal = $('social-modal');
+  if (socialModal && socialModal.classList.contains('hidden')) {
+    $('btn-open-social')?.click();
+  }
+  updateBottomNavState();
+}
+
+function closeChatPage() {
+  const socialModal = $('social-modal');
+  if (socialModal && !socialModal.classList.contains('hidden')) {
+    $('btn-social-close')?.click();
+  }
+  updateBottomNavState();
+}
+
+function getChatDisplayTitle(chat) {
+  if (!chat) return 'チャット';
+  if (chat.type === 'group') return chat.title || 'グループチャット';
+  const myUid = state.user?.uid || '';
+  const names = chat.memberNames && typeof chat.memberNames === 'object' ? chat.memberNames : {};
+  const otherUid = (chat.members || []).find((m) => m !== myUid);
+  if (otherUid && names[otherUid]) return String(names[otherUid]);
+  return chat.title || 'チャット';
+}
+
+function getMyDisplayName() {
+  const elName = ($('social-my-name')?.textContent || '').trim();
+  if (elName && elName !== 'ユーザー') return elName;
+  return state.user?.displayName || 'ユーザー';
+}
+
+function resolveChatByDomTitle() {
+  const titleText = ($('social-room-title')?.textContent || '').trim();
+  if (!titleText) return null;
+  const exact = state.chats.find((c) => getChatDisplayTitle(c) === titleText);
+  if (exact) return exact;
+  return state.chats.find((c) => c.title === titleText) || null;
+}
+
+function setActiveChatId(chatId) {
+  const clean = String(chatId || '').trim();
+  if (clean === state.activeChatId) {
+    if (clean) markChatAsRead(clean, Date.now());
+    updateUnreadBadges();
+    return;
+  }
+  state.activeChatId = clean;
+  if (state.unsubFiles) {
+    state.unsubFiles();
+    state.unsubFiles = null;
+  }
+  state.files = [];
+  state.activeFileId = '';
+  state.fileMode = 'list';
+
+  if (clean) {
+    markChatAsRead(clean, Date.now());
+    updateUnreadBadges();
+    startWatchingRoomFiles(clean);
+  } else {
+    renderFilesCountBadge();
+  }
+  switchRoomTab('talk');
+}
+
+function openChatRoomById(chatId) {
+  openChatPage();
+  if (!chatId) return;
+  const target = state.chats.find((c) => c.id === chatId);
+  if (!target) return;
+  const targetTitle = getChatDisplayTitle(target);
+  const tryClick = (attempt = 0) => {
+    const rows = Array.from($('social-chats-list')?.children || []);
+    const matched = rows.find((row) => (row.textContent || '').includes(targetTitle));
+    if (matched) {
+      setActiveChatId(chatId);
+      matched.click();
+      return;
+    }
+    if (attempt < 8) {
+      setTimeout(() => tryClick(attempt + 1), 220);
+    }
+  };
+  tryClick(0);
+}
+
+function startWatchingUserChats(uid) {
+  if (state.unsubChats) {
+    state.unsubChats();
+    state.unsubChats = null;
+  }
+  state.chats = [];
+  state.chatsSnapshotPrimed = false;
+  state.lastSeenMsgTsByChat.clear();
+
+  if (!uid) {
+    updateUnreadBadges();
+    return;
+  }
+
+  const q = query(collection(db, 'chats'), where('members', 'array-contains', uid));
+  state.unsubChats = onSnapshot(
+    q,
+    (snap) => {
+      const list = [];
+      snap.forEach((d) => {
+        const data = d.data() || {};
+        const lastMs = toTimestampMs(data.lastMessageAt) || toTimestampMs(data.updatedAt) || 0;
+        list.push({
+          id: d.id,
+          type: data.type || 'dm',
+          title: String(data.title || ''),
+          members: Array.isArray(data.members) ? data.members : [],
+          memberNames: data.memberNames || {},
+          lastMessageText: String(data.lastMessageText || ''),
+          lastSenderId: String(data.lastSenderId || ''),
+          lastSenderName: String(data.lastSenderName || ''),
+          lastMessageAtMs: lastMs
+        });
+      });
+      list.sort((a, b) => (b.lastMessageAtMs || 0) - (a.lastMessageAtMs || 0));
+      state.chats = list;
+
+      const socialOpen = Boolean($('social-modal') && !$('social-modal').classList.contains('hidden'));
+      const roomOpen = Boolean($('social-room-panel') && !$('social-room-panel').classList.contains('hidden'));
+
+      for (const ch of list) {
+        const prevTs = state.lastSeenMsgTsByChat.get(ch.id) || 0;
+        if (state.chatsSnapshotPrimed && ch.lastMessageAtMs > prevTs && ch.lastSenderId && ch.lastSenderId !== uid) {
+          const viewingThisRoom = socialOpen && roomOpen && state.activeChatId === ch.id && document.visibilityState === 'visible';
+          if (viewingThisRoom) {
+            markChatAsRead(ch.id, ch.lastMessageAtMs);
+          } else {
+            handleIncomingChatNotification(ch);
+          }
+        }
+        state.lastSeenMsgTsByChat.set(ch.id, Math.max(prevTs, ch.lastMessageAtMs));
+      }
+
+      if (!state.chatsSnapshotPrimed) {
+        state.chatsSnapshotPrimed = true;
+        if (state.pendingDeepLinkChatId) {
+          const cid = state.pendingDeepLinkChatId;
+          state.pendingDeepLinkChatId = '';
+          openChatRoomById(cid);
+        }
+      }
+
+      if (roomOpen && !state.activeChatId) {
+        const found = resolveChatByDomTitle();
+        if (found) setActiveChatId(found.id);
+      }
+
+      updateUnreadBadges();
+    },
+    () => {}
+  );
+}
+
+function renderFilesCountBadge() {
+  const badge = $('v5-files-count-badge');
+  if (!badge) return;
+  const n = state.files.length;
+  badge.textContent = String(n);
+  badge.classList.toggle('hidden', n === 0);
+}
+
+function switchRoomTab(tab) {
+  state.activeRoomTab = tab === 'files' ? 'files' : 'talk';
+  const isFiles = state.activeRoomTab === 'files';
+
+  $('btn-v5-room-tab-talk')?.classList.toggle('active', !isFiles);
+  $('btn-v5-room-tab-files')?.classList.toggle('active', isFiles);
+
+  const talkEls = [
+    $('social-messages-list'),
+    $('social-deck-picker'),
+    $('social-edit-banner'),
+    $('v5-gif-picker'),
+    document.querySelector('#social-room-panel .social-composer')
+  ];
+  talkEls.forEach((el) => {
+    if (!el) return;
+    if (isFiles) el.classList.add('v5-tab-hidden');
+    else el.classList.remove('v5-tab-hidden');
+  });
+
+  $('v5-files-panel')?.classList.toggle('hidden', !isFiles);
+  if (isFiles) {
+    if (!state.activeChatId) {
+      const matched = resolveChatByDomTitle();
+      if (matched) setActiveChatId(matched.id);
+    }
+    renderFilesPanel();
+  }
+}
+
+function startWatchingRoomFiles(chatId) {
+  if (state.unsubFiles) {
+    state.unsubFiles();
+    state.unsubFiles = null;
+  }
+  $('v5-files-perm-warn')?.classList.add('hidden');
+  if (!chatId) return;
+
+  state.unsubFiles = watchRoomFiles(
+    chatId,
+    (files) => {
+      state.files = files;
+      renderFilesCountBadge();
+      if (state.activeRoomTab === 'files' && state.fileMode !== 'edit') {
+        renderFilesPanel();
+      }
+    },
+    (err) => {
+      if (String(err?.code || '').includes('permission') || String(err?.message || '').includes('permission')) {
+        $('v5-files-perm-warn')?.classList.remove('hidden');
+      }
+    }
+  );
+}
+
+function renderRichNoteBody(container, rawBody, fileObj) {
+  container.innerHTML = '';
+  const lines = String(rawBody || '').split(/\r?\n/);
+
+  lines.forEach((line, lineIdx) => {
+    const checkMatch = line.match(/^\s*-\s*\[([ xX])\]\s*(.*)$/);
+    if (checkMatch) {
+      const checked = checkMatch[1].toLowerCase() === 'x';
+      const label = checkMatch[2] || '';
+      const row = document.createElement('label');
+      row.className = 'v5-note-check-row' + (checked ? ' is-done' : '');
+
+      const cb = document.createElement('input');
+      cb.type = 'checkbox';
+      cb.checked = checked;
+      cb.addEventListener('change', async () => {
+        if (!state.activeChatId || !fileObj || !state.user) return;
+        const nextLines = String(fileObj.body || '').split(/\r?\n/);
+        if (lineIdx >= nextLines.length) return;
+        nextLines[lineIdx] = cb.checked
+          ? nextLines[lineIdx].replace(/^\s*-\s*\[ \]/, '- [x]')
+          : nextLines[lineIdx].replace(/^\s*-\s*\[[xX]\]/, '- [ ]');
+        try {
+          await updateRoomFile(state.activeChatId, fileObj.id, { body: nextLines.join('\n') }, state.user, getMyDisplayName());
+        } catch (err) {
+          cb.checked = !cb.checked;
+          showToast(err?.message || 'チェックの保存に失敗しました');
+        }
+      });
+
+      const span = document.createElement('span');
+      span.className = 'v5-note-check-text';
+      renderContent(span, label);
+      row.appendChild(cb);
+      row.appendChild(span);
+      container.appendChild(row);
+      return;
+    }
+
+    const headMatch = line.match(/^(#{1,3})\s+(.+)$/);
+    if (headMatch) {
+      const h = document.createElement('div');
+      h.className = `v5-note-heading h${headMatch[1].length}`;
+      renderContent(h, headMatch[2]);
+      container.appendChild(h);
+      return;
+    }
+
+    if (!line.trim()) {
+      const sp = document.createElement('div');
+      sp.className = 'v5-note-spacer';
+      container.appendChild(sp);
+      return;
+    }
+
+    const p = document.createElement('div');
+    p.className = 'v5-note-line';
+    renderContent(p, line);
+    container.appendChild(p);
+  });
+}
+
+function renderFilesPanel() {
+  const listView = $('v5-files-list-view');
+  const detailView = $('v5-file-detail-view');
+  const editView = $('v5-file-edit-view');
+  if (!listView || !detailView || !editView) return;
+
+  listView.classList.toggle('hidden', state.fileMode !== 'list');
+  detailView.classList.toggle('hidden', state.fileMode !== 'view');
+  editView.classList.toggle('hidden', state.fileMode !== 'edit');
+
+  if (state.fileMode === 'list') {
+    renderFilesList();
+  } else if (state.fileMode === 'view') {
+    const file = state.files.find((f) => f.id === state.activeFileId);
+    if (!file) {
+      state.fileMode = 'list';
+      renderFilesPanel();
+      return;
+    }
+    renderFileDetail(file);
+  }
+}
+
+function renderFilesList() {
+  const listEl = $('v5-files-list');
+  if (!listEl) return;
+  const q = ($('input-v5-files-search')?.value || '').trim().toLowerCase();
+  const filtered = state.files.filter((f) => {
+    if (!q) return true;
+    return f.title.toLowerCase().includes(q)
+      || f.body.toLowerCase().includes(q)
+      || f.category.toLowerCase().includes(q)
+      || f.updatedByName.toLowerCase().includes(q);
+  });
+
+  listEl.innerHTML = '';
+  if (filtered.length === 0) {
+    const empty = document.createElement('div');
+    empty.className = 'v5-empty-box';
+    empty.innerHTML = q
+      ? '一致する共有ファイルがありません'
+      : 'まだ共有ファイルがありません。<br>上の「＋ 共有ノート」や「＋ 写真・資料」からルーム全員で編集できるファイルを作成できます。';
+    listEl.appendChild(empty);
+    return;
+  }
+
+  filtered.forEach((f) => {
+    const card = document.createElement('button');
+    card.type = 'button';
+    card.className = 'v5-file-card' + (f.pinned ? ' is-pinned' : '');
+
+    const icon = f.kind === 'asset' ? '📎' : '📝';
+    const preview = f.body.replace(/\s+/g, ' ').trim().slice(0, 72)
+      || (f.linkUrl ? f.linkUrl.slice(0, 60) : (f.images.length ? `写真 ${f.images.length}枚` : ''));
+
+    card.innerHTML = `
+      <div class="v5-file-card-top">
+        <span class="v5-file-kind">${icon}</span>
+        <span class="v5-file-title">${escapeHtml(f.title)}</span>
+        ${f.pinned ? '<span class="v5-file-pin-tag">固定</span>' : ''}
+        <span class="v5-file-cat-pill">${escapeHtml(f.category)}</span>
+      </div>
+      ${preview ? `<div class="v5-file-preview">${escapeHtml(preview)}</div>` : ''}
+      <div class="v5-file-meta">
+        <span>更新: ${escapeHtml(f.updatedByName)} ・ ${formatRelativeTime(f.updatedAt)}</span>
+        ${f.images.length > 0 ? `<span class="v5-file-img-badge">🖼 ${f.images.length}</span>` : ''}
+      </div>
+    `;
+    card.addEventListener('click', () => {
+      state.activeFileId = f.id;
+      state.fileMode = 'view';
+      renderFilesPanel();
+    });
+    listEl.appendChild(card);
+  });
+}
+
+function renderFileDetail(file) {
+  const titleEl = $('v5-detail-title');
+  const metaEl = $('v5-detail-meta');
+  const catEl = $('v5-detail-cat');
+  const linkWrap = $('v5-detail-link-wrap');
+  const linkAnchor = $('v5-detail-link');
+  const bodyEl = $('v5-detail-body');
+  const imgsEl = $('v5-detail-images');
+  const pinBtn = $('btn-v5-file-pin');
+
+  if (titleEl) titleEl.textContent = file.title;
+  if (catEl) catEl.textContent = file.category;
+  if (metaEl) metaEl.textContent = `最終編集: ${file.updatedByName}（${formatRelativeTime(file.updatedAt)}）`;
+  if (pinBtn) {
+    pinBtn.textContent = file.pinned ? '固定解除' : 'ピン固定';
+    pinBtn.classList.toggle('primary-pill', file.pinned);
+  }
+
+  if (linkWrap && linkAnchor) {
+    if (file.linkUrl && /^https?:\/\//i.test(file.linkUrl)) {
+      linkWrap.classList.remove('hidden');
+      linkAnchor.href = file.linkUrl;
+      linkAnchor.textContent = file.linkUrl;
+    } else {
+      linkWrap.classList.add('hidden');
+    }
+  }
+
+  if (bodyEl) {
+    if (file.body.trim()) {
+      bodyEl.classList.remove('hidden');
+      renderRichNoteBody(bodyEl, file.body, file);
+    } else {
+      bodyEl.classList.add('hidden');
+      bodyEl.innerHTML = '';
+    }
+  }
+
+  if (imgsEl) {
+    imgsEl.innerHTML = '';
+    imgsEl.classList.toggle('hidden', file.images.length === 0);
+    file.images.forEach((url) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'v5-detail-img-btn';
+      const img = document.createElement('img');
+      img.src = url;
+      img.alt = '添付写真';
+      img.loading = 'lazy';
+      btn.appendChild(img);
+      btn.addEventListener('click', () => openLightbox(url));
+      imgsEl.appendChild(btn);
+    });
+  }
+}
+
+function renderEditImagesPreview() {
+  const wrap = $('v5-edit-images-list');
+  if (!wrap) return;
+  wrap.innerHTML = '';
+  state.editingFileImages.forEach((url, idx) => {
+    const item = document.createElement('div');
+    item.className = 'v5-edit-img-chip';
+    item.innerHTML = `<img src="${escapeHtml(url)}" alt="写真"><button type="button" class="v5-edit-img-del" aria-label="削除">×</button>`;
+    item.querySelector('button')?.addEventListener('click', () => {
+      state.editingFileImages.splice(idx, 1);
+      renderEditImagesPreview();
+    });
+    wrap.appendChild(item);
+  });
+}
+
+function openFileEditor(existingFile = null, kind = 'note') {
+  state.fileMode = 'edit';
+  state.activeFileId = existingFile ? existingFile.id : '';
+  state.editingFileKind = existingFile ? existingFile.kind : kind;
+  state.editingFileImages = existingFile ? [...existingFile.images] : [];
+
+  const heading = $('v5-edit-heading');
+  if (heading) {
+    heading.textContent = existingFile
+      ? '共有ファイルを編集'
+      : (kind === 'asset' ? '写真・資料を追加' : '新しい共有ノート');
+  }
+  if ($('input-v5-file-title')) $('input-v5-file-title').value = existingFile ? existingFile.title : '';
+  if ($('select-v5-file-cat')) {
+    $('select-v5-file-cat').value = existingFile
+      ? existingFile.category
+      : (kind === 'asset' ? 'プリント・資料' : 'テスト範囲');
+  }
+  if ($('input-v5-file-link')) $('input-v5-file-link').value = existingFile ? existingFile.linkUrl : '';
+  if ($('input-v5-file-body')) $('input-v5-file-body').value = existingFile ? existingFile.body : '';
+
+  renderEditImagesPreview();
+  renderFilesPanel();
+  setTimeout(() => $('input-v5-file-title')?.focus(), 50);
+}
+
+function isGifFavorited(url) {
+  return state.personalGifs.some((g) => g.url === url);
+}
+
+function toggleGifPicker(forceOpen = null) {
+  const picker = $('v5-gif-picker');
+  if (!picker) return;
+  const open = typeof forceOpen === 'boolean' ? forceOpen : picker.classList.contains('hidden');
+  picker.classList.toggle('hidden', !open);
+  $('btn-v5-open-gif')?.classList.toggle('active', open);
+  if (open) {
+    if (state.gifTab === 'browse' && state.gifSearchResults.length === 0 && !state.gifLoading) {
+      runGifSearch('');
+    } else {
+      renderGifPickerContent();
+    }
+  }
+}
+
+function switchGifTab(tab) {
+  state.gifTab = tab;
+  $('btn-v5-gif-tab-fav')?.classList.toggle('active', tab === 'fav');
+  $('btn-v5-gif-tab-browse')?.classList.toggle('active', tab === 'browse');
+  $('btn-v5-gif-tab-add')?.classList.toggle('active', tab === 'add');
+
+  $('v5-gif-search-wrap')?.classList.toggle('hidden', tab === 'add');
+  $('v5-gif-tags-row')?.classList.toggle('hidden', tab !== 'browse');
+  $('v5-gif-grid')?.classList.toggle('hidden', tab === 'add');
+  $('v5-gif-add-panel')?.classList.toggle('hidden', tab !== 'add');
+
+  const searchInput = $('input-v5-gif-search');
+  if (searchInput) {
+    searchInput.placeholder = tab === 'fav'
+      ? 'お気に入りGIFを絞り込み...'
+      : 'GIFを検索（例: 応援, 草, 猫, 勉強）';
+  }
+
+  if (tab === 'browse' && state.gifSearchResults.length === 0 && !state.gifLoading) {
+    runGifSearch(searchInput?.value || '');
+  } else {
+    renderGifPickerContent();
+  }
+}
+
+async function runGifSearch(q) {
+  state.gifLoading = true;
+  state.gifApiError = '';
+  renderGifPickerContent();
+
+  const res = await searchGifsViaGas(q, 24);
+  state.gifLoading = false;
+  if (res.ok) {
+    state.gifSearchResults = res.items;
+    state.gifApiNotConfigured = false;
+    state.gifApiError = '';
+  } else {
+    state.gifSearchResults = [];
+    state.gifApiNotConfigured = Boolean(res.notConfigured);
+    state.gifApiError = res.error || 'GIF検索に失敗しました';
+  }
+  renderGifPickerContent();
+}
+
+function sendGifToActiveChat(url) {
+  if (!isRemoteImageUrl(url)) return;
+  const input = $('social-chat-input');
+  const sendBtn = $('btn-chat-send');
+  if (!input || !sendBtn) return;
+
+  const payload = formatGifMessagePayload(url);
+  input.value = payload;
+  input.dispatchEvent(new Event('input', { bubbles: true }));
+  toggleGifPicker(false);
+  sendBtn.click();
+}
+
+function renderGifPickerContent() {
+  const grid = $('v5-gif-grid');
+  const hint = $('v5-gif-api-hint');
+  if (!grid) return;
+
+  if (hint) {
+    hint.classList.toggle('hidden', !(state.gifTab === 'browse' && state.gifApiNotConfigured));
+  }
+
+  if (state.gifTab === 'add') return;
+
+  grid.innerHTML = '';
+
+  if (state.gifTab === 'browse' && state.gifLoading) {
+    grid.innerHTML = '<div class="v5-gif-empty">GIFを読み込み中...</div>';
+    return;
+  }
+
+  const q = ($('input-v5-gif-search')?.value || '').trim().toLowerCase();
+  let items = [];
+  if (state.gifTab === 'fav') {
+    items = state.personalGifs.filter((g) => !q || (g.title || '').toLowerCase().includes(q));
+    if (items.length === 0) {
+      grid.innerHTML = `<div class="v5-gif-empty">${
+        q
+          ? '一致するお気に入りGIFがありません'
+          : 'お気に入りGIFはまだありません。<br>トークに流れたGIFの「★」や「＋ 追加」から自分専用リストに保存できます。'
+      }</div>`;
+      return;
+    }
+  } else {
+    items = state.gifSearchResults;
+    if (items.length === 0) {
+      grid.innerHTML = `<div class="v5-gif-empty">${escapeHtml(state.gifApiError || 'GIFが見つかりませんでした。「＋ 追加」タブから手持ちGIFのアップロードやURL登録もできます。')}</div>`;
+      return;
+    }
+  }
+
+  items.forEach((gif) => {
+    const tile = document.createElement('div');
+    tile.className = 'v5-gif-tile';
+
+    const img = document.createElement('img');
+    img.src = gif.previewUrl || gif.url;
+    img.alt = gif.title || 'GIF';
+    img.loading = 'lazy';
+    img.addEventListener('click', () => sendGifToActiveChat(gif.url));
+
+    const favBtn = document.createElement('button');
+    favBtn.type = 'button';
+    const fav = isGifFavorited(gif.url);
+    favBtn.className = 'v5-gif-fav-btn' + (fav ? ' is-fav' : '');
+    favBtn.textContent = fav ? '★' : '☆';
+    favBtn.title = fav ? 'お気に入りから削除' : '自分のお気に入りに保存';
+    favBtn.addEventListener('click', async (e) => {
+      e.stopPropagation();
+      const res = await togglePersonalGifFavorite(state.user?.uid, state.personalGifs, gif);
+      state.personalGifs = res.list;
+      showToast(res.saved ? 'マイGIFに保存しました ★' : 'マイGIFから削除しました');
+      renderGifPickerContent();
+      refreshMessageGifStarButtons();
+    });
+
+    tile.appendChild(img);
+    tile.appendChild(favBtn);
+    grid.appendChild(tile);
+  });
+}
+
+function refreshMessageGifStarButtons() {
+  document.querySelectorAll('.v5-msg-gif-star[data-gif-url]').forEach((btn) => {
+    const u = btn.dataset.gifUrl || '';
+    const fav = isGifFavorited(u);
+    btn.classList.toggle('is-fav', fav);
+    btn.textContent = fav ? '★' : '☆';
+    btn.title = fav ? 'マイGIF保存済み（押して解除）' : 'マイGIFに保存';
+  });
+}
+
+function upgradeGifBubblesInChat() {
+  const list = $('social-messages-list');
+  if (!list) return;
+
+  const walker = document.createTreeWalker(list, NodeFilter.SHOW_TEXT);
+  const targets = [];
+  let node;
+  while ((node = walker.nextNode())) {
+    const parent = node.parentElement;
+    if (!parent || parent.closest('.v5-msg-gif-card')) continue;
+    const raw = (node.nodeValue || '').trim();
+    const gifUrl = extractGifUrlFromText(raw);
+    if (gifUrl) {
+      targets.push({ node, parent, gifUrl });
+    }
+  }
+
+  targets.forEach(({ node, parent, gifUrl }) => {
+    const card = document.createElement('div');
+    card.className = 'v5-msg-gif-card';
+
+    const img = document.createElement('img');
+    img.src = gifUrl;
+    img.alt = 'GIF';
+    img.loading = 'lazy';
+    img.addEventListener('click', () => openLightbox(gifUrl));
+
+    const starBtn = document.createElement('button');
+    starBtn.type = 'button';
+    const fav = isGifFavorited(gifUrl);
+    starBtn.className = 'v5-msg-gif-star' + (fav ? ' is-fav' : '');
+    starBtn.dataset.gifUrl = gifUrl;
+    starBtn.textContent = fav ? '★' : '☆';
+    starBtn.title = fav ? 'マイGIF保存済み（押して解除）' : 'マイGIFに保存';
+    starBtn.addEventListener('click', async (e) => {
+      e.stopPropagation();
+      const res = await togglePersonalGifFavorite(state.user?.uid, state.personalGifs, { url: gifUrl, title: 'チャットから保存' });
+      state.personalGifs = res.list;
+      showToast(res.saved ? 'マイGIFに保存しました ★' : 'マイGIFから削除しました');
+      refreshMessageGifStarButtons();
+      if (state.gifTab === 'fav') renderGifPickerContent();
+    });
+
+    card.appendChild(img);
+    card.appendChild(starBtn);
+    parent.classList.add('v5-has-gif');
+    node.parentNode.replaceChild(card, node);
+  });
+}
+
+function cleanGifPreviewsInChatList() {
+  const list = $('social-chats-list');
+  if (!list) return;
+  const walker = document.createTreeWalker(list, NodeFilter.SHOW_TEXT);
+  let node;
+  while ((node = walker.nextNode())) {
+    if (node.nodeValue && node.nodeValue.includes('[GIF]http')) {
+      node.nodeValue = node.nodeValue.replace(/\[GIF\]https?:\/\/\S+/g, '🎞 GIF');
+    }
+  }
+}
+
+function showInAppChatBanner({ chatId, title, body }) {
+  const banner = $('v5-chat-toast');
+  if (!banner) return;
+  if ($('v5-chat-toast-title')) $('v5-chat-toast-title').textContent = title || '新着メッセージ';
+  if ($('v5-chat-toast-body')) $('v5-chat-toast-body').textContent = body || '';
+  banner.dataset.chatId = chatId || '';
+  banner.classList.remove('hidden');
+
+  clearTimeout(state.toastTimer);
+  state.toastTimer = setTimeout(() => {
+    banner.classList.add('hidden');
+  }, 5200);
+}
+
+function handleIncomingChatNotification(chat) {
+  const prefs = loadNotifPrefs();
+  if (!prefs.inAppEnabled && !prefs.pushEnabled) return;
+
+  const sender = chat.lastSenderName || getChatDisplayTitle(chat);
+  const rawMsg = chat.lastMessageText || '新しいメッセージ';
+  const preview = rawMsg.startsWith('[GIF]') ? '🎞 GIFを送信しました' : rawMsg;
+  const title = chat.type === 'group' && chat.title
+    ? `${chat.title}（${sender}）`
+    : sender;
+
+  if (prefs.inAppEnabled) {
+    playNotifChime();
+    if (document.visibilityState === 'visible') {
+      showInAppChatBanner({ chatId: chat.id, title, body: preview });
+    }
+  }
+
+  if (document.visibilityState !== 'visible' || prefs.pushEnabled) {
+    showSystemNotification({
+      title: `StudyLoop: ${title}`,
+      body: preview,
+      chatId: chat.id
+    });
+  }
+}
+
+async function syncNotifSettingsModalUI() {
+  const prefs = loadNotifPrefs();
+  if ($('opt-v5-inapp-notif')) $('opt-v5-inapp-notif').checked = prefs.inAppEnabled;
+  if ($('opt-v5-notif-sound')) $('opt-v5-notif-sound').checked = prefs.soundEnabled;
+  if ($('opt-v5-push-enabled')) $('opt-v5-push-enabled').checked = prefs.pushEnabled;
+  if ($('input-v5-vapid-key')) $('input-v5-vapid-key').value = prefs.vapidKey || '';
+
+  const gasInput = $('input-v5-gas-url');
+  if (gasInput) {
+    const override = loadGasOverrideUrl();
+    const detected = await resolveGasUrl();
+    gasInput.value = override || detected || '';
+  }
+
+  const statusEl = $('v5-notif-status');
+  if (statusEl) {
+    const perm = typeof Notification === 'undefined' ? 'unsupported' : Notification.permission;
+    const permLabel = perm === 'granted' ? '許可済み' : (perm === 'denied' ? 'ブロック中' : (perm === 'default' ? '未許可' : '非対応'));
+    const fcmLabel = prefs.fcmToken ? 'FCM登録済み（アプリ終了時も受信OK）' : (getActiveVapidKey() ? '未登録（「保存＆プッシュ登録」を押してください）' : 'VAPIDキー未設定（起動中通知のみ動作）');
+    statusEl.innerHTML = `<div>ブラウザ通知権限: <strong>${permLabel}</strong></div><div>バックグラウンドPush: <strong>${fcmLabel}</strong></div>`;
+  }
+}
+
+function openLightbox(url) {
+  const lb = $('v5-lightbox');
+  const img = $('v5-lightbox-img');
+  if (!lb || !img || !url) return;
+  img.src = url;
+  lb.classList.remove('hidden');
+}
+
+function initV5Hub() {
+  setupFocusAndBgmSplit();
+
+  const tagsRow = $('v5-gif-tags-row');
+  if (tagsRow) {
+    tagsRow.innerHTML = '';
+    const trendBtn = document.createElement('button');
+    trendBtn.type = 'button';
+    trendBtn.className = 'v5-gif-tag-chip active';
+    trendBtn.textContent = '🔥 トレンド';
+    trendBtn.addEventListener('click', () => {
+      tagsRow.querySelectorAll('.v5-gif-tag-chip').forEach((b) => b.classList.remove('active'));
+      trendBtn.classList.add('active');
+      if ($('input-v5-gif-search')) $('input-v5-gif-search').value = '';
+      runGifSearch('');
+    });
+    tagsRow.appendChild(trendBtn);
+
+    QUICK_GIF_TAGS.forEach((tag) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'v5-gif-tag-chip';
+      btn.textContent = tag;
+      btn.addEventListener('click', () => {
+        tagsRow.querySelectorAll('.v5-gif-tag-chip').forEach((b) => b.classList.remove('active'));
+        btn.classList.add('active');
+        if ($('input-v5-gif-search')) $('input-v5-gif-search').value = tag;
+        runGifSearch(tag);
+      });
+      tagsRow.appendChild(btn);
+    });
+  }
+
+  const catSel = $('select-v5-file-cat');
+  if (catSel && catSel.options.length === 0) {
+    FILE_CATEGORIES.forEach((c) => {
+      const opt = document.createElement('option');
+      opt.value = c;
+      opt.textContent = c;
+      catSel.appendChild(opt);
+    });
+  }
+
+  $('btn-v5-nav-home')?.addEventListener('click', () => closeChatPage());
+  $('btn-v5-nav-chat')?.addEventListener('click', () => openChatPage());
+  $('btn-v5-home-chat-cta')?.addEventListener('click', () => openChatPage());
+
+  const viewMo = new MutationObserver(() => {
+    updateBottomNavState();
+    const roomVisible = Boolean($('social-room-panel') && !$('social-room-panel').classList.contains('hidden'));
+    const socialOpen = Boolean($('social-modal') && !$('social-modal').classList.contains('hidden'));
+    if (socialOpen && roomVisible) {
+      const matched = resolveChatByDomTitle();
+      if (matched) setActiveChatId(matched.id);
+    } else if (!roomVisible) {
+      toggleGifPicker(false);
+    }
+    const placeholder = $('v5-desktop-room-placeholder');
+    if (placeholder) {
+      const anyRightPanelOpen = ['social-room-panel', 'social-group-panel', 'social-collab-panel', 'social-collab-detail-panel']
+        .some((id) => $(id) && !$(id).classList.contains('hidden'));
+      placeholder.classList.toggle('hidden', anyRightPanelOpen);
+    }
+  });
+  [
+    $('view-home'), $('view-deck'), $('view-study'),
+    $('social-modal'), $('social-room-panel'), $('social-room-title'),
+    $('social-group-panel'), $('social-collab-panel'), $('social-collab-detail-panel')
+  ].forEach((el) => {
+    if (el) viewMo.observe(el, { attributes: true, childList: true, characterData: true, subtree: false });
+  });
+  window.addEventListener('resize', updateBottomNavState);
+
+  $('social-chats-list')?.addEventListener('click', (e) => {
+    const item = e.target.closest('#social-chats-list > *');
+    if (!item) return;
+    const rows = Array.from($('social-chats-list').children);
+    const idx = rows.indexOf(item);
+    const txt = (item.textContent || '').trim();
+    const byTitle = state.chats.find((c) => txt.includes(getChatDisplayTitle(c)));
+    const picked = byTitle || state.chats[idx] || null;
+    if (picked) {
+      setActiveChatId(picked.id);
+    }
+  }, true);
+
+  const msgList = $('social-messages-list');
+  if (msgList) {
+    new MutationObserver(() => upgradeGifBubblesInChat()).observe(msgList, { childList: true, subtree: true });
+  }
+  const chatList = $('social-chats-list');
+  if (chatList) {
+    new MutationObserver(() => cleanGifPreviewsInChatList()).observe(chatList, { childList: true, subtree: true });
+  }
+
+  const triggerOutgoingPush = () => {
+    const txt = ($('social-chat-input')?.value || '').trim();
+    if (!txt || !state.user) return;
+    const chat = state.chats.find((c) => c.id === state.activeChatId) || resolveChatByDomTitle();
+    if (!chat) return;
+    const senderName = getMyDisplayName();
+    sendPushToChatMembers({
+      chat,
+      senderUid: state.user.uid,
+      senderName,
+      text: txt
+    });
+  };
+  $('btn-chat-send')?.addEventListener('click', triggerOutgoingPush, true);
+  $('social-chat-input')?.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && !e.isComposing) triggerOutgoingPush();
+  }, true);
+
+  $('btn-v5-room-tab-talk')?.addEventListener('click', () => switchRoomTab('talk'));
+  $('btn-v5-room-tab-files')?.addEventListener('click', () => switchRoomTab('files'));
+
+  $('input-v5-files-search')?.addEventListener('input', () => renderFilesList());
+  $('btn-v5-new-note')?.addEventListener('click', () => openFileEditor(null, 'note'));
+  $('btn-v5-new-asset')?.addEventListener('click', () => openFileEditor(null, 'asset'));
+  $('btn-v5-detail-back')?.addEventListener('click', () => {
+    state.fileMode = 'list';
+    renderFilesPanel();
+  });
+  $('btn-v5-file-edit')?.addEventListener('click', () => {
+    const file = state.files.find((f) => f.id === state.activeFileId);
+    if (file) openFileEditor(file, file.kind);
+  });
+  $('btn-v5-file-pin')?.addEventListener('click', async () => {
+    const file = state.files.find((f) => f.id === state.activeFileId);
+    if (!file || !state.activeChatId || !state.user) return;
+    try {
+      await updateRoomFile(state.activeChatId, file.id, { pinned: !file.pinned }, state.user, getMyDisplayName());
+      showToast(!file.pinned ? '上部に固定しました' : '固定を解除しました');
+    } catch (err) {
+      showToast(err?.message || '更新に失敗しました');
+    }
+  });
+  $('btn-v5-file-delete')?.addEventListener('click', async () => {
+    const file = state.files.find((f) => f.id === state.activeFileId);
+    if (!file || !state.activeChatId) return;
+    const ok = await showConfirm('共有ファイルを削除', `「${file.title}」を削除しますか？（ルーム全員から消えます）`, {
+      confirmLabel: '削除する',
+      danger: true
+    });
+    if (!ok) return;
+    try {
+      await deleteRoomFile(state.activeChatId, file.id);
+      state.activeFileId = '';
+      state.fileMode = 'list';
+      renderFilesPanel();
+      showToast('共有ファイルを削除しました');
+    } catch (err) {
+      showToast(err?.message || '削除に失敗しました');
+    }
+  });
+
+  const insertBodySnippet = (snippet) => {
+    const ta = $('input-v5-file-body');
+    if (!ta) return;
+    const s = ta.selectionStart ?? ta.value.length;
+    const e = ta.selectionEnd ?? ta.value.length;
+    ta.value = ta.value.slice(0, s) + snippet + ta.value.slice(e);
+    ta.focus();
+    ta.selectionStart = ta.selectionEnd = s + snippet.length;
+  };
+  $('btn-v5-fmt-check')?.addEventListener('click', () => insertBodySnippet('\n- [ ] '));
+  $('btn-v5-fmt-head')?.addEventListener('click', () => insertBodySnippet('\n## '));
+  $('btn-v5-fmt-cloze')?.addEventListener('click', () => insertBodySnippet('【】'));
+
+  $('input-v5-file-photo')?.addEventListener('change', async (e) => {
+    const files = Array.from(e.target.files || []);
+    if (files.length === 0) return;
+    showToast('写真をアップロード中...');
+    try {
+      for (const f of files) {
+        const url = await uploadRawFileToCloudinary(f, { isGif: f.type === 'image/gif' });
+        state.editingFileImages.push(url);
+      }
+      renderEditImagesPreview();
+      showToast(`写真 ${files.length}枚 を添付しました`);
+    } catch (err) {
+      await showAlert('写真アップロードエラー', err?.message || 'アップロードに失敗しました');
+    } finally {
+      e.target.value = '';
+    }
+  });
+
+  $('btn-v5-edit-cancel')?.addEventListener('click', () => {
+    state.fileMode = state.activeFileId ? 'view' : 'list';
+    renderFilesPanel();
+  });
+
+  $('btn-v5-edit-save')?.addEventListener('click', async () => {
+    if (!state.activeChatId || !state.user) {
+      showToast('チャットルームを開き直してください');
+      return;
+    }
+    const title = ($('input-v5-file-title')?.value || '').trim();
+    const category = $('select-v5-file-cat')?.value || 'まとめ';
+    const linkUrl = ($('input-v5-file-link')?.value || '').trim();
+    const body = $('input-v5-file-body')?.value || '';
+    if (!title && !body.trim() && !linkUrl && state.editingFileImages.length === 0) {
+      showToast('タイトルまたは内容を入力してください');
+      return;
+    }
+    const saveBtn = $('btn-v5-edit-save');
+    if (saveBtn) saveBtn.disabled = true;
+    try {
+      const payload = {
+        kind: state.editingFileKind,
+        title: title || '無題のファイル',
+        category,
+        linkUrl,
+        body,
+        images: state.editingFileImages
+      };
+      if (state.activeFileId) {
+        await updateRoomFile(state.activeChatId, state.activeFileId, payload, state.user, getMyDisplayName());
+      } else {
+        const created = await createRoomFile(state.activeChatId, payload, state.user, getMyDisplayName());
+        state.activeFileId = created.id;
+      }
+      state.fileMode = 'view';
+      renderFilesPanel();
+      showToast('共有ファイルを保存しました');
+    } catch (err) {
+      await showAlert('保存エラー', err?.message || 'Firestoreルールが未更新の可能性があります');
+    } finally {
+      if (saveBtn) saveBtn.disabled = false;
+    }
+  });
+
+  $('btn-v5-open-gif')?.addEventListener('click', () => toggleGifPicker());
+  $('btn-v5-gif-close')?.addEventListener('click', () => toggleGifPicker(false));
+  $('btn-v5-gif-tab-fav')?.addEventListener('click', () => switchGifTab('fav'));
+  $('btn-v5-gif-tab-browse')?.addEventListener('click', () => switchGifTab('browse'));
+  $('btn-v5-gif-tab-add')?.addEventListener('click', () => switchGifTab('add'));
+
+  $('btn-v5-gif-search-go')?.addEventListener('click', () => {
+    const q = ($('input-v5-gif-search')?.value || '').trim();
+    if (state.gifTab === 'fav') renderGifPickerContent();
+    else runGifSearch(q);
+  });
+  $('input-v5-gif-search')?.addEventListener('input', () => {
+    if (state.gifTab === 'fav') renderGifPickerContent();
+  });
+  $('input-v5-gif-search')?.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      $('btn-v5-gif-search-go')?.click();
+    }
+  });
+
+  $('input-v5-gif-file')?.addEventListener('change', async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const status = $('v5-gif-add-status');
+    if (status) status.textContent = 'Cloudinary へアップロード中...';
+    try {
+      const url = await uploadPersonalGifFile(file);
+      if ($('input-v5-gif-url')) $('input-v5-gif-url').value = url;
+      if ($('input-v5-gif-title') && !$('input-v5-gif-title').value) {
+        $('input-v5-gif-title').value = file.name.replace(/\.[^.]+$/, '').slice(0, 30);
+      }
+      if (status) status.textContent = 'アップロード完了！下のボタンで保存・送信できます';
+      showToast('GIFをアップロードしました');
+    } catch (err) {
+      if (status) status.textContent = err?.message || 'アップロード失敗';
+      showToast(err?.message || 'アップロード失敗');
+    } finally {
+      e.target.value = '';
+    }
+  });
+
+  const handleManualGifSave = async (alsoSend) => {
+    const url = ($('input-v5-gif-url')?.value || '').trim();
+    const title = ($('input-v5-gif-title')?.value || '').trim();
+    if (!isRemoteImageUrl(url)) {
+      showToast('有効な画像 / GIF の URL を入力するか、ファイルをアップロードしてください');
+      return;
+    }
+    if (!isGifFavorited(url)) {
+      const res = await togglePersonalGifFavorite(state.user?.uid, state.personalGifs, { url, title });
+      state.personalGifs = res.list;
+    }
+    if ($('input-v5-gif-url')) $('input-v5-gif-url').value = '';
+    if ($('input-v5-gif-title')) $('input-v5-gif-title').value = '';
+    if ($('v5-gif-add-status')) $('v5-gif-add-status').textContent = '';
+
+    if (alsoSend) {
+      sendGifToActiveChat(url);
+      showToast('マイGIFに保存して送信しました ★');
+    } else {
+      switchGifTab('fav');
+      showToast('マイGIFに保存しました ★');
+    }
+  };
+
+  $('btn-v5-gif-save-only')?.addEventListener('click', () => handleManualGifSave(false));
+  $('btn-v5-gif-save-send')?.addEventListener('click', () => handleManualGifSave(true));
+
+  const openNotifModal = async () => {
+    await syncNotifSettingsModalUI();
+    $('v5-notif-modal')?.classList.remove('hidden');
+  };
+  const closeNotifModal = () => $('v5-notif-modal')?.classList.add('hidden');
+
+  $('btn-v5-notif-settings')?.addEventListener('click', openNotifModal);
+  $('btn-v5-notif-close')?.addEventListener('click', closeNotifModal);
+  $('v5-notif-modal')?.addEventListener('click', (e) => {
+    if (e.target === $('v5-notif-modal')) closeNotifModal();
+  });
+
+  $('opt-v5-inapp-notif')?.addEventListener('change', (e) => {
+    saveNotifPrefs({ inAppEnabled: e.target.checked });
+  });
+  $('opt-v5-notif-sound')?.addEventListener('change', (e) => {
+    saveNotifPrefs({ soundEnabled: e.target.checked });
+    if (e.target.checked) playNotifChime();
+  });
+  $('opt-v5-push-enabled')?.addEventListener('change', (e) => {
+    saveNotifPrefs({ pushEnabled: e.target.checked });
+  });
+
+  $('btn-v5-push-register')?.addEventListener('click', async () => {
+    const vapid = ($('input-v5-vapid-key')?.value || '').trim();
+    const gas = ($('input-v5-gas-url')?.value || '').trim();
+    saveNotifPrefs({ vapidKey: vapid });
+    if (gas) saveGasOverrideUrl(gas);
+
+    const btn = $('btn-v5-push-register');
+    if (btn) btn.disabled = true;
+    try {
+      const uid = state.user?.uid || getCurrentUser()?.uid;
+      const res = await registerFcmPushToken(uid);
+      await syncNotifSettingsModalUI();
+      if (res.mode === 'fcm-ready') {
+        showToast('バックグラウンド・プッシュ通知を登録しました！');
+      } else {
+        showToast('ブラウザ通知を許可しました（VAPIDキーを入れると完全閉鎖時も届きます）', { duration: 4200 });
+      }
+    } catch (err) {
+      await showAlert('通知設定エラー', err?.message || '通知の登録に失敗しました');
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  });
+
+  $('btn-v5-notif-test')?.addEventListener('click', async () => {
+    playNotifChime();
+    showInAppChatBanner({
+      chatId: state.activeChatId,
+      title: 'テスト通知',
+      body: 'StudyLoop チャット通知は正常に動作しています！'
+    });
+    if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
+      await showSystemNotification({
+        title: 'StudyLoop テスト通知',
+        body: 'システム通知の表示テストです',
+        chatId: state.activeChatId
+      });
+    }
+  });
+
+  $('v5-chat-toast-open')?.addEventListener('click', () => {
+    const cid = $('v5-chat-toast')?.dataset.chatId || '';
+    $('v5-chat-toast')?.classList.add('hidden');
+    if (cid) openChatRoomById(cid);
+    else openChatPage();
+  });
+  $('v5-chat-toast-close')?.addEventListener('click', () => {
+    $('v5-chat-toast')?.classList.add('hidden');
+  });
+
+  $('v5-lightbox')?.addEventListener('click', () => $('v5-lightbox')?.classList.add('hidden'));
+
+  const params = new URLSearchParams(window.location.search);
+  const openChatParam = params.get('openChat');
+  if (openChatParam) {
+    state.pendingDeepLinkChatId = openChatParam;
+    try {
+      const cleanUrl = window.location.pathname + window.location.hash;
+      window.history.replaceState({}, '', cleanUrl);
+    } catch (_) {}
+  }
+
+  window.addEventListener('studyloop:open-chat', (e) => {
+    const cid = e.detail?.chatId || '';
+    if (cid) openChatRoomById(cid);
+    else openChatPage();
+  });
+
+  if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.addEventListener('message', (event) => {
+      if (event.data?.type === 'OPEN_CHAT') {
+        const cid = event.data.chatId || '';
+        if (cid) openChatRoomById(cid);
+        else openChatPage();
+      }
+    });
+  }
+
+  watchAuthState((user) => {
+    state.user = user || null;
+    if (state.unsubGifs) {
+      state.unsubGifs();
+      state.unsubGifs = null;
+    }
+    state.unsubGifs = watchPersonalGifs(user?.uid || '', (list) => {
+      state.personalGifs = list;
+      if (state.gifTab === 'fav') renderGifPickerContent();
+      refreshMessageGifStarButtons();
+    });
+    startWatchingUserChats(user?.uid || '');
+
+    if (user?.uid) {
+      const prefs = loadNotifPrefs();
+      if (prefs.pushEnabled && getActiveVapidKey() && typeof Notification !== 'undefined' && Notification.permission === 'granted') {
+        registerFcmPushToken(user.uid).catch(() => {});
+      }
+    }
+  });
+
+  updateBottomNavState();
+  updateUnreadBadges();
+}
+
+if (document.readyState === 'loading') {
+  document.addEventListener('DOMContentLoaded', initV5Hub);
+} else {
+  initV5Hub();
+}

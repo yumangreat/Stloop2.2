@@ -1,4 +1,4 @@
-const CACHE_NAME = 'studyloop-v4.3.1';
+const CACHE_NAME = 'studyloop-v5.0.0';
 const IMAGE_CACHE_NAME = 'studyloop-images-v1';
 const APP_ASSETS = [
   './',
@@ -17,6 +17,7 @@ const APP_ASSETS = [
   './css/social.css',
   './css/focus.css',
   './css/responsive.css',
+  './css/v5-hub.css',
   './js/main.js',
   './js/icons.js',
   './js/store.js',
@@ -43,7 +44,11 @@ const APP_ASSETS = [
   './js/views/sync-view.js',
   './js/views/ai-photo-view.js',
   './js/views/social-view.js',
-  './js/views/focus-view.js'
+  './js/views/focus-view.js',
+  './js/v5-gif-service.js',
+  './js/v5-files-service.js',
+  './js/v5-push-service.js',
+  './js/v5-hub.js'
 ];
 
 const CDN_CACHE_PREFIXES = [
@@ -130,9 +135,40 @@ self.addEventListener('fetch', (event) => {
   );
 });
 
+self.addEventListener('push', (event) => {
+  let payload = {};
+  try {
+    payload = event.data ? event.data.json() : {};
+  } catch (_) {
+    try {
+      payload = { body: event.data ? event.data.text() : '' };
+    } catch (__) {
+      payload = {};
+    }
+  }
+  const n = payload.notification || {};
+  const d = payload.data || {};
+  const title = n.title || d.title || payload.title || 'StudyLoop';
+  const body = n.body || d.body || payload.body || '新しいチャットメッセージが届きました';
+  const chatId = d.chatId || payload.chatId || '';
+
+  event.waitUntil(
+    self.registration.showNotification(title, {
+      body,
+      icon: './icons/icon-192.png',
+      badge: './icons/icon-192.png',
+      tag: chatId ? `studyloop-chat-${chatId}` : 'studyloop-chat',
+      renotify: true,
+      data: { chatId }
+    })
+  );
+});
+
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
   const chatId = event.notification?.data?.chatId || '';
+  const targetUrl = chatId ? `./?openChat=${encodeURIComponent(chatId)}` : './';
+
   event.waitUntil(
     self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clientsList) => {
       for (const client of clientsList) {
@@ -143,7 +179,7 @@ self.addEventListener('notificationclick', (event) => {
         }
       }
       if (self.clients.openWindow) {
-        return self.clients.openWindow('./');
+        return self.clients.openWindow(targetUrl);
       }
       return undefined;
     })

@@ -12,16 +12,17 @@
   <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png">
   <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
-  <link rel="stylesheet" href="./css/tokens.css?v=4.3.0">
-  <link rel="stylesheet" href="./css/base.css?v=4.3.0">
-  <link rel="stylesheet" href="./css/home.css?v=4.3.0">
-  <link rel="stylesheet" href="./css/deck.css?v=4.3.0">
-  <link rel="stylesheet" href="./css/study.css?v=4.3.0">
-  <link rel="stylesheet" href="./css/stats.css?v=4.3.0">
-  <link rel="stylesheet" href="./css/cloud.css?v=4.3.0">
-  <link rel="stylesheet" href="./css/social.css?v=4.3.0">
-  <link rel="stylesheet" href="./css/focus.css?v=4.3.0">
-  <link rel="stylesheet" href="./css/responsive.css?v=4.3.0">
+  <link rel="stylesheet" href="./css/tokens.css?v=5.0.0">
+  <link rel="stylesheet" href="./css/base.css?v=5.0.0">
+  <link rel="stylesheet" href="./css/home.css?v=5.0.0">
+  <link rel="stylesheet" href="./css/deck.css?v=5.0.0">
+  <link rel="stylesheet" href="./css/study.css?v=5.0.0">
+  <link rel="stylesheet" href="./css/stats.css?v=5.0.0">
+  <link rel="stylesheet" href="./css/cloud.css?v=5.0.0">
+  <link rel="stylesheet" href="./css/social.css?v=5.0.0">
+  <link rel="stylesheet" href="./css/focus.css?v=5.0.0">
+  <link rel="stylesheet" href="./css/responsive.css?v=5.0.0">
+  <link rel="stylesheet" href="./css/v5-hub.css?v=5.0.0">
   <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js"></script>
 </head>
@@ -39,9 +40,13 @@
         <button type="button" id="btn-open-search" class="icon-btn" aria-label="単語帳を検索" title="横断検索">
           <svg class="ic sm" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
         </button>
-        <button type="button" id="btn-open-focus" class="icon-btn has-badge" aria-label="集中タイマー・BGM" title="集中タイマー・BGM">
+        <button type="button" id="btn-open-focus" class="icon-btn has-badge" aria-label="ポモドーロタイマー" title="タイマー">
           <svg class="ic sm" viewBox="0 0 24 24"><circle cx="12" cy="13" r="8"/><polyline points="12 9 12 13 15 15"/><line x1="9" y1="2" x2="15" y2="2"/></svg>
           <span id="focus-active-dot" class="focus-active-dot hidden"></span>
+        </button>
+        <button type="button" id="btn-open-bgm" class="icon-btn has-badge" aria-label="BGM・ノイズ調合" title="BGM・ノイズ">
+          <svg class="ic sm" viewBox="0 0 24 24"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>
+          <span id="bgm-active-dot" class="bgm-active-dot hidden"></span>
         </button>
         <button type="button" id="btn-open-share" class="icon-btn" aria-label="URL共有" title="URL共有">
           <svg class="ic sm" viewBox="0 0 24 24"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg>
@@ -62,6 +67,22 @@
       <h1 class="hero-title">マイ単語帳</h1>
       <button type="button" id="btn-home-bulk-toggle" class="mini-link-btn">選択</button>
     </section>
+
+    <button type="button" id="btn-v5-home-chat-cta" class="v5-home-chat-cta">
+      <div class="v5-home-chat-cta-left">
+        <span class="v5-home-chat-icon">
+          <svg class="ic" viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+        </span>
+        <div>
+          <div class="v5-home-chat-title">チャット・共有ファイル</div>
+          <div class="v5-home-chat-sub">トーク・全員編集ノート・GIF・共同単語帳</div>
+        </div>
+      </div>
+      <div class="v5-home-chat-right">
+        <span id="v5-home-chat-unread" class="v5-home-chat-unread hidden"></span>
+        <svg class="ic sm" viewBox="0 0 24 24"><polyline points="9 18 15 12 9 6"/></svg>
+      </div>
+    </button>
 
     <div id="folder-nav-bar" class="folder-nav-bar hidden">
       <button type="button" id="btn-folder-back" class="nav-back-btn" aria-label="一覧へ戻る">
@@ -1092,13 +1113,16 @@
   </div>
 
   <!-- ==================== フレンド＆チャットモーダル ==================== -->
-  <div id="social-modal" class="modal-backdrop hidden">
+  <div id="social-modal" class="modal-backdrop v5-chat-page hidden">
     <div class="modal-card wide">
       <div class="modal-header-row">
-        <div class="modal-title">フレンド・チャット</div>
-        <button type="button" id="btn-social-close" class="modal-close-btn" aria-label="閉じる">
-          <svg class="ic sm" viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
-        </button>
+        <div class="v5-chat-head-left">
+          <button type="button" id="btn-social-close" class="mini-link-btn" aria-label="単語帳へ戻る">← 単語帳へ</button>
+          <div class="modal-title">チャット＆共有</div>
+        </div>
+        <div class="v5-chat-head-right">
+          <button type="button" id="btn-v5-notif-settings" class="mini-link-btn primary-pill" title="プッシュ通知・通知音の設定">🔔 通知設定</button>
+        </div>
       </div>
 
       <!-- 未ログイン -->
@@ -1228,6 +1252,79 @@
             </div>
           </div>
 
+          <!-- v5.0 Room Mode Tabs (トーク / 共有ファイル) -->
+          <div class="v5-room-tabs">
+            <button type="button" id="btn-v5-room-tab-talk" class="v5-room-tab-btn active">💬 トーク</button>
+            <button type="button" id="btn-v5-room-tab-files" class="v5-room-tab-btn">📁 共有ファイル <span id="v5-files-count-badge" class="v5-tab-pill hidden">0</span></button>
+          </div>
+
+          <!-- v5.0 Collaborative Shared Files Workspace -->
+          <div id="v5-files-panel" class="v5-files-panel hidden">
+            <div id="v5-files-perm-warn" class="v5-files-perm-warn hidden">
+              共有ファイルを使うには、Firebase コンソールの Firestore ルールに <code>chats/{chatId}/files</code> の許可ルールを追記して公開してください。
+            </div>
+
+            <div id="v5-files-list-view" class="v5-files-list-view">
+              <div class="v5-files-toolbar">
+                <input type="search" id="input-v5-files-search" class="clean-input" placeholder="共有ファイルを検索...">
+                <button type="button" id="btn-v5-new-note" class="solid-action-btn primary" style="padding: 8px 12px; font-size: 0.8rem;">＋ 共有ノート</button>
+                <button type="button" id="btn-v5-new-asset" class="solid-action-btn" style="padding: 8px 12px; font-size: 0.8rem;">＋ 写真・資料</button>
+              </div>
+              <div id="v5-files-list" class="v5-files-list"></div>
+            </div>
+
+            <div id="v5-file-detail-view" class="v5-file-detail-view hidden">
+              <div class="row-between">
+                <button type="button" id="btn-v5-detail-back" class="mini-link-btn">← 一覧へ</button>
+                <div style="display: flex; gap: 6px;">
+                  <button type="button" id="btn-v5-file-pin" class="mini-link-btn">ピン固定</button>
+                  <button type="button" id="btn-v5-file-edit" class="mini-link-btn primary-pill">編集</button>
+                  <button type="button" id="btn-v5-file-delete" class="mini-link-btn danger-link">削除</button>
+                </div>
+              </div>
+              <div class="v5-file-detail-scroll">
+                <div class="row-between">
+                  <h3 id="v5-detail-title" class="v5-detail-title">ファイル</h3>
+                  <span id="v5-detail-cat" class="v5-file-cat-pill">まとめ</span>
+                </div>
+                <div id="v5-detail-meta" class="muted-small"></div>
+                <div id="v5-detail-link-wrap" class="v5-detail-link-box hidden">
+                  <a id="v5-detail-link" href="#" target="_blank" rel="noopener noreferrer"></a>
+                </div>
+                <div id="v5-detail-body" class="v5-note-body"></div>
+                <div id="v5-detail-images" class="v5-detail-images hidden"></div>
+              </div>
+            </div>
+
+            <div id="v5-file-edit-view" class="v5-file-edit-view hidden">
+              <div class="row-between">
+                <strong id="v5-edit-heading" style="font-size: 0.9rem;">共有ノートを作成</strong>
+                <div style="display: flex; gap: 6px;">
+                  <button type="button" id="btn-v5-edit-cancel" class="mini-link-btn">キャンセル</button>
+                  <button type="button" id="btn-v5-edit-save" class="solid-action-btn primary" style="padding: 6px 14px; font-size: 0.82rem;">保存</button>
+                </div>
+              </div>
+              <div class="v5-file-edit-scroll">
+                <div class="grid-2">
+                  <input type="text" id="input-v5-file-title" class="clean-input" placeholder="タイトル（例：期末テスト化学範囲）">
+                  <select id="select-v5-file-cat" class="clean-input"></select>
+                </div>
+                <input type="url" id="input-v5-file-link" class="clean-input" placeholder="参考リンク / PDF / Google Docs URL（任意）">
+                <div class="v5-edit-fmt-bar">
+                  <button type="button" id="btn-v5-fmt-head" class="mini-link-btn">見出し</button>
+                  <button type="button" id="btn-v5-fmt-check" class="mini-link-btn">☑ チェック</button>
+                  <button type="button" id="btn-v5-fmt-cloze" class="mini-link-btn">赤枠【】</button>
+                  <label class="mini-link-btn primary-pill" style="cursor: pointer;">
+                    📷 写真添付
+                    <input type="file" id="input-v5-file-photo" accept="image/*" multiple hidden>
+                  </label>
+                </div>
+                <textarea id="input-v5-file-body" class="clean-textarea" rows="8" placeholder="本文を入力（見出しは ## 、チェックリストは - [ ] 、赤文字は【】、数式は $...$ に対応）"></textarea>
+                <div id="v5-edit-images-list" class="v5-edit-images-list"></div>
+              </div>
+            </div>
+          </div>
+
           <div id="social-messages-list" class="social-messages-list"></div>
 
           <div id="social-deck-picker" class="social-deck-picker hidden">
@@ -1249,8 +1346,48 @@
             <button type="button" id="btn-chat-cancel-edit" class="mini-link-btn">キャンセル</button>
           </div>
 
+          <!-- v5.0 Discord-style GIF Picker -->
+          <div id="v5-gif-picker" class="v5-gif-picker hidden">
+            <div class="v5-gif-head">
+              <div class="v5-gif-tabs">
+                <button type="button" id="btn-v5-gif-tab-fav" class="v5-gif-tab-btn active">★ お気に入り</button>
+                <button type="button" id="btn-v5-gif-tab-browse" class="v5-gif-tab-btn">🔍 あさる</button>
+                <button type="button" id="btn-v5-gif-tab-add" class="v5-gif-tab-btn">＋ 追加</button>
+              </div>
+              <button type="button" id="btn-v5-gif-close" class="mini-link-btn">閉じる</button>
+            </div>
+
+            <div id="v5-gif-search-wrap" class="v5-gif-search-wrap">
+              <input type="search" id="input-v5-gif-search" class="clean-input" placeholder="お気に入りGIFを絞り込み...">
+              <button type="button" id="btn-v5-gif-search-go" class="solid-action-btn primary" style="padding: 6px 12px; font-size: 0.8rem;">検索</button>
+            </div>
+
+            <div id="v5-gif-tags-row" class="v5-gif-tags-row hidden"></div>
+
+            <div id="v5-gif-api-hint" class="v5-gif-api-hint hidden">
+              GIF検索（トレンド・キーワード）を有効にするには、GAS のスクリプトプロパティに無料の <code>GIPHY_API_KEY</code> を追加して再デプロイしてください。「＋ 追加」タブなら今すぐ手持ちGIFやURLを保存・送信できます。
+            </div>
+
+            <div id="v5-gif-grid" class="v5-gif-grid"></div>
+
+            <div id="v5-gif-add-panel" class="v5-gif-add-panel hidden">
+              <label class="outline-full-btn" style="text-align: center; cursor: pointer;">
+                📤 端末からGIF / 画像をアップロード（Cloudinary）
+                <input type="file" id="input-v5-gif-file" accept="image/gif,image/webp,image/png,image/jpeg" hidden>
+              </label>
+              <input type="url" id="input-v5-gif-url" class="clean-input" placeholder="または GIF の直接URL（https://...gif）を貼り付け">
+              <input type="text" id="input-v5-gif-title" class="clean-input" placeholder="検索用メモ・タグ（任意・例：応援）">
+              <div id="v5-gif-add-status" class="muted-small"></div>
+              <div class="grid-2">
+                <button type="button" id="btn-v5-gif-save-only" class="solid-action-btn">★ お気に入りに保存</button>
+                <button type="button" id="btn-v5-gif-save-send" class="solid-action-btn primary">保存して送信</button>
+              </div>
+            </div>
+          </div>
+
           <div class="social-composer">
             <button type="button" id="btn-chat-share-deck" class="mini-link-btn" title="単語帳を送信" style="white-space: nowrap;">単語帳</button>
+            <button type="button" id="btn-v5-open-gif" class="mini-link-btn v5-gif-open-btn" title="GIFを送る・保存">GIF</button>
             <input type="text" id="social-chat-input" class="clean-input" placeholder="メッセージを入力...">
             <button type="button" id="btn-chat-send" class="solid-action-btn primary" style="white-space: nowrap; padding: 9px 14px;">送信</button>
           </div>
@@ -1303,6 +1440,14 @@
           <div id="collab-cards-list" class="collab-cards-list"></div>
 
           <button type="button" id="btn-collab-sync-local" class="solid-action-btn primary" style="width: 100%;">マイ単語帳に同期取り込み</button>
+        </div>
+
+        <div id="v5-desktop-room-placeholder" class="v5-desktop-room-placeholder">
+          <div style="font-size: 2rem;">💬</div>
+          <strong style="color: var(--text);">左の一覧からチャットを選択</strong>
+          <div style="font-size: 0.84rem; max-width: 300px; line-height: 1.55;">
+            トーク・全員編集できる共有ファイル・マイGIF送信・共同単語帳を大画面で使えます。
+          </div>
         </div>
       </div>
     </div>
@@ -1661,6 +1806,83 @@
   <!-- ==================== トースト通知 ==================== -->
   <div id="toast-container" class="toast-container" aria-live="polite"></div>
 
-  <script type="module" src="./js/main.js?v=4.3.0"></script>
+  <!-- ==================== v5.0 固定ボトムナビ（単語帳 / 大型チャット） ==================== -->
+  <nav id="v5-bottom-nav" class="v5-bottom-nav" aria-label="メインナビゲーション">
+    <button type="button" id="btn-v5-nav-home" class="v5-bottom-nav-btn active">
+      <svg class="ic sm" viewBox="0 0 24 24"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
+      <span>マイ単語帳</span>
+    </button>
+    <button type="button" id="btn-v5-nav-chat" class="v5-bottom-nav-btn">
+      <svg class="ic sm" viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+      <span>チャット＆共有</span>
+      <span id="v5-nav-chat-badge" class="v5-nav-badge hidden">0</span>
+    </button>
+  </nav>
+
+  <!-- ==================== v5.0 チャット通知設定モーダル（案1 + 案2） ==================== -->
+  <div id="v5-notif-modal" class="modal-backdrop hidden">
+    <div class="modal-card wide">
+      <div class="modal-header-row">
+        <div class="modal-title">チャット通知設定</div>
+        <button type="button" id="btn-v5-notif-close" class="modal-close-btn" aria-label="閉じる">
+          <svg class="ic sm" viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
+      <div class="modal-scroll-body">
+        <div class="form-stack">
+          <div id="v5-notif-status" class="v5-notif-status-box">読み込み中...</div>
+
+          <div class="switch-list">
+            <label class="switch-row" for="opt-v5-inapp-notif">
+              <span class="switch-title">アプリ内バナー通知（勉強中も新着表示）</span>
+              <input type="checkbox" id="opt-v5-inapp-notif" class="ios-switch" checked>
+            </label>
+            <label class="switch-row" for="opt-v5-notif-sound">
+              <span class="switch-title">新着通知音を鳴らす</span>
+              <input type="checkbox" id="opt-v5-notif-sound" class="ios-switch" checked>
+            </label>
+            <label class="switch-row" for="opt-v5-push-enabled">
+              <span class="switch-title">バックグラウンド・プッシュ通知（FCM＋GAS）</span>
+              <input type="checkbox" id="opt-v5-push-enabled" class="ios-switch">
+            </label>
+          </div>
+
+          <div class="group-block">
+            <div class="group-heading">プッシュ通知（FCM＋GAS）設定</div>
+            <div class="muted-small" style="line-height: 1.45; margin-bottom: 6px;">
+              アプリを完全に閉じていても通知を受け取るには、Firebase の「ウェブプッシュ証明書（VAPID鍵）」と既存 GAS の URL を設定して登録します。iPhone / iPad はホーム画面に追加したアプリから有効化してください。
+            </div>
+            <input type="text" id="input-v5-vapid-key" class="clean-input" placeholder="Firebase Cloud Messaging VAPIDキー（任意）" autocomplete="off">
+            <input type="url" id="input-v5-gas-url" class="clean-input" style="margin-top: 6px;" placeholder="GAS ウェブアプリ URL（自動検出）" autocomplete="off">
+          </div>
+
+          <div class="grid-2">
+            <button type="button" id="btn-v5-notif-test" class="solid-action-btn">テスト通知</button>
+            <button type="button" id="btn-v5-push-register" class="solid-action-btn primary">保存＆プッシュ登録</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== v5.0 勉強中フローティング新着チャットバナー ==================== -->
+  <div id="v5-chat-toast" class="v5-chat-toast hidden" role="status">
+    <div class="v5-chat-toast-body-wrap">
+      <div id="v5-chat-toast-title" class="v5-chat-toast-title">新着メッセージ</div>
+      <div id="v5-chat-toast-body" class="v5-chat-toast-body"></div>
+    </div>
+    <div class="v5-chat-toast-actions">
+      <button type="button" id="v5-chat-toast-open" class="mini-link-btn primary-pill">開く</button>
+      <button type="button" id="v5-chat-toast-close" class="mini-link-btn">×</button>
+    </div>
+  </div>
+
+  <!-- ==================== v5.0 画像・GIF 拡大ビュー ==================== -->
+  <div id="v5-lightbox" class="v5-lightbox hidden">
+    <img id="v5-lightbox-img" src="" alt="拡大画像">
+  </div>
+
+  <script type="module" src="./js/main.js?v=5.0.0"></script>
+  <script type="module" src="./js/v5-hub.js?v=5.0.0"></script>
 </body>
 </html>

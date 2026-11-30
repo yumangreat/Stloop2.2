@@ -223,3 +223,35 @@ export async function warmOfflineImageCache(appData, maxCount = 60) {
     await cacheRemoteImageForOffline(u);
   }
 }
+
+/**
+ * Uploads a raw File/Blob (e.g. animated GIF or shared document photo) to Cloudinary.
+ * Preserves GIF animation cleanly while capping width for fast chat/file loading.
+ */
+export async function uploadRawFileToCloudinary(file, { isGif = false } = {}) {
+  if (!file) throw new Error('アップロードするファイルがありません');
+  const cfg = getActiveCloudinaryConfig();
+  if (!cfg.cloudName || !cfg.uploadPreset) {
+    throw new Error('Cloudinary の設定（Cloud Name / Upload Preset）が未設定です');
+  }
+  const mime = String(file.type || '');
+  const looksGif = isGif || mime === 'image/gif' || /\.gif$/i.test(String(file.name || ''));
+
+  const form = new FormData();
+  form.append('file', file, file.name || (looksGif ? 'studyloop.gif' : 'studyloop.jpg'));
+  form.append('upload_preset', cfg.uploadPreset);
+
+  const endpoint = `https://api.cloudinary.com/v1_1/${encodeURIComponent(cfg.cloudName)}/image/upload`;
+  const res = await fetch(endpoint, { method: 'POST', body: form });
+  const json = await res.json().catch(() => ({}));
+  if (!res.ok || !json.secure_url) {
+    const detail = json?.error?.message || `HTTP ${res.status}`;
+    throw new Error(`Cloudinaryアップロード失敗: ${detail}`);
+  }
+  const rawUrl = String(json.secure_url);
+  const finalUrl = looksGif
+    ? rawUrl.replace('/image/upload/', '/image/upload/w_480,c_limit,q_auto/')
+    : optimizeCloudinaryDeliveryUrl(rawUrl);
+  cacheRemoteImageForOffline(finalUrl);
+  return finalUrl;
+}
