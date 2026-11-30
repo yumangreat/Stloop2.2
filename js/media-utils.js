@@ -11,6 +11,7 @@ export async function compressImageRefForShare(ref, { maxDim = 720, quality = 0.
     if (!srcUrl) return '';
     const img = await new Promise((resolve, reject) => {
       const el = new Image();
+      if (/^https?:\/\//i.test(srcUrl)) el.crossOrigin = 'anonymous';
       el.onload = () => resolve(el);
       el.onerror = () => reject(new Error('Image load failed'));
       el.src = srcUrl;
@@ -47,6 +48,7 @@ export async function packDeckImagesForShare(
 
   const packRef = async (ref) => {
     if (!ref) return '';
+    if (/^https?:\/\//i.test(ref)) return ref;
     if (refToKey.has(ref)) return refToKey.get(ref);
     if (totalImgBytes >= maxTotalBytes) return '';
     const dataUrl = await compressImageRefForShare(ref, { maxDim, quality });
@@ -100,6 +102,7 @@ export async function attachCompressedImagesToPayload(
 
   const packRef = async (ref) => {
     if (!ref) return '';
+    if (/^https?:\/\//i.test(ref)) return ref;
     if (refToKey.has(ref)) return refToKey.get(ref);
     if (totalImgBytes >= maxTotalBytes) return '';
     const dataUrl = await compressImageRefForShare(ref, { maxDim, quality });
@@ -152,6 +155,7 @@ export async function restoreIncomingShareImages(rawImages) {
 
 export async function resolveIncomingImageRef(val, keyMap) {
   if (!val || typeof val !== 'string') return '';
+  if (/^https?:\/\//i.test(val)) return val;
   if (keyMap && keyMap.has(val)) return keyMap.get(val);
   if (val.startsWith('data:image/')) {
     try {
@@ -255,6 +259,7 @@ export async function copyImageSourceToClipboard(refOrDataUrl) {
 
     const img = await new Promise((resolve, reject) => {
       const el = new Image();
+      if (/^https?:\/\//i.test(srcUrl)) el.crossOrigin = 'anonymous';
       el.onload = () => resolve(el);
       el.onerror = () => reject(new Error('Image load error'));
       el.src = srcUrl;

@@ -12,16 +12,16 @@
   <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png">
   <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
-  <link rel="stylesheet" href="./css/tokens.css?v=4.2.0">
-  <link rel="stylesheet" href="./css/base.css?v=4.2.0">
-  <link rel="stylesheet" href="./css/home.css?v=4.2.0">
-  <link rel="stylesheet" href="./css/deck.css?v=4.2.0">
-  <link rel="stylesheet" href="./css/study.css?v=4.2.0">
-  <link rel="stylesheet" href="./css/stats.css?v=4.2.0">
-  <link rel="stylesheet" href="./css/cloud.css?v=4.2.0">
-  <link rel="stylesheet" href="./css/social.css?v=4.2.0">
-  <link rel="stylesheet" href="./css/focus.css?v=4.2.0">
-  <link rel="stylesheet" href="./css/responsive.css?v=4.2.0">
+  <link rel="stylesheet" href="./css/tokens.css?v=4.3.0">
+  <link rel="stylesheet" href="./css/base.css?v=4.3.0">
+  <link rel="stylesheet" href="./css/home.css?v=4.3.0">
+  <link rel="stylesheet" href="./css/deck.css?v=4.3.0">
+  <link rel="stylesheet" href="./css/study.css?v=4.3.0">
+  <link rel="stylesheet" href="./css/stats.css?v=4.3.0">
+  <link rel="stylesheet" href="./css/cloud.css?v=4.3.0">
+  <link rel="stylesheet" href="./css/social.css?v=4.3.0">
+  <link rel="stylesheet" href="./css/focus.css?v=4.3.0">
+  <link rel="stylesheet" href="./css/responsive.css?v=4.3.0">
   <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js"></script>
 </head>
@@ -969,6 +969,28 @@
             <button type="button" id="btn-sync-disconnect" class="text-danger-btn">ログアウト</button>
           </div>
         </div>
+
+        <!-- 写真クラウドストレージ設定（A+Bハイブリッド：Cloudinary） -->
+        <details class="sync-cloudinary-details">
+          <summary class="sync-cloudinary-summary">
+            <span>写真同期ストレージ設定（Cloudinary）</span>
+            <span id="cloudinary-mode-badge" class="muted-small">共有デフォルト</span>
+          </summary>
+          <div class="sync-cloudinary-body">
+            <div class="muted-small" style="line-height: 1.45;">
+              未入力のままでも共有デフォルト枠で写真が自動同期されます。自分専用の Cloudinary 枠に切り替えたい場合のみ入力してください（この端末のみ保存）。
+            </div>
+            <input type="text" id="input-cloudinary-cloud" class="clean-input" placeholder="Cloud Name（例: c5i7i8l1）" autocomplete="off">
+            <input type="text" id="input-cloudinary-preset" class="clean-input" placeholder="Upload Preset（Unsigned）" autocomplete="off">
+            <div class="row-between">
+              <span id="cloudinary-config-status" class="muted-small"></span>
+              <div style="display: flex; gap: 6px;">
+                <button type="button" id="btn-cloudinary-reset" class="mini-link-btn danger-link hidden">標準に戻す</button>
+                <button type="button" id="btn-cloudinary-save" class="mini-link-btn primary-pill">保存</button>
+              </div>
+            </div>
+          </div>
+        </details>
       </div>
     </div>
   </div>
@@ -1639,6 +1661,6 @@
   <!-- ==================== トースト通知 ==================== -->
   <div id="toast-container" class="toast-container" aria-live="polite"></div>
 
-  <script type="module" src="./js/main.js?v=4.2.0"></script>
+  <script type="module" src="./js/main.js?v=4.3.0"></script>
 </body>
 </html>

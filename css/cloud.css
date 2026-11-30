@@ -742,3 +742,41 @@
   gap: 6px;
   padding-top: 2px;
 }
+
+/* ==================== v4.3.0 Cloudinary Hybrid Image Sync Settings ==================== */
+.sync-cloudinary-details {
+  margin-top: 10px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border);
+  background: var(--surface-tint);
+  overflow: hidden;
+}
+
+.sync-cloudinary-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 12px;
+  font-size: 0.78rem;
+  font-weight: 800;
+  color: var(--text-sub);
+  cursor: pointer;
+  list-style: none;
+}
+
+.sync-cloudinary-summary::-webkit-details-marker {
+  display: none;
+}
+
+.sync-cloudinary-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 0 12px 12px;
+}
+
+.sync-cloudinary-body .clean-input {
+  padding: 8px 10px;
+  font-size: 0.84rem;
+}

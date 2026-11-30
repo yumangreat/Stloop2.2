@@ -146,6 +146,8 @@ export function buildCloudPayload(appData) {
       front: c.front || '',
       back: c.back || '',
       hint: c.hint || '',
+      ...(/^https?:\/\//i.test(String(c.image || '')) ? { image: String(c.image) } : {}),
+      ...(/^https?:\/\//i.test(String(c.backImage || '')) ? { backImage: String(c.backImage) } : {}),
       correctCount: Number(c.correctCount || 0),
       wrongCount: Number(c.wrongCount || 0),
       pinned: Boolean(c.pinned),

@@ -55,7 +55,7 @@ export function compressImageFile(file, { maxDim = 1280, quality = 0.82 } = {}) 
 
 export async function saveImage(dataUrl) {
   if (!dataUrl || typeof dataUrl !== 'string') return '';
-  if (dataUrl.startsWith(IDB_PREFIX)) return dataUrl;
+  if (dataUrl.startsWith(IDB_PREFIX) || /^https?:\/\//i.test(dataUrl)) return dataUrl;
   const key = `${IDB_PREFIX}${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
   try {
     const db = await openDb();

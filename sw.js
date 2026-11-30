@@ -1,4 +1,5 @@
-const CACHE_NAME = 'studyloop-v4.2.2';
+const CACHE_NAME = 'studyloop-v4.3.0';
+const IMAGE_CACHE_NAME = 'studyloop-images-v1';
 const APP_ASSETS = [
   './',
   './index.html',
@@ -28,6 +29,7 @@ const APP_ASSETS = [
   './js/backup.js',
   './js/share-service.js',
   './js/firebase-sync.js',
+  './js/cloudinary-service.js',
   './js/ai-photo.js',
   './js/social-service.js',
   './js/focus-audio.js',
@@ -62,7 +64,7 @@ self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches.keys()
       .then((keys) => Promise.all(
-        keys.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k))
+        keys.filter((k) => k !== CACHE_NAME && k !== IMAGE_CACHE_NAME).map((k) => caches.delete(k))
       ))
       .then(() => self.clients.claim())
   );
@@ -75,6 +77,22 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(req.url);
   const isSameOrigin = url.origin === self.location.origin;
   const isCdnAsset = CDN_CACHE_PREFIXES.some((p) => req.url.startsWith(p));
+  const isCloudinaryImage = url.origin === 'https://res.cloudinary.com';
+
+  if (isCloudinaryImage) {
+    event.respondWith(
+      caches.open(IMAGE_CACHE_NAME).then((cache) =>
+        cache.match(req).then((cached) => {
+          if (cached) return cached;
+          return fetch(req).then((res) => {
+            if (res && res.ok) cache.put(req, res.clone());
+            return res;
+          });
+        })
+      )
+    );
+    return;
+  }
 
   if (!isSameOrigin && !isCdnAsset) return;
 
