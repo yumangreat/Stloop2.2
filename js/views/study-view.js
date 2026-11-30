@@ -504,8 +504,8 @@ export function createStudyView(ctx) {
     session.phase = saved.phase;
     session.mainQueue = [...saved.mainQueue];
     session.mainIndex = saved.mainIndex;
-    session.mainStepsSinceReview = saved.mainStepsSinceReview;
     session.wrongPool = [...saved.wrongPool];
+    session.mainStepsSinceReview = session.wrongPool.length > 0 ? Math.max(0, Number(saved.mainStepsSinceReview || 0)) : 0;
     session.reviewQueue = [...saved.reviewQueue];
     session.reviewIndex = saved.reviewIndex;
     session.sessionCorrect = Math.max(0, Number(saved.sessionCorrect || 0));
@@ -1436,11 +1436,16 @@ export function createStudyView(ctx) {
       return;
     }
 
+    const hadWrongBefore = session.wrongPool.length > 0;
     if (!isCorrect && !session.wrongPool.includes(card.id)) {
       session.wrongPool.push(card.id);
     }
     session.mainIndex += 1;
-    session.mainStepsSinceReview += 1;
+    if (hadWrongBefore) {
+      session.mainStepsSinceReview += 1;
+    } else {
+      session.mainStepsSinceReview = 0;
+    }
 
     if (ctx.settings.mode === 'smart') {
       const hitFiveWrong = session.wrongPool.length >= 5;
