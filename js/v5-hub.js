@@ -1163,6 +1163,41 @@ function extractDeckCardKey(card) {
   return '';
 }
 
+function findDeckActionSlot(card) {
+  // Look for the card's top/right action container (where folder/move/menu buttons sit)
+  const candidates = card.querySelectorAll('div, span');
+  let best = null;
+  let bestScore = -1;
+
+  candidates.forEach((el) => {
+    if (el === card || el.classList.contains('v5-deck-fav-btn')) return;
+    if (el.querySelector('.v5-deck-fav-btn')) return;
+    const btns = el.querySelectorAll('button, [role="button"]');
+    const svgs = el.querySelectorAll('svg');
+    if (btns.length === 0 && svgs.length === 0) return;
+    // Exclude full-width wrappers or progress bars
+    const rect = el.getBoundingClientRect ? el.getBoundingClientRect() : null;
+    if (rect && rect.width > 0 && rect.width < card.clientWidth * 0.75) {
+      let score = btns.length * 4 + svgs.length * 2;
+      const cls = String(el.className || '');
+      if (/head|top|right|action|tool|meta|badge|row|header/i.test(cls)) score += 5;
+      if (score > bestScore) {
+        bestScore = score;
+        best = el;
+      }
+    }
+  });
+
+  if (best) return { container: best, insertBeforeEl: null };
+
+  // Fallback: place before the first button inside card, or append to card
+  const firstBtn = card.querySelector('button:not(.v5-deck-fav-btn)');
+  if (firstBtn && firstBtn.parentElement) {
+    return { container: firstBtn.parentElement, insertBeforeEl: firstBtn };
+  }
+  return { container: card, insertBeforeEl: null };
+}
+
 function decorateHomeDeckCards() {
   const list = $('home-deck-list');
   if (!list || state.decoratingDeckList) return;
@@ -1180,7 +1215,7 @@ function decorateHomeDeckCards() {
       card.classList.toggle('v5-deck-filtered-out', state.favDeckFilterOnly && !isFav);
       if (isFav) visibleFavCount += 1;
 
-      let btn = card.querySelector(':scope > .v5-deck-fav-btn');
+      let btn = card.querySelector('.v5-deck-fav-btn');
       if (!btn) {
         btn = document.createElement('button');
         btn.type = 'button';
@@ -1200,8 +1235,17 @@ function decorateHomeDeckCards() {
           decorateHomeDeckCards();
           await persistFavDecks(state.user?.uid || '');
         });
-        card.appendChild(btn);
       }
+
+      const { container, insertBeforeEl } = findDeckActionSlot(card);
+      if (btn.parentElement !== container) {
+        if (insertBeforeEl) {
+          container.insertBefore(btn, insertBeforeEl);
+        } else {
+          container.appendChild(btn);
+        }
+      }
+
       btn.dataset.deckKey = key;
       btn.classList.toggle('is-fav', isFav);
       btn.textContent = isFav ? '★' : '☆';
