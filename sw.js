@@ -1,4 +1,4 @@
-const CACHE_NAME = 'studyloop-v6.3.0';
+const CACHE_NAME = 'studyloop-v6.4.0';
 const IMAGE_CACHE_NAME = 'studyloop-images-v1';
 const APP_ASSETS = [
   './',

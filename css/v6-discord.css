@@ -2700,3 +2700,680 @@
     padding: 6px 12px 4px !important;
   }
 }
+
+/* ==================== StudyLoop v6.4.0 Discord Server Hub, 1-Bar Header & Profile Clip Fix ==================== */
+
+/* 1. Fix Profile Card Avatar Clipping (avatar sits cleanly outside scrolling body) */
+.v6-profile-card {
+  display: flex !important;
+  flex-direction: column !important;
+  max-height: 88dvh !important;
+  overflow: hidden !important;
+}
+
+.v6-prof-head-wrap {
+  position: relative;
+  flex-shrink: 0;
+  overflow: visible;
+  z-index: 2;
+}
+
+.v6-prof-banner {
+  position: relative;
+  z-index: 1;
+  height: 84px;
+}
+
+.v6-prof-av-row {
+  position: relative;
+  z-index: 3;
+  padding: 0 18px;
+  margin-top: -40px;
+}
+
+.v6-prof-av-wrap {
+  margin-top: 0 !important;
+  width: 80px !important;
+  height: 80px !important;
+}
+
+.v6-prof-avatar {
+  width: 80px !important;
+  height: 80px !important;
+}
+
+.v6-prof-body {
+  padding: 10px 18px 18px !important;
+  max-height: none !important;
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+/* Ensure My Profile Editor avatar never clips under banner */
+.v6-mp-banner-preview {
+  position: relative;
+  z-index: 1;
+}
+
+.v6-mp-av-row {
+  position: relative;
+  z-index: 2;
+}
+
+/* 2. Hide old multi-row stacked headers inside #social-room-panel (replaced by Discord Server Hub + 1-line bar) */
+#social-room-panel > .v5-room-topbar,
+#social-room-panel > #v6-channel-bar,
+#social-room-panel > #v6-vc-strip,
+#social-room-panel > #v6-presence-bar {
+  display: none !important;
+}
+
+/* On mobile, hide redundant outer "チャット＆共有" header when inside Server Hub or Room for full-screen native Discord feel */
+@media (max-width: 819px) {
+  #social-modal.v5-chat-page.v6-mobile-immersive > .modal-card > .modal-header-row {
+    display: none !important;
+  }
+
+  #social-modal.v5-chat-page.v6-mobile-immersive #v6-server-hub,
+  #social-modal.v5-chat-page.v6-mobile-immersive #social-room-panel {
+    padding-top: max(10px, env(safe-area-inset-top, 10px)) !important;
+  }
+}
+
+/* 3. Clean 1-Line Discord Room Header */
+.v6-clean-room-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 0 0 8px;
+  margin-bottom: 6px;
+  border-bottom: 1px solid var(--border);
+  flex-shrink: 0;
+}
+
+.v6-crb-back {
+  white-space: nowrap;
+  padding: 6px 10px !important;
+  font-weight: 800 !important;
+  flex-shrink: 0;
+}
+
+.v6-crb-title-btn {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  border: none;
+  background: transparent;
+  padding: 4px 2px;
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+}
+
+.v6-crb-prefix {
+  font-size: 1.08rem;
+  font-weight: 900;
+  color: var(--muted);
+  flex-shrink: 0;
+  line-height: 1;
+}
+
+.v6-crb-prefix.v6-crb-dm-av {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  display: inline-grid;
+  place-items: center;
+  color: #fff;
+  font-size: 0.78rem;
+  font-weight: 800;
+  overflow: hidden;
+}
+
+.v6-crb-prefix.v6-crb-dm-av.has-img img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.v6-crb-name {
+  font-size: 0.98rem;
+  font-weight: 900;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.v6-crb-actions {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+}
+
+.v6-crb-ic-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 6px 9px !important;
+  border-radius: 10px !important;
+  font-size: 0.84rem !important;
+  font-weight: 800 !important;
+  white-space: nowrap;
+}
+
+.v6-crb-ic-btn.has-pins {
+  background: var(--brand-soft) !important;
+  border-color: color-mix(in srgb, var(--brand) 45%, var(--border)) !important;
+  color: var(--brand) !important;
+}
+
+.v6-crb-ic-btn.is-live {
+  background: color-mix(in srgb, #16a34a 15%, var(--surface)) !important;
+  border-color: color-mix(in srgb, #16a34a 52%, var(--border)) !important;
+  color: #15803d !important;
+}
+
+[data-theme="dark"] .v6-crb-ic-btn.is-live {
+  color: #4ade80 !important;
+}
+
+/* 4. Full-Page Discord Server Hub (#v6-server-hub) */
+.v6-server-hub {
+  flex: 1;
+  min-height: 0;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  background: var(--surface);
+  overflow: hidden;
+  padding: 10px 14px calc(14px + env(safe-area-inset-bottom, 0px));
+}
+
+.v6-server-hub.hidden {
+  display: none !important;
+}
+
+.v6-sh-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding-bottom: 10px;
+  margin-bottom: 10px;
+  border-bottom: 1px solid var(--border);
+  flex-shrink: 0;
+}
+
+.v6-sh-mobile-back {
+  white-space: nowrap;
+  padding: 6px 10px !important;
+  font-weight: 800 !important;
+  flex-shrink: 0;
+}
+
+.v6-sh-avatar {
+  width: 40px;
+  height: 40px;
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--brand) 16%, var(--surface-tint));
+  color: var(--brand);
+  font-size: 1.08rem;
+  font-weight: 900;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  flex-shrink: 0;
+  border: 1px solid var(--border);
+}
+
+.v6-sh-avatar.has-img img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.v6-sh-title-wrap {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.v6-sh-name {
+  font-size: 1.02rem;
+  font-weight: 900;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.v6-sh-meta {
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: var(--text-sub);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.v6-sh-gear-btn {
+  padding: 7px 10px !important;
+  font-size: 0.9rem !important;
+  flex-shrink: 0;
+}
+
+.v6-sh-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding-bottom: 18px;
+}
+
+.v6-sh-section {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.v6-sh-sec-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 4px;
+  font-size: 0.74rem;
+  font-weight: 900;
+  color: var(--muted);
+  letter-spacing: 0.03em;
+}
+
+.v6-sh-sec-add {
+  border: none;
+  background: transparent;
+  color: var(--text-sub);
+  font-size: 1.08rem;
+  font-weight: 900;
+  line-height: 1;
+  width: 26px;
+  height: 26px;
+  border-radius: 8px;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}
+
+.v6-sh-sec-add:hover {
+  background: var(--surface-tint);
+  color: var(--brand);
+}
+
+.v6-sh-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.v6-sh-ch-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  border-radius: 12px;
+}
+
+.v6-sh-ch-row.active .v6-sh-item {
+  background: var(--brand-soft);
+  color: var(--brand);
+  border-color: color-mix(in srgb, var(--brand) 30%, transparent);
+}
+
+.v6-sh-item {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid transparent;
+  background: var(--surface-tint);
+  color: var(--text);
+  font-size: 0.92rem;
+  font-weight: 800;
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.12s ease, border-color 0.12s ease;
+}
+
+.v6-sh-item:hover {
+  background: color-mix(in srgb, var(--brand) 8%, var(--surface-tint));
+}
+
+.v6-sh-item.active {
+  background: var(--brand-soft);
+  color: var(--brand);
+  border-color: color-mix(in srgb, var(--brand) 30%, transparent);
+}
+
+.v6-sh-ic {
+  width: 20px;
+  text-align: center;
+  font-size: 1rem;
+  color: var(--muted);
+  flex-shrink: 0;
+}
+
+.v6-sh-ch-row.active .v6-sh-ic,
+.v6-sh-item.active .v6-sh-ic {
+  color: var(--brand);
+}
+
+.v6-sh-lbl {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.v6-sh-pill {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--brand);
+  color: #fff;
+  font-size: 0.72rem;
+  font-weight: 800;
+  flex-shrink: 0;
+}
+
+.v6-sh-ch-del {
+  border: none;
+  background: transparent;
+  padding: 8px;
+  border-radius: 10px;
+  font-size: 0.84rem;
+  cursor: pointer;
+  opacity: 0.65;
+  flex-shrink: 0;
+}
+
+.v6-sh-ch-del:hover {
+  opacity: 1;
+  background: var(--wrong-soft);
+}
+
+/* Server Hub Voice Channel Card */
+.v6-sh-vc-card {
+  padding: 11px 12px;
+  border-radius: 14px;
+  background: var(--surface-tint);
+  border: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.v6-sh-vc-card.is-live {
+  background: color-mix(in srgb, #16a34a 9%, var(--surface));
+  border-color: color-mix(in srgb, #16a34a 45%, var(--border));
+}
+
+.v6-sh-vc-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.v6-sh-vc-title-wrap {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+
+.v6-sh-vc-ic {
+  font-size: 1rem;
+}
+
+.v6-sh-vc-title {
+  font-size: 0.9rem;
+  font-weight: 800;
+  color: var(--text);
+}
+
+.v6-sh-vc-card.is-live .v6-sh-vc-title {
+  color: #15803d;
+}
+
+[data-theme="dark"] .v6-sh-vc-card.is-live .v6-sh-vc-title {
+  color: #4ade80;
+}
+
+.v6-sh-vc-btns {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+
+.v6-sh-vc-members {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding-left: 12px;
+  border-left: 2px solid color-mix(in srgb, #16a34a 40%, var(--border));
+}
+
+.v6-sh-vc-mem-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 8px;
+  border-radius: 10px;
+  border: 1px solid transparent;
+  background: var(--surface);
+  color: var(--text);
+  cursor: pointer;
+  text-align: left;
+}
+
+.v6-sh-vc-mem-row.speaking {
+  border-color: #22c55e;
+  box-shadow: 0 0 0 2px color-mix(in srgb, #22c55e 22%, transparent);
+}
+
+.v6-sh-vc-mem-name {
+  flex: 1;
+  min-width: 0;
+  font-size: 0.84rem;
+  font-weight: 700;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.v6-sh-vc-mem-st {
+  font-size: 0.82rem;
+  flex-shrink: 0;
+}
+
+/* Server Hub Members List */
+.v6-sh-members-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.v6-sh-member-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 7px 10px;
+  border-radius: 12px;
+  border: none;
+  background: transparent;
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.12s ease;
+}
+
+.v6-sh-member-item:hover {
+  background: var(--surface-tint);
+}
+
+.v6-sh-member-item.is-offline {
+  opacity: 0.65;
+}
+
+.v6-sh-mem-av-wrap {
+  position: relative;
+  width: 34px;
+  height: 34px;
+  flex-shrink: 0;
+}
+
+.v6-sh-mem-av {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  color: #fff;
+  font-size: 0.82rem;
+  font-weight: 800;
+  overflow: hidden;
+  background: var(--brand);
+}
+
+.v6-sh-mem-av.has-img img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.v6-sh-mem-dot {
+  position: absolute;
+  right: -1px;
+  bottom: -1px;
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  border: 2px solid var(--surface);
+  background: #9ca3af;
+}
+
+.v6-sh-mem-dot.st-online,
+.v6-sh-mem-dot.st-voice {
+  background: #22c55e;
+}
+
+.v6-sh-mem-dot.st-focus {
+  background: #f97316;
+}
+
+.v6-sh-mem-dot.st-study,
+.v6-sh-mem-dot.st-bgm {
+  background: #3b82f6;
+}
+
+.v6-sh-mem-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.v6-sh-mem-name {
+  font-size: 0.86rem;
+  font-weight: 800;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.v6-sh-mem-sub {
+  font-size: 0.72rem;
+  color: var(--text-sub);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 5. True Discord Responsive Grid (Mobile 1-col / Tablet 2-col / Desktop 3-col) */
+@media (min-width: 820px) {
+  .v6-sh-mobile-back {
+    display: none !important;
+  }
+
+  #social-modal.v5-chat-page #social-main-section {
+    display: grid !important;
+    grid-template-columns: 270px minmax(0, 1fr) !important;
+    grid-template-rows: 1fr;
+  }
+
+  #social-modal.v5-chat-page #v6-server-hub {
+    grid-column: 2;
+    grid-row: 1;
+    padding: 12px 18px calc(76px + env(safe-area-inset-bottom, 0px));
+    background: var(--bg);
+  }
+
+  #social-modal.v5-chat-page #social-room-panel,
+  #social-modal.v5-chat-page #social-group-panel,
+  #social-modal.v5-chat-page #social-collab-panel,
+  #social-modal.v5-chat-page #social-collab-detail-panel,
+  #social-modal.v5-chat-page #v5-desktop-room-placeholder {
+    grid-column: -2 / -1 !important;
+    grid-row: 1 !important;
+  }
+}
+
+@media (min-width: 1024px) {
+  #social-modal.v5-chat-page #social-main-section {
+    grid-template-columns: 260px minmax(0, 1fr) !important;
+  }
+
+  #social-modal.v5-chat-page #social-main-section.v6-3col-server {
+    grid-template-columns: 245px 235px minmax(0, 1fr) !important;
+  }
+
+  #social-modal.v5-chat-page #social-main-section.v6-3col-server #v6-server-hub {
+    grid-column: 2 !important;
+    grid-row: 1 !important;
+    background: var(--surface);
+    border-right: 1px solid var(--border);
+    padding: 12px 10px calc(76px + env(safe-area-inset-bottom, 0px));
+  }
+
+  #social-modal.v5-chat-page #social-main-section.v6-3col-server .v6-sh-item {
+    padding: 8px 9px;
+    font-size: 0.85rem;
+  }
+
+  #social-modal.v5-chat-page #social-main-section.v6-3col-server .v6-sh-vc-card {
+    padding: 9px;
+  }
+}
+
+@media (min-width: 1280px) {
+  #social-modal.v5-chat-page #social-main-section.v6-3col-server {
+    grid-template-columns: 270px 255px minmax(0, 1fr) !important;
+  }
+}

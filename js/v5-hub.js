@@ -119,7 +119,8 @@ const state = {
   groupCreatePendingAt: 0,
   syncingLegacyClick: false,
   lastHiddenAt: 0,
-  syncState: 'connecting'
+  syncState: 'connecting',
+  chatNavScreen: 'list'
 };
 
 function setupFocusAndBgmSplit() {
@@ -192,6 +193,112 @@ function setupFocusAndBgmSplit() {
   updateActiveDots();
 }
 
+function isDesktop3Col() {
+  return window.innerWidth >= 1024;
+}
+
+function isTabletOrWider() {
+  return window.innerWidth >= 820;
+}
+
+function applyResponsiveChatLayout() {
+  const mainSec = $('social-main-section');
+  const homePanels = $('social-home-panels');
+  const serverHub = $('v6-server-hub');
+  const roomPanel = $('social-room-panel');
+  const placeholder = $('v5-desktop-room-placeholder');
+  const socialModal = $('social-modal');
+
+  if (!mainSec) return;
+
+  const activeChat = state.chats.find((c) => c.id === state.activeChatId) || null;
+  const isGroup = Boolean(activeChat && activeChat.type === 'group');
+  const subPanelOpen = ['social-group-panel', 'social-collab-panel', 'social-collab-detail-panel']
+    .some((id) => $(id) && !$(id).classList.contains('hidden'));
+
+  const desktop3 = isDesktop3Col();
+  const tablet2 = isTabletOrWider();
+
+  mainSec.classList.toggle('v6-3col-server', desktop3 && isGroup);
+
+  if (subPanelOpen) {
+    if (!tablet2) {
+      homePanels?.classList.add('hidden');
+      serverHub?.classList.add('hidden');
+      roomPanel?.classList.add('hidden');
+    } else {
+      homePanels?.classList.remove('hidden');
+      if (desktop3 && isGroup) serverHub?.classList.remove('hidden');
+      else serverHub?.classList.add('hidden');
+      roomPanel?.classList.add('hidden');
+    }
+    placeholder?.classList.add('hidden');
+    socialModal?.classList.toggle('v6-mobile-immersive', !tablet2);
+    updateBottomNavState();
+    return;
+  }
+
+  if (desktop3) {
+    // PC / iPad Landscape: 3-column Discord for groups, 2-column for DMs
+    homePanels?.classList.remove('hidden');
+    if (activeChat) {
+      if (isGroup) {
+        serverHub?.classList.remove('hidden');
+      } else {
+        serverHub?.classList.add('hidden');
+      }
+      roomPanel?.classList.remove('hidden');
+      placeholder?.classList.add('hidden');
+    } else {
+      serverHub?.classList.add('hidden');
+      roomPanel?.classList.add('hidden');
+      placeholder?.classList.remove('hidden');
+    }
+    socialModal?.classList.remove('v6-mobile-immersive');
+  } else if (tablet2) {
+    // Tablet (820-1023px): Col 1 = Chat List, Col 2 = Full Server Hub OR Room
+    homePanels?.classList.remove('hidden');
+    if (!activeChat || state.chatNavScreen === 'list') {
+      serverHub?.classList.add('hidden');
+      roomPanel?.classList.add('hidden');
+      placeholder?.classList.remove('hidden');
+    } else if (isGroup && state.chatNavScreen === 'server') {
+      serverHub?.classList.remove('hidden');
+      roomPanel?.classList.add('hidden');
+      placeholder?.classList.add('hidden');
+    } else {
+      serverHub?.classList.add('hidden');
+      roomPanel?.classList.remove('hidden');
+      placeholder?.classList.add('hidden');
+    }
+    socialModal?.classList.remove('v6-mobile-immersive');
+  } else {
+    // Mobile (< 820px): Full-screen flow List -> Full-Page Server Hub -> Full-Screen Room
+    placeholder?.classList.add('hidden');
+    if (!activeChat || state.chatNavScreen === 'list') {
+      homePanels?.classList.remove('hidden');
+      serverHub?.classList.add('hidden');
+      roomPanel?.classList.add('hidden');
+      socialModal?.classList.remove('v6-mobile-immersive');
+    } else if (isGroup && state.chatNavScreen === 'server') {
+      homePanels?.classList.add('hidden');
+      serverHub?.classList.remove('hidden');
+      roomPanel?.classList.add('hidden');
+      socialModal?.classList.add('v6-mobile-immersive');
+    } else {
+      homePanels?.classList.add('hidden');
+      serverHub?.classList.add('hidden');
+      roomPanel?.classList.remove('hidden');
+      socialModal?.classList.add('v6-mobile-immersive');
+    }
+  }
+
+  updateBottomNavState();
+  window.dispatchEvent(new CustomEvent('studyloop:layout-changed', {
+    detail: { screen: state.chatNavScreen, isGroup, desktop3, tablet2 }
+  }));
+}
+
 function updateBottomNavState() {
   const nav = $('v5-bottom-nav');
   if (!nav) return;
@@ -206,10 +313,11 @@ function updateBottomNavState() {
   const studyVisible = Boolean(viewStudy && !viewStudy.classList.contains('hidden'));
 
   const roomVisible = Boolean($('social-room-panel') && !$('social-room-panel').classList.contains('hidden'));
+  const serverVisible = Boolean($('v6-server-hub') && !$('v6-server-hub').classList.contains('hidden'));
   const isMobile = window.innerWidth < 820;
-  const hideForMobileRoom = chatOpen && roomVisible && isMobile;
+  const hideForMobileSub = chatOpen && (roomVisible || serverVisible) && isMobile;
 
-  const shouldShow = (homeVisible || chatOpen) && !studyVisible && !deckVisible && !hideForMobileRoom;
+  const shouldShow = (homeVisible || chatOpen) && !studyVisible && !deckVisible && !hideForMobileSub;
   nav.classList.toggle('hidden', !shouldShow);
   document.body.classList.toggle('v5-has-bottom-nav', shouldShow);
 
@@ -277,7 +385,7 @@ function renderDirectChatsList() {
   }
 
   if (state.chats.length === 0) {
-    container.innerHTML = '<div class="v6-direct-empty">まだチャットがありません。<br>上の「＋ グループチャットを作成」または「フレンド」から始めましょう。</div>';
+    container.innerHTML = '<div class="v6-direct-empty">チャットはまだありません</div>';
     return;
   }
 
@@ -492,22 +600,23 @@ function findMatchingLegacyChatRow(chat) {
   return byExactHeader || null;
 }
 
-function openDirectChatRoom(chatId, { force = false } = {}) {
+function openDirectChatRoom(chatId, { force = false, preferRoom = false } = {}) {
   const clean = String(chatId || '').trim();
   if (!clean) return;
   const chat = state.chats.find((c) => c.id === clean) || null;
+  const isGroup = Boolean(chat && chat.type === 'group');
 
   openChatPage();
 
-  // Close group/collab subpanels and show room panel directly so UI never stalls
+  // Close group/collab subpanels
   $('social-group-panel')?.classList.add('hidden');
   $('social-collab-panel')?.classList.add('hidden');
   $('social-collab-detail-panel')?.classList.add('hidden');
-  $('social-room-panel')?.classList.remove('hidden');
-  $('v5-desktop-room-placeholder')?.classList.add('hidden');
 
-  if (window.innerWidth < 820) {
-    $('social-home-panels')?.classList.add('hidden');
+  if (isGroup && !preferRoom && !isDesktop3Col()) {
+    state.chatNavScreen = 'server';
+  } else {
+    state.chatNavScreen = 'room';
   }
 
   // Sync legacy social-view.js selection in background so Deck Sharing / Collab / Add Member / Leave work seamlessly
@@ -521,15 +630,34 @@ function openDirectChatRoom(chatId, { force = false } = {}) {
       } catch (_) {}
       setTimeout(() => {
         state.syncingLegacyClick = false;
-        // Ensure our direct room panel & metadata stay authoritative
-        $('social-room-panel')?.classList.remove('hidden');
         syncRoomDomFromChat(chat);
+        applyResponsiveChatLayout();
       }, 60);
     }
   }
 
   setActiveChatId(clean, { force });
+  applyResponsiveChatLayout();
   renderDirectChatsList();
+}
+
+function navigateToServerHub() {
+  state.chatNavScreen = 'server';
+  applyResponsiveChatLayout();
+}
+
+function navigateToChannelRoom(tab = 'talk') {
+  state.chatNavScreen = 'room';
+  switchRoomTab(tab);
+  applyResponsiveChatLayout();
+}
+
+function navigateBackToChatList() {
+  state.chatNavScreen = 'list';
+  $('social-room-panel')?.classList.add('hidden');
+  $('v6-server-hub')?.classList.add('hidden');
+  $('social-home-panels')?.classList.remove('hidden');
+  applyResponsiveChatLayout();
 }
 
 function setActiveChatId(chatId, { force = false } = {}) {
@@ -584,7 +712,7 @@ function openChatRoomById(chatId) {
     return;
   }
   if (state.chats.some((c) => c.id === chatId)) {
-    openDirectChatRoom(chatId);
+    openDirectChatRoom(chatId, { preferRoom: true });
     return;
   }
   state.pendingDeepLinkChatId = chatId;
@@ -721,11 +849,12 @@ function resyncAllRealtimeStreams({ manual = false } = {}) {
 }
 
 function renderFilesCountBadge() {
-  const badge = $('v5-files-count-badge');
-  if (!badge) return;
   const n = state.files.length;
-  badge.textContent = String(n);
-  badge.classList.toggle('hidden', n === 0);
+  [$('v5-files-count-badge'), $('v6-sh-files-badge')].forEach((badge) => {
+    if (!badge) return;
+    badge.textContent = String(n);
+    badge.classList.toggle('hidden', n === 0);
+  });
 }
 
 function switchRoomTab(tab) {
@@ -767,6 +896,9 @@ function switchRoomTab(tab) {
     }
     renderFilesPanel();
   }
+  window.dispatchEvent(new CustomEvent('studyloop:room-tab-changed', {
+    detail: { tab: state.activeRoomTab }
+  }));
 }
 
 function startWatchingRoomFiles(chatId) {
@@ -1074,8 +1206,8 @@ function renderFilesList() {
       empty.innerHTML = q
         ? '一致する共有ファイルがありません'
         : (activeFolder
-            ? `「${escapeHtml(activeFolder.name)}」にはまだファイルがありません。<br>上の「📝＋ ノート」や「📎＋ 写真・資料」で追加できます。`
-            : 'まだ共有ファイルがありません。<br>上の「📁＋ フォルダ」「📝＋ ノート」「📎＋ 写真・資料」から全員で整理・編集できます。');
+            ? 'このフォルダは空です'
+            : '共有ファイルはまだありません');
       listEl.appendChild(empty);
     }
     return;
@@ -1415,7 +1547,7 @@ function switchGifTab(tab) {
   if (searchInput) {
     searchInput.placeholder = tab === 'fav'
       ? 'お気に入りGIFを絞り込み...'
-      : 'GIFを検索（例: 応援, 草, 猫, 勉強）';
+      : 'GIFを検索';
   }
 
   if (tab === 'browse' && state.gifSearchResults.length === 0 && !state.gifLoading) {
@@ -1486,7 +1618,7 @@ function renderGifPickerContent() {
       grid.innerHTML = `<div class="v5-gif-empty">${
         q
           ? '一致するお気に入りGIFがありません'
-          : 'お気に入りGIFはまだありません。<br>トークに流れたGIFの「★」や「＋ 追加」から自分専用リストに保存できます。'
+          : 'お気に入りGIFはまだありません'
       }</div>`;
       return;
     }
@@ -1732,7 +1864,7 @@ function openRoomSettingsModal() {
   const memberListEl = $('v6-rs-member-list');
   if (activeChat && Array.isArray(activeChat.members) && activeChat.members.length > 0 && memberListEl) {
     if (membersEl) {
-      membersEl.textContent = `メンバー (${activeChat.members.length}人) — アイコンをタップしてプロフィール・フレンド交換`;
+      membersEl.textContent = `メンバー (${activeChat.members.length}人)`;
       membersEl.classList.remove('hidden');
     }
     memberListEl.innerHTML = '';
@@ -2041,7 +2173,7 @@ function initV5Hub() {
   ].forEach((el) => {
     if (el) viewMo.observe(el, { attributes: true, childList: true, characterData: true, subtree: false });
   });
-  window.addEventListener('resize', updateBottomNavState);
+  window.addEventListener('resize', applyResponsiveChatLayout);
 
   // Detect group creation submit so new group chat auto-opens immediately on snapshot arrival
   $('btn-social-group-submit')?.addEventListener('click', () => {
@@ -2798,6 +2930,12 @@ window.__studyloopV5 = {
   playNotifChime,
   showInAppChatBanner,
   openDirectChatRoom,
+  navigateToServerHub,
+  navigateToChannelRoom,
+  navigateBackToChatList,
+  applyResponsiveChatLayout,
+  openRoomSettingsModal,
+  getActiveRoomTab: () => state.activeRoomTab,
   resyncAllRealtimeStreams,
   openAttachmentPreview,
   triggerAttachmentDownload,

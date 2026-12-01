@@ -12,18 +12,18 @@
   <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png">
   <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
-  <link rel="stylesheet" href="./css/tokens.css?v=6.3.0">
-  <link rel="stylesheet" href="./css/base.css?v=6.3.0">
-  <link rel="stylesheet" href="./css/home.css?v=6.3.0">
-  <link rel="stylesheet" href="./css/deck.css?v=6.3.0">
-  <link rel="stylesheet" href="./css/study.css?v=6.3.0">
-  <link rel="stylesheet" href="./css/stats.css?v=6.3.0">
-  <link rel="stylesheet" href="./css/cloud.css?v=6.3.0">
-  <link rel="stylesheet" href="./css/social.css?v=6.3.0">
-  <link rel="stylesheet" href="./css/focus.css?v=6.3.0">
-  <link rel="stylesheet" href="./css/responsive.css?v=6.3.0">
-  <link rel="stylesheet" href="./css/v5-hub.css?v=6.3.0">
-  <link rel="stylesheet" href="./css/v6-discord.css?v=6.3.0">
+  <link rel="stylesheet" href="./css/tokens.css?v=6.4.0">
+  <link rel="stylesheet" href="./css/base.css?v=6.4.0">
+  <link rel="stylesheet" href="./css/home.css?v=6.4.0">
+  <link rel="stylesheet" href="./css/deck.css?v=6.4.0">
+  <link rel="stylesheet" href="./css/study.css?v=6.4.0">
+  <link rel="stylesheet" href="./css/stats.css?v=6.4.0">
+  <link rel="stylesheet" href="./css/cloud.css?v=6.4.0">
+  <link rel="stylesheet" href="./css/social.css?v=6.4.0">
+  <link rel="stylesheet" href="./css/focus.css?v=6.4.0">
+  <link rel="stylesheet" href="./css/responsive.css?v=6.4.0">
+  <link rel="stylesheet" href="./css/v5-hub.css?v=6.4.0">
+  <link rel="stylesheet" href="./css/v6-discord.css?v=6.4.0">
   <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js"></script>
 </head>
@@ -79,7 +79,7 @@
         </span>
         <div>
           <div class="v5-home-chat-title">チャット・共有ファイル</div>
-          <div class="v5-home-chat-sub">トーク・全員編集ノート・GIF・共同単語帳</div>
+          <div class="v5-home-chat-sub">トーク・通話・共有</div>
         </div>
       </div>
       <div class="v5-home-chat-right">
@@ -124,7 +124,7 @@
     </button>
 
     <div id="home-folder-list" class="folder-list"></div>
-    <div id="v5-fav-decks-empty" class="v5-fav-decks-empty hidden">お気に入りの単語帳はまだありません。各単語帳の「☆」を押して追加できます。</div>
+    <div id="v5-fav-decks-empty" class="v5-fav-decks-empty hidden">お気に入りの単語帳はありません</div>
     <div id="home-deck-list" class="deck-list"></div>
 
     <div class="home-bottom-actions">
@@ -245,7 +245,7 @@
           </div>
           <div class="test-count-custom-row">
             <span class="test-custom-label">自由入力</span>
-            <input type="text" id="input-test-custom-count" class="test-custom-input" inputmode="numeric" pattern="[0-9]*" placeholder="例: 40, 100" aria-label="テスト出題数を入力">
+            <input type="text" id="input-test-custom-count" class="test-custom-input" inputmode="numeric" pattern="[0-9]*" placeholder="問題数" aria-label="テスト出題数を入力">
           </div>
         </div>
 
@@ -1006,7 +1006,7 @@
             <div class="muted-small" style="line-height: 1.45;">
               未入力のままでも共有デフォルト枠で写真が自動同期されます。自分専用の Cloudinary 枠に切り替えたい場合のみ入力してください（この端末のみ保存）。
             </div>
-            <input type="text" id="input-cloudinary-cloud" class="clean-input" placeholder="Cloud Name（例: c5i7i8l1）" autocomplete="off">
+            <input type="text" id="input-cloudinary-cloud" class="clean-input" placeholder="Cloud Name" autocomplete="off">
             <input type="text" id="input-cloudinary-preset" class="clean-input" placeholder="Upload Preset（Unsigned）" autocomplete="off">
             <div class="row-between">
               <span id="cloudinary-config-status" class="muted-small"></span>
@@ -1079,7 +1079,7 @@
             <button type="button" id="btn-ai-clear-files" class="mini-link-btn danger-link">すべて削除</button>
           </div>
           <div id="ai-photo-preview-list" class="ai-photo-preview-list hidden"></div>
-          <input type="text" id="ai-extra-note" class="clean-input" placeholder="追加の指示（任意：例「太字の用語だけ問題にして」）">
+          <input type="text" id="ai-extra-note" class="clean-input" placeholder="追加の指示（任意）">
           <button type="button" id="btn-ai-generate" class="solid-action-btn primary" style="width: 100%;">AIで問題を生成</button>
         </div>
 
@@ -1130,7 +1130,7 @@
 
       <!-- 未ログイン -->
       <div id="social-login-section" class="form-stack">
-        <p class="sync-setup-desc">フレンド機能と個人・グループチャットを使うには、Googleアカウントでログインしてください。</p>
+        <p class="sync-setup-desc">Googleアカウントでログインしてください</p>
         <button type="button" id="btn-social-google-login" class="google-signin-btn">
           <svg class="google-g-icon" viewBox="0 0 24 24" aria-hidden="true"><path fill="#4285F4" d="M23.49 12.27c0-.79-.07-1.54-.19-2.27H12v4.51h6.47c-.29 1.48-1.14 2.73-2.4 3.58v3h3.86c2.26-2.09 3.56-5.17 3.56-8.82z"/><path fill="#34A853" d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.86-3c-1.08.72-2.45 1.16-4.07 1.16-3.13 0-5.78-2.11-6.73-4.96H1.29v3.09C3.26 21.3 7.31 24 12 24z"/><path fill="#FBBC05" d="M5.27 14.29c-.25-.72-.38-1.49-.38-2.29s.14-1.57.38-2.29V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.98-3.09z"/><path fill="#EA4335" d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.98 3.09c.95-2.85 3.6-4.96 6.73-4.96z"/></svg>
           <span>Google でログイン</span>
@@ -1196,7 +1196,7 @@
           <!-- フレンド一覧＆申請 -->
           <div id="social-panel-friends" class="modal-scroll-body hidden">
             <div class="social-add-row">
-              <input type="text" id="social-add-code-input" class="clean-input" placeholder="フレンドIDを入力（例: SL-4829）">
+              <input type="text" id="social-add-code-input" class="clean-input" placeholder="フレンドID（SL-XXXX）">
               <button type="button" id="btn-social-send-req" class="solid-action-btn primary" style="white-space: nowrap;">申請</button>
             </div>
 
@@ -1215,6 +1215,61 @@
           </div>
         </div>
 
+        <!-- v6.4 Discordサーバー風 チャンネル＆VC＆メンバー全画面ハブ -->
+        <div id="v6-server-hub" class="v6-server-hub hidden">
+          <div class="v6-sh-head">
+            <button type="button" id="btn-v6-sh-back" class="mini-link-btn v6-sh-mobile-back" aria-label="一覧へ戻る">← 一覧</button>
+            <div id="v6-sh-avatar" class="v6-sh-avatar">G</div>
+            <div class="v6-sh-title-wrap">
+              <div id="v6-sh-name" class="v6-sh-name">グループ</div>
+              <div id="v6-sh-meta" class="v6-sh-meta"></div>
+            </div>
+            <button type="button" id="btn-v6-sh-settings" class="mini-link-btn v6-sh-gear-btn" title="設定" aria-label="設定">⚙</button>
+          </div>
+
+          <div class="v6-sh-scroll">
+            <div class="v6-sh-section">
+              <div class="v6-sh-sec-head">
+                <span>テキストチャンネル</span>
+                <button type="button" id="btn-v6-sh-add-ch" class="v6-sh-sec-add" title="チャンネル作成" aria-label="チャンネル作成">＋</button>
+              </div>
+              <div id="v6-sh-text-channels" class="v6-sh-list"></div>
+            </div>
+
+            <div class="v6-sh-section">
+              <div class="v6-sh-sec-head">
+                <span>ボイスチャンネル</span>
+              </div>
+              <div id="v6-sh-vc-card" class="v6-sh-vc-card"></div>
+            </div>
+
+            <div class="v6-sh-section">
+              <div class="v6-sh-sec-head">
+                <span>共有</span>
+              </div>
+              <div class="v6-sh-list">
+                <button type="button" id="btn-v6-sh-files" class="v6-sh-item">
+                  <span class="v6-sh-ic">📁</span>
+                  <span class="v6-sh-lbl">共有ファイル</span>
+                  <span id="v6-sh-files-badge" class="v6-sh-pill hidden">0</span>
+                </button>
+                <button type="button" id="btn-v6-sh-collab" class="v6-sh-item">
+                  <span class="v6-sh-ic">📚</span>
+                  <span class="v6-sh-lbl">共同デッキ</span>
+                </button>
+              </div>
+            </div>
+
+            <div class="v6-sh-section">
+              <div class="v6-sh-sec-head">
+                <span id="v6-sh-members-heading">メンバー</span>
+                <button type="button" id="btn-v6-sh-add-member" class="v6-sh-sec-add" title="メンバー追加" aria-label="メンバー追加">＋</button>
+              </div>
+              <div id="v6-sh-members-list" class="v6-sh-members-list"></div>
+            </div>
+          </div>
+        </div>
+
         <!-- グループ作成・メンバー追加パネル -->
         <div id="social-group-panel" class="form-stack hidden">
           <div class="row-between">
@@ -1223,7 +1278,7 @@
             <span></span>
           </div>
           <div id="social-group-name-wrap">
-            <input type="text" id="social-group-name-input" class="clean-input" placeholder="グループ名（例：期末テスト対策）">
+            <input type="text" id="social-group-name-input" class="clean-input" placeholder="グループ名">
           </div>
           <div class="social-section-label" style="margin-top: 2px;">メンバーを選択</div>
           <div id="social-group-friend-picker" class="social-pick-list"></div>
@@ -1269,6 +1324,21 @@
             </div>
           </div>
 
+          <!-- v6.4 Discord風 1行スリムルームヘッダー -->
+          <div id="v6-clean-room-bar" class="v6-clean-room-bar">
+            <button type="button" id="btn-v6-room-back-btn" class="mini-link-btn v6-crb-back" aria-label="戻る">←</button>
+            <button type="button" id="btn-v6-room-header-title" class="v6-crb-title-btn">
+              <span id="v6-crb-prefix" class="v6-crb-prefix">#</span>
+              <span id="v6-crb-name" class="v6-crb-name">一般</span>
+            </button>
+            <div class="v6-crb-actions">
+              <button type="button" id="btn-v6-hdr-files" class="mini-link-btn v6-crb-ic-btn hidden" title="共有ファイル">📁</button>
+              <button type="button" id="btn-v6-hdr-vc" class="mini-link-btn v6-crb-ic-btn hidden" title="ボイス通話">🔊<span id="v6-hdr-vc-count" class="v6-top-pill-badge hidden">0</span></button>
+              <button type="button" id="btn-v6-hdr-pins" class="mini-link-btn v6-crb-ic-btn" title="ピン留め">📌<span id="v6-hdr-pins-count" class="v6-top-pill-badge hidden">0</span></button>
+              <button type="button" id="btn-v6-hdr-settings" class="mini-link-btn v6-crb-ic-btn" title="設定">⚙</button>
+            </div>
+          </div>
+
           <!-- v6.0 Slim Room Topbar (トーク / 共有ファイル / ピン / 自習通話 / 設定) -->
           <div class="v5-room-topbar">
             <button type="button" id="btn-v5-room-back-proxy" class="mini-link-btn v5-room-mobile-back" aria-label="チャット一覧へ戻る">← 戻る</button>
@@ -1304,7 +1374,7 @@
 
             <div id="v5-files-list-view" class="v5-files-list-view">
               <div class="v5-files-toolbar">
-                <input type="search" id="input-v5-files-search" class="clean-input" placeholder="共有ファイル・フォルダを検索...">
+                <input type="search" id="input-v5-files-search" class="clean-input" placeholder="検索...">
                 <div class="v5-files-action-row">
                   <button type="button" id="btn-v5-new-folder" class="solid-action-btn v5-files-act-btn">📁＋ フォルダ</button>
                   <button type="button" id="btn-v5-new-note" class="solid-action-btn primary v5-files-act-btn">📝＋ ノート</button>
@@ -1375,12 +1445,12 @@
                 </div>
               </div>
               <div class="v5-file-edit-scroll">
-                <input type="text" id="input-v5-file-title" class="clean-input" placeholder="タイトル（例：期末テスト化学範囲）">
+                <input type="text" id="input-v5-file-title" class="clean-input" placeholder="タイトル">
                 <div class="v5-file-edit-meta-row">
                   <select id="select-v5-file-cat" class="clean-input" aria-label="カテゴリ"></select>
                   <select id="select-v5-file-folder" class="clean-input" aria-label="フォルダ"></select>
                 </div>
-                <input type="url" id="input-v5-file-link" class="clean-input" placeholder="参考リンク / PDF / Google Docs URL（任意）">
+                <input type="url" id="input-v5-file-link" class="clean-input" placeholder="リンク URL">
                 <div class="v5-edit-fmt-bar">
                   <button type="button" id="btn-v5-fmt-head" class="mini-link-btn">見出し</button>
                   <button type="button" id="btn-v5-fmt-check" class="mini-link-btn">☑ チェック</button>
@@ -1396,7 +1466,7 @@
                 </div>
                 <div id="v5-edit-upload-status" class="v5-edit-upload-status hidden"></div>
                 <div id="v5-edit-attachments-list" class="v5-edit-attachments-list"></div>
-                <textarea id="input-v5-file-body" class="clean-textarea" rows="8" placeholder="本文を入力（見出しは ## 、チェックリストは - [ ] 、赤文字は【】、数式は $...$ に対応）"></textarea>
+                <textarea id="input-v5-file-body" class="clean-textarea" rows="8" placeholder="本文"></textarea>
                 <div id="v5-edit-images-list" class="v5-edit-images-list"></div>
               </div>
             </div>
@@ -1444,7 +1514,7 @@
             </div>
 
             <div id="v5-gif-search-wrap" class="v5-gif-search-wrap">
-              <input type="search" id="input-v5-gif-search" class="clean-input" placeholder="お気に入りGIFを絞り込み...">
+              <input type="search" id="input-v5-gif-search" class="clean-input" placeholder="GIFを検索">
               <button type="button" id="btn-v5-gif-search-go" class="solid-action-btn primary" style="padding: 6px 12px; font-size: 0.8rem;">検索</button>
             </div>
 
@@ -1461,8 +1531,8 @@
                 📤 端末からGIF / 画像をアップロード（Cloudinary）
                 <input type="file" id="input-v5-gif-file" accept="image/gif,image/webp,image/png,image/jpeg" hidden>
               </label>
-              <input type="url" id="input-v5-gif-url" class="clean-input" placeholder="または GIF の直接URL（https://...gif）を貼り付け">
-              <input type="text" id="input-v5-gif-title" class="clean-input" placeholder="検索用メモ・タグ（任意・例：応援）">
+              <input type="url" id="input-v5-gif-url" class="clean-input" placeholder="GIF のURLを貼り付け">
+              <input type="text" id="input-v5-gif-title" class="clean-input" placeholder="タグ">
               <div id="v5-gif-add-status" class="muted-small"></div>
               <div class="grid-2">
                 <button type="button" id="btn-v5-gif-save-only" class="solid-action-btn">★ お気に入りに保存</button>
@@ -1472,7 +1542,7 @@
           </div>
 
           <div id="v6-channel-readonly-bar" class="v6-channel-readonly-bar hidden">
-            📢 アナウンスチャンネル：作成者のみ投稿できます（リアクション・スレッドは利用可能）
+            📢 閲覧専用チャンネル
           </div>
 
           <div id="v6-mention-popup" class="v6-mention-popup hidden"></div>
@@ -1595,11 +1665,8 @@
         </div>
 
         <div id="v5-desktop-room-placeholder" class="v5-desktop-room-placeholder">
-          <div style="font-size: 2rem;">💬</div>
-          <strong style="color: var(--text);">左の一覧からチャットを選択</strong>
-          <div style="font-size: 0.84rem; max-width: 300px; line-height: 1.55;">
-            トーク・全員編集できる共有ファイル・マイGIF送信・共同単語帳を大画面で使えます。
-          </div>
+          <div style="font-size: 1.9rem;">💬</div>
+          <strong style="color: var(--text);">チャットを選択</strong>
         </div>
       </div>
     </div>
@@ -1673,9 +1740,7 @@
             <input type="checkbox" id="opt-v6-autolog-enabled" class="ios-switch">
           </label>
           <select id="select-v6-autolog-chat" class="clean-input"></select>
-          <div id="v6-autolog-hint" class="muted-small" style="line-height: 1.4;">
-            スタートすると「🔥 〇〇 が自習室に入室しました（25分集中）」とボット風ログが自動投稿されます。
-          </div>
+
         </div>
       </div>
 
@@ -1719,9 +1784,7 @@
           <div id="noise-mixer-list" class="noise-mixer-list"></div>
         </div>
 
-        <div class="focus-bg-hint muted-small">
-          iOS / iPadOS でも画面ロック・バックグラウンド再生しやすいステレオWAV合成方式で動作します。
-        </div>
+
       </div>
 
       <!-- タブ3: YouTube検索・共有BGM図書館・手持ち音楽 -->
@@ -1741,9 +1804,7 @@
             <button type="button" id="btn-embed-share-library" class="mini-link-btn primary-pill">共有BGMに追加</button>
             <a id="link-embed-open-app" class="mini-link-btn" href="#" target="_blank" rel="noopener noreferrer">アプリで開く</a>
           </div>
-          <div class="muted-small" style="font-size: 0.71rem; line-height: 1.4;">
-            モーダルを閉じても再生を続けます（Spotify / Apple Music が30秒試聴になる場合は「アプリで開く」をご利用ください）。
-          </div>
+
         </div>
 
         <!-- 音楽サブタブ -->
@@ -1800,7 +1861,7 @@
           </div>
 
           <div class="bgm-lib-filter-row">
-            <input type="search" id="input-bgm-filter" class="clean-input" placeholder="図書館内を絞り込み（API消費ゼロ）">
+            <input type="search" id="input-bgm-filter" class="clean-input" placeholder="図書館内を絞り込み">
           </div>
 
           <div class="group-block">
@@ -1890,7 +1951,7 @@
             <button type="button" class="fmt-seg-btn ft-count-btn" data-ft-count="50">50問</button>
             <button type="button" class="fmt-seg-btn ft-count-btn" data-ft-count="ALL">全問</button>
           </div>
-          <input type="text" id="input-ft-custom-count" class="clean-input" inputmode="numeric" placeholder="任意の問題数（例：30）">
+          <input type="text" id="input-ft-custom-count" class="clean-input" inputmode="numeric" placeholder="問題数">
         </div>
 
         <div class="group-block">
@@ -1993,7 +2054,7 @@
         </button>
       </div>
       <div class="form-stack">
-        <input type="text" id="input-v5-ff-name" class="clean-input" placeholder="フォルダ名（例：期末テスト化学、プリント）" maxlength="36">
+        <input type="text" id="input-v5-ff-name" class="clean-input" placeholder="フォルダ名" maxlength="36">
         <div class="grid-2">
           <button type="button" id="btn-v5-ff-cancel" class="solid-action-btn">キャンセル</button>
           <button type="button" id="btn-v5-ff-save" class="solid-action-btn primary">保存する</button>
@@ -2106,11 +2167,11 @@
 
           <div class="group-block">
             <div class="group-heading">プッシュ通知（FCM＋GAS）設定</div>
-            <div class="muted-small" style="line-height: 1.45; margin-bottom: 6px;">
-              アプリを完全に閉じていても通知を受け取るには、Firebase の「ウェブプッシュ証明書（VAPID鍵）」と既存 GAS の URL を設定して登録します。iPhone / iPad はホーム画面に追加したアプリから有効化してください。
+            <div class="muted-small" style="line-height: 1.4; margin-bottom: 6px;">
+              VAPIDキーと GAS URL を設定して登録
             </div>
-            <input type="text" id="input-v5-vapid-key" class="clean-input" placeholder="Firebase Cloud Messaging VAPIDキー（任意）" autocomplete="off">
-            <input type="url" id="input-v5-gas-url" class="clean-input" style="margin-top: 6px;" placeholder="GAS ウェブアプリ URL（自動検出）" autocomplete="off">
+            <input type="text" id="input-v5-vapid-key" class="clean-input" placeholder="VAPIDキー" autocomplete="off">
+            <input type="url" id="input-v5-gas-url" class="clean-input" style="margin-top: 6px;" placeholder="GAS URL" autocomplete="off">
           </div>
 
           <div class="grid-2">
@@ -2210,8 +2271,8 @@
         </button>
       </div>
       <div class="form-stack">
-        <input type="text" id="input-v6-nt-title" class="clean-input" placeholder="スレッド名（例：問15の解き方、化学の過去問）" maxlength="60">
-        <textarea id="input-v6-nt-first" class="clean-textarea" rows="3" placeholder="最初のメッセージ（任意・空欄でも作成できます）"></textarea>
+        <input type="text" id="input-v6-nt-title" class="clean-input" placeholder="スレッド名" maxlength="60">
+        <textarea id="input-v6-nt-first" class="clean-textarea" rows="3" placeholder="最初のメッセージ"></textarea>
         <div class="grid-2">
           <button type="button" id="btn-v6-nt-cancel" class="solid-action-btn">キャンセル</button>
           <button type="button" id="btn-v6-nt-create" class="solid-action-btn primary">作成して開く</button>
@@ -2248,7 +2309,7 @@
           </div>
           <div>
             <label for="input-v6-ss-new-folder" class="muted-small" style="display:block; margin-bottom:4px;">または新しいフォルダを作って入れる（任意）</label>
-            <input type="text" id="input-v6-ss-new-folder" class="clean-input" placeholder="新規フォルダ名（空欄なら上で選んだフォルダへ）" maxlength="36">
+            <input type="text" id="input-v6-ss-new-folder" class="clean-input" placeholder="新規フォルダ名" maxlength="36">
           </div>
           <div class="grid-2">
             <button type="button" id="btn-v6-ss-cancel" class="solid-action-btn">キャンセル</button>
@@ -2290,11 +2351,11 @@
         <div class="form-stack">
           <div class="group-heading" style="margin: 0;">プリセットから選ぶ</div>
           <div id="v6-channel-presets" class="v6-preset-chips"></div>
-          <input type="text" id="input-v6-channel-name" class="clean-input" placeholder="チャンネル名（例：質問・解説）">
-          <input type="text" id="input-v6-channel-desc" class="clean-input" placeholder="説明（任意）">
+          <input type="text" id="input-v6-channel-name" class="clean-input" placeholder="チャンネル名">
+          <input type="text" id="input-v6-channel-desc" class="clean-input" placeholder="説明">
           <div class="switch-list">
             <label class="switch-row" for="opt-v6-channel-announce">
-              <span class="switch-title">📢 アナウンスチャンネル（作成者のみ投稿可能）</span>
+              <span class="switch-title">📢 閲覧専用（作成者のみ投稿可）</span>
               <input type="checkbox" id="opt-v6-channel-announce" class="ios-switch">
             </label>
           </div>
@@ -2307,14 +2368,18 @@
   <!-- ==================== v6.3 Discord風 ユーザープロフィール＆フレンド交換カード ==================== -->
   <div id="v6-profile-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-label="ユーザープロフィール">
     <div class="modal-card v6-profile-card">
-      <div id="v6-prof-banner" class="v6-prof-banner">
-        <button type="button" id="btn-v6-prof-close" class="v6-prof-close-btn" aria-label="閉じる">×</button>
+      <div class="v6-prof-head-wrap">
+        <div id="v6-prof-banner" class="v6-prof-banner">
+          <button type="button" id="btn-v6-prof-close" class="v6-prof-close-btn" aria-label="閉じる">×</button>
+        </div>
+        <div class="v6-prof-av-row">
+          <div class="v6-prof-av-wrap">
+            <div id="v6-prof-avatar" class="v6-prof-avatar">U</div>
+            <span id="v6-prof-status-dot" class="v6-prof-status-dot st-offline"></span>
+          </div>
+        </div>
       </div>
       <div class="v6-prof-body">
-        <div class="v6-prof-av-wrap">
-          <div id="v6-prof-avatar" class="v6-prof-avatar">U</div>
-          <span id="v6-prof-status-dot" class="v6-prof-status-dot st-offline"></span>
-        </div>
         <div class="v6-prof-names">
           <div id="v6-prof-main-name" class="v6-prof-main-name">ユーザー</div>
           <div id="v6-prof-sub-name" class="v6-prof-sub-name hidden"></div>
@@ -2362,18 +2427,18 @@
           </div>
 
           <div>
-            <label for="input-v6-mp-main" class="muted-small" style="display:block; margin-bottom:4px; font-weight:700;">メインの名前（表示名）</label>
-            <input type="text" id="input-v6-mp-main" class="clean-input" placeholder="例：エンチャントテーブル" maxlength="28">
+            <label for="input-v6-mp-main" class="muted-small" style="display:block; margin-bottom:4px; font-weight:700;">メイン名</label>
+            <input type="text" id="input-v6-mp-main" class="clean-input" placeholder="メイン名" maxlength="28">
           </div>
 
           <div>
-            <label for="input-v6-mp-sub" class="muted-small" style="display:block; margin-bottom:4px; font-weight:700;">サブの名前（ニックネーム・ハンドル・クラスなど・任意）</label>
-            <input type="text" id="input-v6-mp-sub" class="clean-input" placeholder="例：@enchant / 電気2年 / 本名など" maxlength="24">
+            <label for="input-v6-mp-sub" class="muted-small" style="display:block; margin-bottom:4px; font-weight:700;">サブ名</label>
+            <input type="text" id="input-v6-mp-sub" class="clean-input" placeholder="サブ名" maxlength="24">
           </div>
 
           <div>
-            <label for="input-v6-mp-bio" class="muted-small" style="display:block; margin-bottom:4px; font-weight:700;">自己紹介・ひとこと（任意）</label>
-            <textarea id="input-v6-mp-bio" class="clean-textarea" rows="2" placeholder="例：化学と数学がんばってます" maxlength="120"></textarea>
+            <label for="input-v6-mp-bio" class="muted-small" style="display:block; margin-bottom:4px; font-weight:700;">自己紹介</label>
+            <textarea id="input-v6-mp-bio" class="clean-textarea" rows="2" placeholder="自己紹介" maxlength="120"></textarea>
           </div>
 
           <div class="grid-2">
@@ -2400,7 +2465,7 @@
           <div id="v6-status-presets" class="v6-preset-chips"></div>
           <div style="display: flex; gap: 8px;">
             <input type="text" id="input-v6-status-emoji" class="clean-input" placeholder="🔥" style="width: 64px; text-align: center;">
-            <input type="text" id="input-v6-status-text" class="clean-input" placeholder="いまの一言（例：期末テストまであと3日）" style="flex: 1;">
+            <input type="text" id="input-v6-status-text" class="clean-input" placeholder="いまの一言" style="flex: 1;">
           </div>
           <div class="grid-2">
             <button type="button" id="btn-v6-status-clear" class="solid-action-btn">クリア</button>
@@ -2422,11 +2487,8 @@
       </div>
       <div class="form-stack">
         <div id="v6-vj-members" class="muted-small" style="line-height: 1.5;"></div>
-        <div class="muted-small" style="line-height: 1.5;">
-          StudyLoop 画面内でそのまま音声通話ができます。単語帳やタイマー画面に切り替えても通話とチャット読み上げは維持されます。
-        </div>
         <button type="button" id="btn-v6-vj-mic" class="solid-action-btn primary" style="width: 100%;">🎙 マイクONで参加</button>
-        <button type="button" id="btn-v6-vj-listen" class="solid-action-btn" style="width: 100%;">🎧 聞き専で参加（マイク不要＋読み上げ可）</button>
+        <button type="button" id="btn-v6-vj-listen" class="solid-action-btn" style="width: 100%;">🎧 聞き専で参加</button>
       </div>
     </div>
   </div>
@@ -2451,8 +2513,8 @@
     <div id="v6-voice-audios" style="display: none;"></div>
   </div>
 
-  <script type="module" src="./js/main.js?v=6.3.0"></script>
-  <script type="module" src="./js/v5-hub.js?v=6.3.0"></script>
-  <script type="module" src="./js/v6-discord.js?v=6.3.0"></script>
+  <script type="module" src="./js/main.js?v=6.4.0"></script>
+  <script type="module" src="./js/v5-hub.js?v=6.4.0"></script>
+  <script type="module" src="./js/v6-discord.js?v=6.4.0"></script>
 </body>
 </html>
