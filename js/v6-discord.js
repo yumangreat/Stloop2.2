@@ -1,7 +1,7 @@
 import { watchAuthState, getCurrentUser } from './firebase-sync.js';
 import { escapeHtml } from './math-renderer.js';
 import { showAlert, showConfirm, showToast } from './views/modal.js';
-import { uploadRawFileToCloudinary } from './cloudinary-service.js';
+import { uploadRawFileToCloudinary, isRemoteImageUrl } from './cloudinary-service.js';
 import { extractGifUrlFromText } from './v5-gif-service.js';
 import {
   FILE_CATEGORIES,
@@ -45,7 +45,14 @@ import {
   sendVoiceSignal,
   watchVoiceSignalsForMe,
   updateChannelReadReceipt,
-  watchChatReadReceipts
+  watchChatReadReceipts,
+  PROFILE_BANNER_COLORS,
+  pickAvatarBgColor,
+  loadLocalMyProfile,
+  saveLocalMyProfile,
+  watchMyProfile,
+  saveMyProfileToCloud,
+  syncMyProfileToChats
 } from './v6-discord-service.js';
 
 const $ = (id) => document.getElementById(id);
@@ -88,7 +95,12 @@ const v6State = {
   threadMessages: [],
   unsubThread: null,
 
-  // Status & Activity
+  // Profile, Status & Activity
+  myProfile: loadLocalMyProfile(),
+  unsubMyProfile: null,
+  lastProfileSyncHash: '',
+  editingMyAvatarUrl: '',
+  editingMyBannerColor: '#5865F2',
   customStatus: loadCustomStatus(),
   lastPresenceHash: '',
   presenceTimer: null,
@@ -131,11 +143,221 @@ function getMyUid() {
   return v6State.user?.uid || getCurrentUser()?.uid || '';
 }
 
+function getMyFriendCodeFromDom() {
+  const txt = ($('social-my-code')?.textContent || '').trim();
+  if (txt && txt !== '---' && /^SL-[A-Z0-9-]+$/i.test(txt)) return txt.toUpperCase();
+  return v6State.myProfile?.friendCode || '';
+}
+
 function getMyName() {
+  const customMain = String(v6State.myProfile?.mainName || '').trim();
+  if (customMain) return customMain;
   const b = getBridge();
   if (typeof b.getMyDisplayName === 'function') return b.getMyDisplayName();
   const n = ($('social-my-name')?.textContent || '').trim();
   return n && n !== 'ユーザー' ? n : (v6State.user?.displayName || 'ユーザー');
+}
+
+function getMySubName() {
+  return String(v6State.myProfile?.subName || '').trim();
+}
+
+function getMyAvatarUrl() {
+  const u = String(v6State.myProfile?.avatarUrl || '').trim();
+  return isRemoteImageUrl(u) ? u : '';
+}
+
+function resolveUserProfile(uid, { fallbackName = '', fallbackAvatar = '', fallbackSubName = '' } = {}) {
+  const cleanUid = String(uid || '').trim();
+  const myUid = getMyUid();
+  const chat = getActiveChatObj();
+  const allChats = getBridge().getChats?.() || [];
+
+  let mainName = '';
+  let subName = '';
+  let avatarUrl = '';
+  let bio = '';
+  let bannerColor = '';
+  let friendCode = '';
+  let customEmoji = '';
+  let customText = '';
+
+  if (cleanUid && cleanUid === myUid) {
+    mainName = getMyName();
+    subName = getMySubName();
+    avatarUrl = getMyAvatarUrl();
+    bio = String(v6State.myProfile?.bio || '');
+    bannerColor = String(v6State.myProfile?.bannerColor || '#5865F2');
+    friendCode = getMyFriendCodeFromDom();
+    customEmoji = String(v6State.customStatus?.emoji || '');
+    customText = String(v6State.customStatus?.text || '');
+  } else if (cleanUid) {
+    // 1. Active chat memberProfiles
+    const mp = chat?.memberProfiles?.[cleanUid];
+    if (mp && typeof mp === 'object') {
+      mainName = String(mp.mainName || '');
+      subName = String(mp.subName || '');
+      avatarUrl = String(mp.avatarUrl || '');
+      bio = String(mp.bio || '');
+      bannerColor = String(mp.bannerColor || '');
+      friendCode = String(mp.friendCode || '');
+      customEmoji = String(mp.customEmoji || '');
+      customText = String(mp.customText || '');
+    }
+    // 2. Fallback across other chats' memberProfiles if any field missing
+    if (!avatarUrl || !friendCode || !mainName) {
+      for (const c of allChats) {
+        const p2 = c?.memberProfiles?.[cleanUid];
+        if (!p2 || typeof p2 !== 'object') continue;
+        if (!mainName && p2.mainName) mainName = String(p2.mainName);
+        if (!subName && p2.subName) subName = String(p2.subName);
+        if (!avatarUrl && p2.avatarUrl) avatarUrl = String(p2.avatarUrl);
+        if (!bio && p2.bio) bio = String(p2.bio);
+        if (!bannerColor && p2.bannerColor) bannerColor = String(p2.bannerColor);
+        if (!friendCode && p2.friendCode) friendCode = String(p2.friendCode);
+        if (!customEmoji && p2.customEmoji) customEmoji = String(p2.customEmoji);
+        if (!customText && p2.customText) customText = String(p2.customText);
+      }
+    }
+    if (!mainName && chat?.memberNames?.[cleanUid]) {
+      mainName = String(chat.memberNames[cleanUid]);
+    }
+  }
+
+  // Merge live presence info
+  const now = Date.now();
+  const pres = cleanUid ? v6State.presence.find((p) => p.uid === cleanUid) : null;
+  const isOnline = Boolean(pres && pres.online && now - (pres.updatedAtMs || 0) < 210000);
+  if (pres) {
+    if (!mainName && pres.name) mainName = String(pres.name);
+    if (!subName && pres.subName) subName = String(pres.subName);
+    if (!avatarUrl && pres.avatarUrl) avatarUrl = String(pres.avatarUrl);
+    if (!friendCode && pres.friendCode) friendCode = String(pres.friendCode);
+    if (pres.customEmoji || pres.customText) {
+      customEmoji = String(pres.customEmoji || '');
+      customText = String(pres.customText || '');
+    }
+  }
+
+  // Fallbacks
+  mainName = mainName || String(fallbackName || 'ユーザー');
+  subName = subName || String(fallbackSubName || '');
+  avatarUrl = isRemoteImageUrl(avatarUrl) ? avatarUrl : (isRemoteImageUrl(fallbackAvatar) ? fallbackAvatar : '');
+  bannerColor = bannerColor || pickAvatarBgColor(cleanUid || mainName);
+
+  const act = cleanUid === myUid
+    ? detectCurrentActivity()
+    : (isOnline
+        ? { activityType: pres.activityType || 'online', activityText: pres.activityText || '🟢 オンライン' }
+        : { activityType: 'offline', activityText: 'オフライン' });
+
+  return {
+    uid: cleanUid,
+    mainName,
+    subName,
+    avatarUrl,
+    bio,
+    bannerColor,
+    friendCode,
+    customEmoji,
+    customText,
+    online: cleanUid === myUid ? true : isOnline,
+    activityType: act.activityType,
+    activityText: act.activityText
+  };
+}
+
+function createAvatarButton({ uid = '', name = '?', avatarUrl = '', extraClass = '', isBot = false, onClick = null }) {
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.className = `v6-avatar-btn ${extraClass}`.trim();
+  if (isBot) {
+    btn.classList.add('is-bot-av');
+    btn.textContent = '🤖';
+    btn.disabled = true;
+    return btn;
+  }
+  const cleanUrl = isRemoteImageUrl(avatarUrl) ? avatarUrl : '';
+  if (cleanUrl) {
+    btn.classList.add('has-img');
+    const img = document.createElement('img');
+    img.src = cleanUrl;
+    img.alt = name || 'アイコン';
+    img.loading = 'lazy';
+    btn.appendChild(img);
+  } else {
+    btn.style.background = pickAvatarBgColor(uid || name);
+    btn.textContent = String(name || '?').trim().charAt(0).toUpperCase() || '?';
+  }
+  if (typeof onClick === 'function') {
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      onClick();
+    });
+  }
+  return btn;
+}
+
+function renderMyProfileBarUI() {
+  const myName = getMyName();
+  const subName = getMySubName();
+  const avUrl = getMyAvatarUrl();
+  const uid = getMyUid();
+
+  const nameEl = $('social-my-name');
+  if (nameEl && myName && nameEl.textContent !== myName) {
+    nameEl.textContent = myName;
+  }
+
+  const subEl = $('v6-my-subname');
+  if (subEl) {
+    subEl.textContent = subName ? subName : 'サブ名未設定';
+    subEl.classList.toggle('is-empty', !subName);
+  }
+
+  const avBtn = $('v6-my-avatar-btn');
+  if (avBtn) {
+    avBtn.innerHTML = '';
+    if (avUrl) {
+      avBtn.classList.add('has-img');
+      avBtn.style.background = '';
+      const img = document.createElement('img');
+      img.src = avUrl;
+      img.alt = myName;
+      avBtn.appendChild(img);
+    } else {
+      avBtn.classList.remove('has-img');
+      avBtn.style.background = pickAvatarBgColor(uid || myName);
+      avBtn.textContent = myName.charAt(0).toUpperCase() || 'U';
+    }
+  }
+}
+
+async function syncMyProfileAcrossChats(force = false) {
+  const uid = getMyUid();
+  if (!uid) return;
+  const chats = getBridge().getChats?.() || [];
+  if (chats.length === 0) return;
+
+  const friendCode = getMyFriendCodeFromDom();
+  if (friendCode && friendCode !== v6State.myProfile.friendCode) {
+    v6State.myProfile = saveLocalMyProfile({ ...v6State.myProfile, friendCode });
+  }
+
+  const payload = {
+    mainName: getMyName(),
+    subName: getMySubName(),
+    avatarUrl: getMyAvatarUrl(),
+    bio: String(v6State.myProfile?.bio || ''),
+    bannerColor: String(v6State.myProfile?.bannerColor || '#5865F2'),
+    friendCode: friendCode || v6State.myProfile?.friendCode || ''
+  };
+
+  const hash = JSON.stringify({ payload, custom: v6State.customStatus, count: chats.length });
+  if (!force && hash === v6State.lastProfileSyncHash) return;
+  v6State.lastProfileSyncHash = hash;
+
+  await syncMyProfileToChats(chats.map((c) => c.id), uid, payload, v6State.customStatus);
 }
 
 function getActiveChatObj() {
@@ -396,8 +618,8 @@ function updateComposerReadOnlyState() {
   }
   if (input && !v6State.editingMsg) {
     input.placeholder = activeCh.id === 'general'
-      ? 'メッセージを入力...（# で大文字・@メンション）'
-      : `#${activeCh.name} にメッセージを入力...`;
+      ? 'メッセージを送信'
+      : `#${activeCh.name} へメッセージを送信`;
   }
 }
 
@@ -489,20 +711,43 @@ function renderMessagesList() {
   }
 
   let deckOrdinal = 0;
+  let prevMsg = null;
 
   v6State.messages.forEach((msg) => {
     const isMe = Boolean(myUid && msg.senderId === myUid && !msg.isBot);
     const isMentioned = !isMe && !msg.deleted && isMessageMentioningMe(msg);
+    const prof = msg.isBot
+      ? { uid: '', mainName: msg.senderName || 'StudyLoop 自習室', subName: '', avatarUrl: '' }
+      : resolveUserProfile(msg.senderId, {
+          fallbackName: msg.senderName,
+          fallbackAvatar: msg.senderAvatar,
+          fallbackSubName: msg.senderSubName
+        });
+
+    const isGrouped = Boolean(
+      prevMsg
+      && !msg.isBot
+      && !prevMsg.isBot
+      && !msg.replyTo
+      && !msg.pinned
+      && !msg.deleted
+      && !prevMsg.deleted
+      && !v6State.selectShareMode
+      && prevMsg.senderId
+      && prevMsg.senderId === msg.senderId
+      && Math.abs((msg.createdAtMs || 0) - (prevMsg.createdAtMs || 0)) < 4 * 60 * 1000
+    );
 
     const row = document.createElement('div');
-    row.className = 'v6-msg-row'
+    row.className = 'v6-msg-row v6-discord-row'
       + (isMe ? ' is-me' : '')
       + (msg.isBot ? ' is-bot' : '')
       + (isMentioned ? ' is-mentioned' : '')
-      + (msg.pinned && !msg.deleted ? ' is-pinned' : '');
+      + (msg.pinned && !msg.deleted ? ' is-pinned' : '')
+      + (isGrouped ? ' is-grouped' : '');
     row.dataset.msgId = msg.id;
 
-    // Reply quote header
+    // Reply quote header above avatar + content
     if (msg.replyTo && !msg.deleted) {
       const replyDiv = document.createElement('button');
       replyDiv.type = 'button';
@@ -512,39 +757,6 @@ function renderMessagesList() {
       replyDiv.addEventListener('click', () => scrollToMessage(msg.replyTo.id));
       row.appendChild(replyDiv);
     }
-
-    // Sender & meta row
-    const meta = document.createElement('div');
-    meta.className = 'v6-msg-meta';
-    const nameSpan = document.createElement('span');
-    nameSpan.className = 'v6-msg-sender';
-    nameSpan.textContent = msg.isBot ? (msg.senderName || 'StudyLoop 自習室') : msg.senderName;
-    meta.appendChild(nameSpan);
-
-    if (msg.isBot) {
-      const botTag = document.createElement('span');
-      botTag.className = 'v6-bot-badge';
-      botTag.textContent = msg.botLabel || 'BOT';
-      meta.appendChild(botTag);
-    }
-    if (msg.pinned && !msg.deleted) {
-      const pinTag = document.createElement('span');
-      pinTag.className = 'v6-pin-tag';
-      pinTag.textContent = '📌 ピン留め';
-      meta.appendChild(pinTag);
-    }
-    const timeSpan = document.createElement('span');
-    timeSpan.className = 'v6-msg-time';
-    timeSpan.textContent = formatMsgTime(msg.createdAtMs) + (msg.editedAtMs && !msg.deleted ? ' (編集済み)' : '');
-    meta.appendChild(timeSpan);
-    row.appendChild(meta);
-
-    // Bubble body
-    const bubbleWrap = document.createElement('div');
-    bubbleWrap.className = 'v6-msg-bubble-wrap';
-
-    const bubble = document.createElement('div');
-    bubble.className = 'v6-msg-bubble';
 
     const gifUrl = !msg.deleted ? extractGifUrlFromText(msg.text) : '';
     const isDeckMsg = !msg.deleted && (msg.type === 'deck' || Boolean(msg.deck) || (Array.isArray(msg.decks) && msg.decks.length > 0));
@@ -568,6 +780,93 @@ function renderMessagesList() {
       });
       row.appendChild(selPill);
     }
+
+    // Discord 2-column line: [Avatar gutter] [Main column]
+    const mainGrid = document.createElement('div');
+    mainGrid.className = 'v6-discord-grid';
+
+    const avatarCol = document.createElement('div');
+    avatarCol.className = 'v6-avatar-col';
+    if (isGrouped) {
+      const miniTime = document.createElement('span');
+      miniTime.className = 'v6-grouped-time';
+      miniTime.textContent = formatMsgTime(msg.createdAtMs).slice(-5);
+      avatarCol.appendChild(miniTime);
+    } else {
+      const avBtn = createAvatarButton({
+        uid: msg.senderId,
+        name: prof.mainName,
+        avatarUrl: prof.avatarUrl,
+        extraClass: 'v6-msg-avatar',
+        isBot: msg.isBot,
+        onClick: () => openUserProfile(msg.senderId, {
+          fallbackName: prof.mainName,
+          fallbackAvatar: prof.avatarUrl,
+          fallbackSubName: prof.subName
+        })
+      });
+      avatarCol.appendChild(avBtn);
+    }
+    mainGrid.appendChild(avatarCol);
+
+    const contentCol = document.createElement('div');
+    contentCol.className = 'v6-content-col';
+
+    // Header (Main Name + Sub Name + Badges + Time) shown on non-grouped messages
+    if (!isGrouped) {
+      const meta = document.createElement('div');
+      meta.className = 'v6-msg-meta';
+
+      const nameBtn = document.createElement('button');
+      nameBtn.type = 'button';
+      nameBtn.className = 'v6-msg-sender-btn';
+      nameBtn.textContent = prof.mainName;
+      if (!msg.isBot && msg.senderId) {
+        nameBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          openUserProfile(msg.senderId, {
+            fallbackName: prof.mainName,
+            fallbackAvatar: prof.avatarUrl,
+            fallbackSubName: prof.subName
+          });
+        });
+      } else {
+        nameBtn.disabled = true;
+      }
+      meta.appendChild(nameBtn);
+
+      if (!msg.isBot && prof.subName) {
+        const subSpan = document.createElement('span');
+        subSpan.className = 'v6-msg-subname';
+        subSpan.textContent = prof.subName;
+        meta.appendChild(subSpan);
+      }
+
+      if (msg.isBot) {
+        const botTag = document.createElement('span');
+        botTag.className = 'v6-bot-badge';
+        botTag.textContent = msg.botLabel || 'BOT';
+        meta.appendChild(botTag);
+      }
+      if (msg.pinned && !msg.deleted) {
+        const pinTag = document.createElement('span');
+        pinTag.className = 'v6-pin-tag';
+        pinTag.textContent = '📌 ピン留め';
+        meta.appendChild(pinTag);
+      }
+      const timeSpan = document.createElement('span');
+      timeSpan.className = 'v6-msg-time';
+      timeSpan.textContent = formatMsgTime(msg.createdAtMs) + (msg.editedAtMs && !msg.deleted ? ' (編集済み)' : '');
+      meta.appendChild(timeSpan);
+      contentCol.appendChild(meta);
+    }
+
+    // Bubble / Content body
+    const bubbleWrap = document.createElement('div');
+    bubbleWrap.className = 'v6-msg-bubble-wrap';
+
+    const bubble = document.createElement('div');
+    bubble.className = 'v6-msg-bubble';
 
     if (msg.deleted) {
       bubble.classList.add('is-deleted');
@@ -709,6 +1008,12 @@ function renderMessagesList() {
       const txtBox = document.createElement('div');
       txtBox.className = 'v6-msg-rich-text';
       txtBox.innerHTML = renderFormattedMessageText(msg.text, chat);
+      if (isGrouped && msg.editedAtMs && !msg.deleted) {
+        const ed = document.createElement('span');
+        ed.className = 'v6-inline-edited';
+        ed.textContent = ' (編集済み)';
+        txtBox.appendChild(ed);
+      }
       bubble.appendChild(txtBox);
     }
 
@@ -721,7 +1026,7 @@ function renderMessagesList() {
         const readBtn = document.createElement('button');
         readBtn.type = 'button';
         readBtn.className = 'v6-read-receipt-btn';
-        readBtn.textContent = chat?.type === 'group' ? `既読 ${readers.length}` : '既読';
+        readBtn.textContent = chat?.type === 'group' ? `✓ 既読 ${readers.length}` : '✓ 既読';
         readBtn.title = `既読: ${readers.map((r) => r.name).join('・')}`;
         readBtn.addEventListener('click', (e) => {
           e.stopPropagation();
@@ -749,7 +1054,7 @@ function renderMessagesList() {
       });
     }
 
-    row.appendChild(bubbleWrap);
+    contentCol.appendChild(bubbleWrap);
 
     // Reactions row
     const reactionKeys = Object.keys(msg.reactions || {});
@@ -769,7 +1074,7 @@ function renderMessagesList() {
         });
         rxRow.appendChild(pill);
       });
-      row.appendChild(rxRow);
+      contentCol.appendChild(rxRow);
     }
 
     // Thread badge
@@ -779,10 +1084,13 @@ function renderMessagesList() {
       thBtn.className = 'v6-thread-badge-btn';
       thBtn.textContent = `🧵 ${msg.threadCount}件の返信を表示`;
       thBtn.addEventListener('click', () => openThreadModal(msg));
-      row.appendChild(thBtn);
+      contentCol.appendChild(thBtn);
     }
 
+    mainGrid.appendChild(contentCol);
+    row.appendChild(mainGrid);
     listEl.appendChild(row);
+    prevMsg = msg;
   });
 
   if (wasNearBottom) {
@@ -1143,6 +1451,8 @@ async function handleV6ComposerSend() {
       channelName: activeCh.name,
       senderId: uid,
       senderName,
+      senderSubName: getMySubName(),
+      senderAvatar: getMyAvatarUrl(),
       text: txt,
       replyTo: replyPayload,
       mentions
@@ -1390,13 +1700,53 @@ function renderThreadMessages() {
 
   v6State.threadMessages.forEach((tm) => {
     const isMe = Boolean(myUid && tm.senderId === myUid);
+    const prof = resolveUserProfile(tm.senderId, {
+      fallbackName: tm.senderName,
+      fallbackAvatar: tm.senderAvatar,
+      fallbackSubName: tm.senderSubName
+    });
     const item = document.createElement('div');
-    item.className = 'v6-thread-item' + (isMe ? ' is-me' : '');
+    item.className = 'v6-thread-item v6-discord-row' + (isMe ? ' is-me' : '');
+
+    const grid = document.createElement('div');
+    grid.className = 'v6-discord-grid';
+
+    const avCol = document.createElement('div');
+    avCol.className = 'v6-avatar-col';
+    avCol.appendChild(createAvatarButton({
+      uid: tm.senderId,
+      name: prof.mainName,
+      avatarUrl: prof.avatarUrl,
+      extraClass: 'v6-msg-avatar',
+      onClick: () => openUserProfile(tm.senderId, { fallbackName: prof.mainName, fallbackAvatar: prof.avatarUrl, fallbackSubName: prof.subName })
+    }));
+    grid.appendChild(avCol);
+
+    const col = document.createElement('div');
+    col.className = 'v6-content-col';
 
     const head = document.createElement('div');
     head.className = 'v6-msg-meta';
-    head.innerHTML = `<span class="v6-msg-sender">${escapeHtml(tm.senderName)}</span><span class="v6-msg-time">${escapeHtml(formatMsgTime(tm.createdAtMs))}</span>`;
-    item.appendChild(head);
+    const nb = document.createElement('button');
+    nb.type = 'button';
+    nb.className = 'v6-msg-sender-btn';
+    nb.textContent = prof.mainName;
+    nb.addEventListener('click', (e) => {
+      e.stopPropagation();
+      openUserProfile(tm.senderId, { fallbackName: prof.mainName, fallbackAvatar: prof.avatarUrl, fallbackSubName: prof.subName });
+    });
+    head.appendChild(nb);
+    if (prof.subName) {
+      const ss = document.createElement('span');
+      ss.className = 'v6-msg-subname';
+      ss.textContent = prof.subName;
+      head.appendChild(ss);
+    }
+    const ts = document.createElement('span');
+    ts.className = 'v6-msg-time';
+    ts.textContent = formatMsgTime(tm.createdAtMs);
+    head.appendChild(ts);
+    col.appendChild(head);
 
     const body = document.createElement('div');
     body.className = 'v6-msg-bubble' + (tm.deleted ? ' is-deleted' : '');
@@ -1405,7 +1755,9 @@ function renderThreadMessages() {
     } else {
       body.innerHTML = renderFormattedMessageText(tm.text, chat);
     }
-    item.appendChild(body);
+    col.appendChild(body);
+    grid.appendChild(col);
+    item.appendChild(grid);
 
     if (!tm.deleted) {
       item.classList.add('v6-pressable');
@@ -1460,6 +1812,8 @@ async function handleSendThreadMessage() {
       parentMsgId: v6State.threadParentMsg.id,
       senderId: uid,
       senderName: getMyName(),
+      senderSubName: getMySubName(),
+      senderAvatar: getMyAvatarUrl(),
       text: txt
     });
   } catch (err) {
@@ -1551,6 +1905,9 @@ async function broadcastMyPresence(force = false, online = true) {
   const act = online ? detectCurrentActivity() : { activityType: 'offline', activityText: '' };
   const payload = {
     name: getMyName(),
+    subName: getMySubName(),
+    avatarUrl: getMyAvatarUrl(),
+    friendCode: getMyFriendCodeFromDom(),
     activityType: act.activityType,
     activityText: act.activityText,
     customEmoji: v6State.customStatus.emoji || '',
@@ -1584,11 +1941,17 @@ function renderPresenceBar() {
   bar.classList.remove('hidden');
   bar.innerHTML = '';
   active.forEach((p) => {
-    const chip = document.createElement('span');
+    const prof = resolveUserProfile(p.uid, { fallbackName: p.name, fallbackAvatar: p.avatarUrl, fallbackSubName: p.subName });
+    const chip = document.createElement('button');
+    chip.type = 'button';
     chip.className = `v6-presence-chip type-${p.activityType || 'online'}`;
     const custom = (p.customEmoji || p.customText) ? ` ・ ${p.customEmoji}${p.customText}` : '';
-    const actTxt = p.activityText || '🟢 オンライン';
-    chip.innerHTML = `<span class="v6-p-dot"></span><strong>${escapeHtml(p.name)}</strong><span class="v6-p-act">${escapeHtml(actTxt + custom)}</span>`;
+    const actTxt = p.activityText || 'オンライン';
+    const avHtml = prof.avatarUrl
+      ? `<span class="v6-p-av has-img"><img src="${escapeHtml(prof.avatarUrl)}" alt=""></span>`
+      : `<span class="v6-p-av" style="background:${escapeHtml(pickAvatarBgColor(p.uid || prof.mainName))}">${escapeHtml(prof.mainName.charAt(0) || '?')}</span>`;
+    chip.innerHTML = `${avHtml}<span class="v6-p-dot"></span><strong>${escapeHtml(prof.mainName)}</strong><span class="v6-p-act">${escapeHtml(actTxt + custom)}</span>`;
+    chip.addEventListener('click', () => openUserProfile(p.uid, { fallbackName: prof.mainName, fallbackAvatar: prof.avatarUrl, fallbackSubName: prof.subName }));
     bar.appendChild(chip);
   });
 }
@@ -1729,6 +2092,92 @@ function setupPomodoroAutoLogObserver() {
 }
 
 /* ==================== In-App Study Voice Room (WebRTC) + TTS Reading Bot ==================== */
+function renderVcStrip() {
+  const strip = $('v6-vc-strip');
+  if (!strip) return;
+
+  const chatId = v6State.activeChatId;
+  if (!chatId) {
+    strip.classList.add('hidden');
+    return;
+  }
+  strip.classList.remove('hidden');
+
+  const joinedHere = Boolean(v6State.voiceActive && v6State.voiceChatId === chatId);
+  const members = joinedHere && v6State.voiceParticipants.length > 0
+    ? v6State.voiceParticipants
+    : v6State.roomVoiceMembers;
+  const count = members.length;
+
+  strip.className = 'v6-vc-strip' + (count > 0 ? ' is-live' : '') + (joinedHere ? ' is-joined' : '');
+  strip.innerHTML = '';
+
+  // Left: Discord-style VC icon & status
+  const left = document.createElement('div');
+  left.className = 'v6-vc-strip-left';
+  left.innerHTML = count > 0
+    ? `<span class="v6-vc-live-dot"></span><span class="v6-vc-label">🔊 ボイス</span><span class="v6-vc-count-pill">${count}人通話中</span>`
+    : `<span class="v6-vc-label">🔊 ボイスチャンネル</span><span class="v6-vc-idle-txt">待機中</span>`;
+  strip.appendChild(left);
+
+  // Center: Participant avatar chips (clickable -> profile!)
+  if (count > 0) {
+    const memRow = document.createElement('div');
+    memRow.className = 'v6-vc-strip-members';
+    members.forEach((m) => {
+      const prof = resolveUserProfile(m.uid, { fallbackName: m.name, fallbackAvatar: m.avatarUrl, fallbackSubName: m.subName });
+      const chip = document.createElement('button');
+      chip.type = 'button';
+      chip.className = 'v6-vc-mem-pill'
+        + (m.speaking && !m.muted ? ' speaking' : '')
+        + (m.muted ? ' muted' : '');
+      const avHtml = prof.avatarUrl
+        ? `<span class="v6-vc-mem-av has-img"><img src="${escapeHtml(prof.avatarUrl)}" alt=""></span>`
+        : `<span class="v6-vc-mem-av" style="background:${escapeHtml(pickAvatarBgColor(m.uid || prof.mainName))}">${escapeHtml(prof.mainName.charAt(0) || '?')}</span>`;
+      const stateIc = m.listenOnly ? '🎧' : (m.muted ? '🔇' : '');
+      chip.innerHTML = `${avHtml}<span class="v6-vc-mem-name">${escapeHtml(prof.mainName)}</span>${stateIc ? `<span class="v6-vc-mem-st">${stateIc}</span>` : ''}`;
+      chip.addEventListener('click', () => openUserProfile(m.uid, { fallbackName: prof.mainName, fallbackAvatar: prof.avatarUrl, fallbackSubName: prof.subName }));
+      memRow.appendChild(chip);
+    });
+    strip.appendChild(memRow);
+  }
+
+  // Right: Instant Join OR In-Room Mute/TTS/Leave controls
+  const right = document.createElement('div');
+  right.className = 'v6-vc-strip-actions';
+  if (joinedHere) {
+    const muteBtn = document.createElement('button');
+    muteBtn.type = 'button';
+    muteBtn.className = 'mini-link-btn v6-vc-act-btn' + (v6State.voiceMuted || v6State.voiceListenOnly ? ' is-muted' : '');
+    muteBtn.textContent = v6State.voiceListenOnly ? '🎧 聞き専' : (v6State.voiceMuted ? '🔇 ミュート' : '🎤 ON');
+    muteBtn.addEventListener('click', toggleVoiceMute);
+
+    const ttsBtn = document.createElement('button');
+    ttsBtn.type = 'button';
+    ttsBtn.className = 'mini-link-btn v6-vc-act-btn' + (v6State.tts.enabled ? ' is-active' : '');
+    ttsBtn.textContent = v6State.tts.enabled ? '🔊 読上ON' : '🔈 読上';
+    ttsBtn.addEventListener('click', () => $('btn-v6-vb-tts')?.click());
+
+    const leaveBtn = document.createElement('button');
+    leaveBtn.type = 'button';
+    leaveBtn.className = 'mini-link-btn danger-link v6-vc-act-btn';
+    leaveBtn.textContent = '退出';
+    leaveBtn.addEventListener('click', leaveInAppVoiceRoom);
+
+    right.appendChild(muteBtn);
+    right.appendChild(ttsBtn);
+    right.appendChild(leaveBtn);
+  } else {
+    const joinBtn = document.createElement('button');
+    joinBtn.type = 'button';
+    joinBtn.className = 'solid-action-btn v6-vc-join-btn' + (count > 0 ? ' is-live' : '');
+    joinBtn.textContent = count > 0 ? '🎙 通話に参加' : '🎙 参加';
+    joinBtn.addEventListener('click', openVoiceJoinModal);
+    right.appendChild(joinBtn);
+  }
+  strip.appendChild(right);
+}
+
 function updateVoiceTopButton() {
   const btn = $('btn-v6-voice-join');
   const badge = $('v6-voice-count');
@@ -1741,6 +2190,8 @@ function updateVoiceTopButton() {
     const joinedHere = v6State.voiceActive && v6State.voiceChatId === v6State.activeChatId;
     btn.classList.toggle('is-live', count > 0 || joinedHere);
   }
+  renderVcStrip();
+  renderVoiceBar();
 }
 
 function openVoiceJoinModal() {
@@ -1806,6 +2257,8 @@ async function joinInAppVoiceRoom({ listenOnly = false } = {}) {
   try {
     await joinVoicePresence(chat.id, uid, {
       name: getMyName(),
+      subName: getMySubName(),
+      avatarUrl: getMyAvatarUrl(),
       muted: v6State.voiceMuted,
       listenOnly,
       speaking: false
@@ -1851,7 +2304,8 @@ async function joinInAppVoiceRoom({ listenOnly = false } = {}) {
     if (v6State.voiceActive) {
       updateVoicePresence(v6State.voiceChatId, uid, {
         muted: v6State.voiceMuted,
-        listenOnly: v6State.voiceListenOnly
+        listenOnly: v6State.voiceListenOnly,
+        _heartbeat: true
       });
     }
   }, 40000);
@@ -2074,24 +2528,37 @@ async function leaveInAppVoiceRoom() {
 function renderVoiceBar() {
   const bar = $('v6-voice-bar');
   if (!bar) return;
-  bar.classList.toggle('hidden', !v6State.voiceActive);
-  document.body.classList.toggle('v6-has-voice-bar', v6State.voiceActive);
-  if (!v6State.voiceActive) return;
+  const socialOpen = Boolean($('social-modal') && !$('social-modal').classList.contains('hidden'));
+  const roomOpen = Boolean($('social-room-panel') && !$('social-room-panel').classList.contains('hidden'));
+  const filesOpen = Boolean($('v5-files-panel') && !$('v5-files-panel').classList.contains('hidden'));
+  const viewingSameVcRoom = v6State.voiceActive && socialOpen && roomOpen && !filesOpen && v6State.activeChatId === v6State.voiceChatId;
+
+  const showFloating = v6State.voiceActive && !viewingSameVcRoom;
+  bar.classList.toggle('hidden', !showFloating);
+  document.body.classList.toggle('v6-has-voice-bar', showFloating);
+  renderVcStrip();
+  if (!showFloating) return;
 
   if ($('v6-vb-room')) {
-    $('v6-vb-room').textContent = `🎙 ${v6State.voiceChatTitle} (${v6State.voiceParticipants.length}人)`;
+    $('v6-vb-room').textContent = `🔊 ${v6State.voiceChatTitle} (${v6State.voiceParticipants.length}人)`;
   }
 
   const memWrap = $('v6-vb-members');
   if (memWrap) {
     memWrap.innerHTML = '';
     v6State.voiceParticipants.forEach((p) => {
-      const chip = document.createElement('span');
+      const prof = resolveUserProfile(p.uid, { fallbackName: p.name, fallbackAvatar: p.avatarUrl, fallbackSubName: p.subName });
+      const chip = document.createElement('button');
+      chip.type = 'button';
       chip.className = 'v6-vb-member'
         + (p.speaking && !p.muted ? ' speaking' : '')
         + (p.muted ? ' muted' : '');
+      const avHtml = prof.avatarUrl
+        ? `<span class="v6-vc-mem-av has-img"><img src="${escapeHtml(prof.avatarUrl)}" alt=""></span>`
+        : `<span class="v6-vc-mem-av" style="background:${escapeHtml(pickAvatarBgColor(p.uid || prof.mainName))}">${escapeHtml(prof.mainName.charAt(0) || '?')}</span>`;
       const icon = p.listenOnly ? '🎧' : (p.muted ? '🔇' : '🎙');
-      chip.textContent = `${icon} ${p.name}`;
+      chip.innerHTML = `${avHtml}<span>${escapeHtml(prof.mainName)}</span><span>${icon}</span>`;
+      chip.addEventListener('click', () => openUserProfile(p.uid, { fallbackName: prof.mainName, fallbackAvatar: prof.avatarUrl, fallbackSubName: prof.subName }));
       memWrap.appendChild(chip);
     });
   }
@@ -2622,8 +3089,321 @@ async function handleConfirmSendToShared() {
   }
 }
 
+
+/* ==================== v6.3.0 Discord User Profile Card & My Profile Editor ==================== */
+function openUserProfile(uid, fallback = {}) {
+  const modal = $('v6-profile-modal');
+  if (!modal) return;
+  const cleanUid = String(uid || '').trim();
+  const myUid = getMyUid();
+  const isMe = Boolean(cleanUid && cleanUid === myUid);
+  const prof = resolveUserProfile(cleanUid, fallback);
+
+  const bannerEl = $('v6-prof-banner');
+  if (bannerEl) bannerEl.style.background = prof.bannerColor || '#5865F2';
+
+  const avEl = $('v6-prof-avatar');
+  if (avEl) {
+    avEl.innerHTML = '';
+    if (prof.avatarUrl) {
+      avEl.classList.add('has-img');
+      avEl.style.background = '';
+      const img = document.createElement('img');
+      img.src = prof.avatarUrl;
+      img.alt = prof.mainName;
+      avEl.appendChild(img);
+    } else {
+      avEl.classList.remove('has-img');
+      avEl.style.background = pickAvatarBgColor(cleanUid || prof.mainName);
+      avEl.textContent = prof.mainName.charAt(0).toUpperCase() || '?';
+    }
+  }
+
+  const dotEl = $('v6-prof-status-dot');
+  if (dotEl) {
+    dotEl.className = `v6-prof-status-dot st-${prof.activityType || (prof.online ? 'online' : 'offline')}`;
+  }
+
+  if ($('v6-prof-main-name')) $('v6-prof-main-name').textContent = prof.mainName;
+  const subEl = $('v6-prof-sub-name');
+  if (subEl) {
+    subEl.textContent = prof.subName || '';
+    subEl.classList.toggle('hidden', !prof.subName);
+  }
+
+  const actWrap = $('v6-prof-activity');
+  if (actWrap) {
+    const parts = [];
+    if (prof.activityText) parts.push(prof.activityText);
+    if (prof.customEmoji || prof.customText) parts.push(`${prof.customEmoji} ${prof.customText}`.trim());
+    actWrap.textContent = parts.join(' ・ ') || 'オフライン';
+  }
+
+  const bioEl = $('v6-prof-bio');
+  if (bioEl) {
+    bioEl.textContent = prof.bio || '';
+    bioEl.classList.toggle('hidden', !prof.bio);
+  }
+
+  const codeRow = $('v6-prof-code-row');
+  const codeVal = $('v6-prof-code-val');
+  const copyCodeBtn = $('btn-v6-prof-copy-code');
+  if (codeRow && codeVal) {
+    if (prof.friendCode) {
+      codeRow.classList.remove('hidden');
+      codeVal.textContent = prof.friendCode;
+      if (copyCodeBtn) {
+        copyCodeBtn.onclick = async () => {
+          try {
+            await navigator.clipboard.writeText(prof.friendCode);
+            showToast(`ID「${prof.friendCode}」をコピーしました`);
+          } catch (_) {
+            showToast(`ID: ${prof.friendCode}`);
+          }
+        };
+      }
+    } else {
+      codeRow.classList.add('hidden');
+    }
+  }
+
+  const actionsEl = $('v6-prof-actions');
+  if (actionsEl) {
+    actionsEl.innerHTML = '';
+    if (isMe) {
+      const editBtn = document.createElement('button');
+      editBtn.type = 'button';
+      editBtn.className = 'solid-action-btn primary';
+      editBtn.textContent = '✏️ プロフィール・アイコンを編集';
+      editBtn.addEventListener('click', () => {
+        modal.classList.add('hidden');
+        openMyProfileModal();
+      });
+
+      const statusBtn = document.createElement('button');
+      statusBtn.type = 'button';
+      statusBtn.className = 'solid-action-btn';
+      statusBtn.textContent = '🟢 カスタムステータスを変更';
+      statusBtn.addEventListener('click', () => {
+        modal.classList.add('hidden');
+        openCustomStatusModal();
+      });
+
+      actionsEl.appendChild(editBtn);
+      actionsEl.appendChild(statusBtn);
+    } else {
+      const existingDm = getBridge().findDmWithUser?.(cleanUid) || null;
+      if (existingDm) {
+        const dmBtn = document.createElement('button');
+        dmBtn.type = 'button';
+        dmBtn.className = 'solid-action-btn primary';
+        dmBtn.textContent = '💬 DM（個人チャット）を開く';
+        dmBtn.addEventListener('click', () => {
+          modal.classList.add('hidden');
+          getBridge().openDmWithUser?.(cleanUid);
+        });
+        actionsEl.appendChild(dmBtn);
+      } else {
+        const reqBtn = document.createElement('button');
+        reqBtn.type = 'button';
+        reqBtn.className = 'solid-action-btn primary';
+        if (prof.friendCode) {
+          reqBtn.textContent = '🤝 フレンド申請を送る';
+          reqBtn.addEventListener('click', () => {
+            const ok = getBridge().sendFriendRequestByCode?.(prof.friendCode);
+            modal.classList.add('hidden');
+            if (ok) {
+              showToast(`🤝 ${prof.mainName} (${prof.friendCode}) にフレンド申請を送りました！`);
+            } else {
+              showToast(`ID「${prof.friendCode}」をコピーしてフレンドタブから申請してください`);
+            }
+          });
+        } else {
+          reqBtn.textContent = '🤝 フレンド交換（ID未連携）';
+          reqBtn.addEventListener('click', () => {
+            showToast('相手が一度アップデート後のアプリを開くとフレンドIDが自動連携されます');
+          });
+        }
+        actionsEl.appendChild(reqBtn);
+      }
+
+      if (v6State.activeChatId) {
+        const mentionBtn = document.createElement('button');
+        mentionBtn.type = 'button';
+        mentionBtn.className = 'solid-action-btn';
+        mentionBtn.textContent = `@ ${prof.mainName} をメンション`;
+        mentionBtn.addEventListener('click', () => {
+          modal.classList.add('hidden');
+          insertComposerFormat(`@${prof.mainName} `, '', false);
+        });
+        actionsEl.appendChild(mentionBtn);
+      }
+    }
+  }
+
+  modal.classList.remove('hidden');
+}
+
+function renderMyProfileEditorPreview() {
+  const avEl = $('v6-mp-avatar-preview');
+  const bannerEl = $('v6-mp-banner-preview');
+  const mainName = ($('input-v6-mp-main')?.value || getMyName() || 'U').trim();
+  const avUrl = v6State.editingMyAvatarUrl;
+
+  if (bannerEl) bannerEl.style.background = v6State.editingMyBannerColor || '#5865F2';
+  if (avEl) {
+    avEl.innerHTML = '';
+    if (avUrl && isRemoteImageUrl(avUrl)) {
+      avEl.classList.add('has-img');
+      avEl.style.background = '';
+      const img = document.createElement('img');
+      img.src = avUrl;
+      img.alt = mainName;
+      avEl.appendChild(img);
+    } else {
+      avEl.classList.remove('has-img');
+      avEl.style.background = pickAvatarBgColor(getMyUid() || mainName);
+      avEl.textContent = mainName.charAt(0).toUpperCase() || 'U';
+    }
+  }
+  $('btn-v6-mp-avatar-del')?.classList.toggle('hidden', !avUrl);
+}
+
+function openMyProfileModal() {
+  const modal = $('v6-my-profile-modal');
+  if (!modal) return;
+  v6State.editingMyAvatarUrl = getMyAvatarUrl();
+  v6State.editingMyBannerColor = v6State.myProfile?.bannerColor || '#5865F2';
+
+  if ($('input-v6-mp-main')) $('input-v6-mp-main').value = getMyName();
+  if ($('input-v6-mp-sub')) $('input-v6-mp-sub').value = getMySubName();
+  if ($('input-v6-mp-bio')) $('input-v6-mp-bio').value = String(v6State.myProfile?.bio || '');
+
+  const colorWrap = $('v6-mp-banner-colors');
+  if (colorWrap) {
+    colorWrap.innerHTML = '';
+    PROFILE_BANNER_COLORS.forEach((col) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'v6-color-dot' + (col === v6State.editingMyBannerColor ? ' active' : '');
+      b.style.background = col;
+      b.setAttribute('aria-label', col);
+      b.addEventListener('click', () => {
+        v6State.editingMyBannerColor = col;
+        colorWrap.querySelectorAll('.v6-color-dot').forEach((x) => x.classList.remove('active'));
+        b.classList.add('active');
+        renderMyProfileEditorPreview();
+      });
+      colorWrap.appendChild(b);
+    });
+  }
+
+  renderMyProfileEditorPreview();
+  modal.classList.remove('hidden');
+}
+
+async function handleSaveMyProfile() {
+  const uid = getMyUid();
+  if (!uid) {
+    showToast('ログインしてください');
+    return;
+  }
+  const mainName = ($('input-v6-mp-main')?.value || '').trim();
+  const subName = ($('input-v6-mp-sub')?.value || '').trim();
+  const bio = ($('input-v6-mp-bio')?.value || '').trim();
+  if (!mainName) {
+    showToast('メインの名前を入力してください');
+    return;
+  }
+
+  const btn = $('btn-v6-mp-save');
+  if (btn) btn.disabled = true;
+  try {
+    const nextProf = await saveMyProfileToCloud(uid, {
+      mainName,
+      subName,
+      avatarUrl: v6State.editingMyAvatarUrl,
+      bio,
+      bannerColor: v6State.editingMyBannerColor,
+      friendCode: getMyFriendCodeFromDom()
+    });
+    v6State.myProfile = nextProf;
+    renderMyProfileBarUI();
+    await syncMyProfileAcrossChats(true);
+    await broadcastMyPresence(true, true);
+    renderMessagesList();
+    renderPresenceBar();
+    renderVcStrip();
+    $('v6-my-profile-modal')?.classList.add('hidden');
+    showToast('プロフィールを更新しました！');
+  } catch (err) {
+    await showAlert('保存エラー', err?.message || 'プロフィールの保存に失敗しました');
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
 function initV6Discord() {
   renderMyStatusButton();
+  renderMyProfileBarUI();
+
+  // My Profile Bar & Editor bindings
+  $('v6-my-avatar-btn')?.addEventListener('click', openMyProfileModal);
+  $('btn-v6-edit-profile')?.addEventListener('click', openMyProfileModal);
+  $('btn-v6-mp-close')?.addEventListener('click', () => $('v6-my-profile-modal')?.classList.add('hidden'));
+  $('btn-v6-mp-cancel')?.addEventListener('click', () => $('v6-my-profile-modal')?.classList.add('hidden'));
+  $('v6-my-profile-modal')?.addEventListener('click', (e) => {
+    if (e.target === $('v6-my-profile-modal')) $('v6-my-profile-modal')?.classList.add('hidden');
+  });
+  $('input-v6-mp-main')?.addEventListener('input', renderMyProfileEditorPreview);
+  $('input-v6-mp-avatar')?.addEventListener('change', async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    showToast('アイコンをアップロード中...');
+    try {
+      const url = await uploadRawFileToCloudinary(file, { isGif: file.type === 'image/gif' });
+      v6State.editingMyAvatarUrl = url;
+      renderMyProfileEditorPreview();
+      showToast('アイコンを読み込みました（「保存する」で反映）');
+    } catch (err) {
+      await showAlert('アップロードエラー', err?.message || 'アイコンのアップロードに失敗しました');
+    }
+  });
+  $('btn-v6-mp-avatar-del')?.addEventListener('click', () => {
+    v6State.editingMyAvatarUrl = '';
+    renderMyProfileEditorPreview();
+  });
+  $('btn-v6-mp-save')?.addEventListener('click', handleSaveMyProfile);
+
+  // User Profile Card modal close
+  $('btn-v6-prof-close')?.addEventListener('click', () => $('v6-profile-modal')?.classList.add('hidden'));
+  $('v6-profile-modal')?.addEventListener('click', (e) => {
+    if (e.target === $('v6-profile-modal')) $('v6-profile-modal')?.classList.add('hidden');
+  });
+
+  // Observe #social-my-code so friendCode auto-syncs as soon as legacy social-view populates it
+  const myCodeEl = $('social-my-code');
+  if (myCodeEl) {
+    new MutationObserver(() => {
+      const code = getMyFriendCodeFromDom();
+      if (code && code !== v6State.myProfile.friendCode) {
+        v6State.myProfile = saveLocalMyProfile({ ...v6State.myProfile, friendCode: code });
+        if (getMyUid()) {
+          saveMyProfileToCloud(getMyUid(), v6State.myProfile);
+          syncMyProfileAcrossChats(true);
+        }
+      }
+    }).observe(myCodeEl, { childList: true, characterData: true, subtree: true });
+  }
+
+  // Keep floating voice bar visibility smartly synced when switching views/tabs
+  const vbVisMo = new MutationObserver(() => {
+    if (v6State.voiceActive) renderVoiceBar();
+  });
+  [$('social-modal'), $('social-room-panel'), $('v5-files-panel')].forEach((el) => {
+    if (el) vbVisMo.observe(el, { attributes: true, attributeFilter: ['class'] });
+  });
 
   // Capture-phase send interception so all messages support replies, mentions, edits, channels
   $('btn-chat-send')?.addEventListener('click', (e) => {
@@ -2911,7 +3691,10 @@ function initV6Discord() {
   });
   window.addEventListener('studyloop:chats-updated', () => {
     syncAutoLogChatDropdown();
+    syncMyProfileAcrossChats(false);
     broadcastMyPresence(false, true);
+    renderMessagesList();
+    renderVcStrip();
   });
 
   // Presence heartbeat & lifecycle
@@ -2948,14 +3731,27 @@ function initV6Discord() {
       v6State.unsubCustomStatus();
       v6State.unsubCustomStatus = null;
     }
+    if (v6State.unsubMyProfile) {
+      v6State.unsubMyProfile();
+      v6State.unsubMyProfile = null;
+    }
     if (user?.uid) {
       v6State.unsubCustomStatus = watchUserCustomStatus(user.uid, (st) => {
         v6State.customStatus = st;
         renderMyStatusButton();
+        syncMyProfileAcrossChats(false);
         broadcastMyPresence(true, true);
       });
+      v6State.unsubMyProfile = watchMyProfile(user.uid, (prof) => {
+        v6State.myProfile = prof;
+        renderMyProfileBarUI();
+        syncMyProfileAcrossChats(false);
+        renderMessagesList();
+      });
       setTimeout(() => {
+        renderMyProfileBarUI();
         syncAutoLogChatDropdown();
+        syncMyProfileAcrossChats(false);
         broadcastMyPresence(true, true);
       }, 900);
     } else {
@@ -2969,3 +3765,9 @@ if (document.readyState === 'loading') {
 } else {
   initV6Discord();
 }
+
+window.__studyloopV6 = {
+  openUserProfile,
+  openMyProfileModal,
+  renderVcStrip
+};

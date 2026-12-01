@@ -13,7 +13,8 @@ import {
   limit,
   where,
   serverTimestamp,
-  increment
+  increment,
+  deleteField
 } from 'https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js';
 import { db } from './firebase-sync.js';
 
@@ -212,6 +213,8 @@ function normalizeMessageDoc(d) {
     id: d.id,
     senderId: String(data.senderId || data.senderUid || data.fromUid || data.authorUid || data.authorId || data.userId || data.uid || ''),
     senderName: String(data.senderName || data.authorName || 'ユーザー'),
+    senderSubName: String(data.senderSubName || ''),
+    senderAvatar: String(data.senderAvatar || ''),
     text: String(data.text ?? data.body ?? ''),
     type: String(data.type || 'text'),
     deck: data.deck || data.deckData || data.sharedDeck || null,
@@ -316,6 +319,8 @@ export async function sendChannelMessage({
   channelName = '一般',
   senderId,
   senderName,
+  senderSubName = '',
+  senderAvatar = '',
   text = '',
   type = 'text',
   images = [],
@@ -339,6 +344,8 @@ export async function sendChannelMessage({
   const payload = {
     senderId: String(senderId || ''),
     senderName: String(senderName || 'ユーザー'),
+    senderSubName: String(senderSubName || '').trim().slice(0, 28),
+    senderAvatar: String(senderAvatar || '').trim(),
     text: cleanText,
     type: resolvedType,
     images: cleanImages,
@@ -462,6 +469,8 @@ export async function sendThreadMessage({
   parentMsgId,
   senderId,
   senderName,
+  senderSubName = '',
+  senderAvatar = '',
   text
 }) {
   const clean = String(text || '').trim();
@@ -470,6 +479,8 @@ export async function sendThreadMessage({
   const ref = await addDoc(colRef, {
     senderId: String(senderId || ''),
     senderName: String(senderName || 'ユーザー'),
+    senderSubName: String(senderSubName || '').trim().slice(0, 28),
+    senderAvatar: String(senderAvatar || '').trim(),
     text: clean,
     type: 'text',
     createdAt: serverTimestamp(),
@@ -552,6 +563,9 @@ export async function publishPresenceToChats(chatIds, uid, payload) {
       setDoc(doc(db, 'chats', cid, 'presence', uid), {
         uid,
         name: String(payload.name || 'ユーザー'),
+        subName: String(payload.subName || ''),
+        avatarUrl: String(payload.avatarUrl || ''),
+        friendCode: String(payload.friendCode || ''),
         activityType: String(payload.activityType || 'online'),
         activityText: String(payload.activityText || ''),
         customEmoji: String(payload.customEmoji || ''),
@@ -574,6 +588,9 @@ export function watchChatPresence(chatId, onUpdate) {
         list.push({
           uid: d.id,
           name: String(data.name || 'ユーザー'),
+          subName: String(data.subName || ''),
+          avatarUrl: String(data.avatarUrl || ''),
+          friendCode: String(data.friendCode || ''),
           activityType: String(data.activityType || 'online'),
           activityText: String(data.activityText || ''),
           customEmoji: String(data.customEmoji || ''),
@@ -589,33 +606,58 @@ export function watchChatPresence(chatId, onUpdate) {
 }
 
 /* ==================== In-App Study Voice Room (WebRTC Signaling) ==================== */
-export async function joinVoicePresence(chatId, uid, { name, muted = false, listenOnly = false, speaking = false }) {
+export async function joinVoicePresence(chatId, uid, { name, subName = '', avatarUrl = '', muted = false, listenOnly = false, speaking = false }) {
   if (!chatId || !uid) return;
+  const now = Date.now();
   await setDoc(doc(db, 'chats', chatId, 'voice', uid), {
     uid,
     name: String(name || 'ユーザー'),
+    subName: String(subName || ''),
+    avatarUrl: String(avatarUrl || ''),
     muted: Boolean(muted),
     listenOnly: Boolean(listenOnly),
     speaking: Boolean(speaking),
-    joinedAtMs: Date.now(),
-    updatedAtMs: Date.now()
+    joinedAtMs: now,
+    updatedAtMs: now
   });
+  try {
+    await updateDoc(doc(db, 'chats', chatId), {
+      [`activeVoice.${uid}`]: {
+        name: String(name || 'ユーザー'),
+        avatarUrl: String(avatarUrl || ''),
+        updatedAtMs: now
+      }
+    });
+  } catch (_) {}
 }
 
 export async function updateVoicePresence(chatId, uid, patch) {
   if (!chatId || !uid) return;
+  const now = Date.now();
   try {
     await updateDoc(doc(db, 'chats', chatId, 'voice', uid), {
       ...patch,
-      updatedAtMs: Date.now()
+      updatedAtMs: now
     });
   } catch (_) {}
+  if (patch && patch._heartbeat) {
+    try {
+      await updateDoc(doc(db, 'chats', chatId), {
+        [`activeVoice.${uid}.updatedAtMs`]: now
+      });
+    } catch (_) {}
+  }
 }
 
 export async function leaveVoicePresence(chatId, uid) {
   if (!chatId || !uid) return;
   try {
     await deleteDoc(doc(db, 'chats', chatId, 'voice', uid));
+  } catch (_) {}
+  try {
+    await updateDoc(doc(db, 'chats', chatId), {
+      [`activeVoice.${uid}`]: deleteField()
+    });
   } catch (_) {}
 }
 
@@ -629,11 +671,12 @@ export function watchVoiceParticipants(chatId, onUpdate, onError) {
       snap.forEach((d) => {
         const data = d.data() || {};
         const updated = Number(data.updatedAtMs || data.joinedAtMs || 0);
-        // Ignore stale entries older than 3 minutes
         if (updated && now - updated > 180000) return;
         list.push({
           uid: d.id,
           name: String(data.name || 'ユーザー'),
+          subName: String(data.subName || ''),
+          avatarUrl: String(data.avatarUrl || ''),
           muted: Boolean(data.muted),
           listenOnly: Boolean(data.listenOnly),
           speaking: Boolean(data.speaking),
@@ -735,4 +778,156 @@ export function watchChatReadReceipts(chatId, onUpdate) {
     },
     () => {}
   );
+}
+
+/* ==================== v6.3.0 User Profiles & Group Icons ==================== */
+export const PROFILE_BANNER_COLORS = [
+  '#5865F2',
+  '#2563EB',
+  '#0EA5E9',
+  '#10B981',
+  '#F59E0B',
+  '#EC4899',
+  '#8B5CF6',
+  '#334155'
+];
+
+const MY_PROFILE_LOCAL_KEY = 'studyloop_v6_my_profile_v1';
+
+export function pickAvatarBgColor(seed = '') {
+  const s = String(seed || 'user');
+  let h = 0;
+  for (let i = 0; i < s.length; i++) {
+    h = ((h << 5) - h + s.charCodeAt(i)) | 0;
+  }
+  return PROFILE_BANNER_COLORS[Math.abs(h) % PROFILE_BANNER_COLORS.length];
+}
+
+export function loadLocalMyProfile() {
+  try {
+    const raw = localStorage.getItem(MY_PROFILE_LOCAL_KEY);
+    if (raw) {
+      const p = JSON.parse(raw);
+      return {
+        mainName: String(p.mainName || '').trim().slice(0, 28),
+        subName: String(p.subName || '').trim().slice(0, 24),
+        avatarUrl: String(p.avatarUrl || '').trim(),
+        bio: String(p.bio || '').trim().slice(0, 120),
+        bannerColor: String(p.bannerColor || '#5865F2'),
+        friendCode: String(p.friendCode || '').trim()
+      };
+    }
+  } catch (_) {}
+  return {
+    mainName: '',
+    subName: '',
+    avatarUrl: '',
+    bio: '',
+    bannerColor: '#5865F2',
+    friendCode: ''
+  };
+}
+
+export function saveLocalMyProfile(profile) {
+  const clean = {
+    mainName: String(profile?.mainName || '').trim().slice(0, 28),
+    subName: String(profile?.subName || '').trim().slice(0, 24),
+    avatarUrl: String(profile?.avatarUrl || '').trim(),
+    bio: String(profile?.bio || '').trim().slice(0, 120),
+    bannerColor: String(profile?.bannerColor || '#5865F2'),
+    friendCode: String(profile?.friendCode || '').trim()
+  };
+  try {
+    localStorage.setItem(MY_PROFILE_LOCAL_KEY, JSON.stringify(clean));
+  } catch (_) {}
+  return clean;
+}
+
+export function watchMyProfile(uid, onUpdate) {
+  if (!uid) return () => {};
+  return onSnapshot(
+    doc(db, 'users', uid, 'sync', 'profile'),
+    (snap) => {
+      if (!snap.exists()) return;
+      const d = snap.data() || {};
+      const cur = loadLocalMyProfile();
+      const merged = saveLocalMyProfile({
+        mainName: d.mainName !== undefined ? d.mainName : cur.mainName,
+        subName: d.subName !== undefined ? d.subName : cur.subName,
+        avatarUrl: d.avatarUrl !== undefined ? d.avatarUrl : cur.avatarUrl,
+        bio: d.bio !== undefined ? d.bio : cur.bio,
+        bannerColor: d.bannerColor || cur.bannerColor || '#5865F2',
+        friendCode: d.friendCode || cur.friendCode || ''
+      });
+      if (typeof onUpdate === 'function') onUpdate(merged);
+    },
+    () => {}
+  );
+}
+
+export async function saveMyProfileToCloud(uid, profile) {
+  const clean = saveLocalMyProfile(profile);
+  if (!uid) return clean;
+  const now = Date.now();
+  try {
+    await setDoc(doc(db, 'users', uid, 'sync', 'profile'), {
+      ...clean,
+      updatedAtMs: now
+    }, { merge: true });
+  } catch (_) {}
+
+  // Best-effort sync to root users/{uid} doc so legacy friend lists & display names stay aligned
+  try {
+    const rootPatch = {
+      avatarUrl: clean.avatarUrl,
+      subName: clean.subName,
+      bio: clean.bio,
+      bannerColor: clean.bannerColor,
+      updatedAtMs: now
+    };
+    if (clean.mainName) {
+      rootPatch.displayName = clean.mainName;
+      rootPatch.name = clean.mainName;
+    }
+    await setDoc(doc(db, 'users', uid), rootPatch, { merge: true });
+  } catch (_) {}
+
+  return clean;
+}
+
+export async function syncMyProfileToChats(chatIds, uid, profile, customStatus = null) {
+  if (!uid || !Array.isArray(chatIds) || chatIds.length === 0) return;
+  const targets = Array.from(new Set(chatIds.filter(Boolean))).slice(0, 15);
+  const now = Date.now();
+  const memberProfileObj = {
+    mainName: String(profile?.mainName || 'ユーザー').slice(0, 28),
+    subName: String(profile?.subName || '').slice(0, 24),
+    avatarUrl: String(profile?.avatarUrl || ''),
+    bio: String(profile?.bio || '').slice(0, 120),
+    bannerColor: String(profile?.bannerColor || '#5865F2'),
+    friendCode: String(profile?.friendCode || ''),
+    customEmoji: String(customStatus?.emoji || ''),
+    customText: String(customStatus?.text || ''),
+    updatedAtMs: now
+  };
+
+  await Promise.allSettled(
+    targets.map((cid) => {
+      const patch = {
+        [`memberProfiles.${uid}`]: memberProfileObj
+      };
+      if (memberProfileObj.mainName) {
+        patch[`memberNames.${uid}`] = memberProfileObj.mainName;
+      }
+      return updateDoc(doc(db, 'chats', cid), patch);
+    })
+  );
+}
+
+export async function updateGroupAvatar(chatId, avatarUrl) {
+  if (!chatId) return;
+  await updateDoc(doc(db, 'chats', chatId), {
+    avatarUrl: String(avatarUrl || '').trim(),
+    updatedAt: serverTimestamp()
+  });
 }

@@ -2,9 +2,11 @@ import {
   collection,
   doc,
   setDoc,
+  updateDoc,
   query,
   where,
-  onSnapshot
+  onSnapshot,
+  serverTimestamp
 } from 'https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js';
 import { db, watchAuthState, getCurrentUser } from './firebase-sync.js';
 import { uploadRawFileToCloudinary, isRemoteImageUrl } from './cloudinary-service.js';
@@ -279,27 +281,43 @@ function renderDirectChatsList() {
     return;
   }
 
+  const now = Date.now();
+  const myUid = state.user?.uid || '';
   const frag = document.createDocumentFragment();
   state.chats.forEach((chat) => {
     const title = getChatDisplayTitle(chat);
     const isGroup = chat.type === 'group';
     const memberCount = Array.isArray(chat.members) ? chat.members.length : 0;
     const displayName = isGroup ? `${title} (${memberCount})` : title;
+    const otherUid = !isGroup ? (chat.members || []).find((m) => m !== myUid) : '';
+    const otherProf = otherUid && chat.memberProfiles ? chat.memberProfiles[otherUid] : null;
+    const avatarUrl = isGroup
+      ? String(chat.avatarUrl || '')
+      : String(otherProf?.avatarUrl || '');
     const avatarChar = isGroup ? (title.charAt(0) || 'G') : (title.charAt(0) || '💬');
     const unread = Number(state.unreadCountByChat.get(chat.id) || 0);
     const isActive = Boolean(state.activeChatId && state.activeChatId === chat.id);
     const timeText = formatChatListTime(chat.lastMessageAtMs || chat.sortTs);
     const previewText = formatChatPreviewLine(chat.lastMessageText);
 
+    // Count active (non-stale) VC members from parent chat summary
+    const vcMap = chat.activeVoice && typeof chat.activeVoice === 'object' ? chat.activeVoice : {};
+    const vcCount = Object.values(vcMap).filter((v) => v && now - Number(v.updatedAtMs || 0) < 180000).length;
+
     const row = document.createElement('button');
     row.type = 'button';
     row.className = 'v6-direct-chat-row'
       + (isActive ? ' is-active' : '')
-      + (unread > 0 ? ' has-unread' : '');
+      + (unread > 0 ? ' has-unread' : '')
+      + (vcCount > 0 ? ' has-live-vc' : '');
     row.dataset.chatId = chat.id;
 
+    const avatarInner = avatarUrl && isRemoteImageUrl(avatarUrl)
+      ? `<img src="${escapeHtml(avatarUrl)}" alt="" loading="lazy">`
+      : escapeHtml(avatarChar);
+
     row.innerHTML = `
-      <span class="v6-dc-avatar ${isGroup ? 'is-group' : 'is-dm'}">${escapeHtml(avatarChar)}</span>
+      <span class="v6-dc-avatar ${isGroup ? 'is-group' : 'is-dm'}${avatarUrl ? ' has-img' : ''}">${avatarInner}</span>
       <span class="v6-dc-main">
         <span class="v6-dc-top">
           <span class="v6-dc-title">${escapeHtml(displayName)}</span>
@@ -307,7 +325,10 @@ function renderDirectChatsList() {
         </span>
         <span class="v6-dc-bottom">
           <span class="v6-dc-preview">${escapeHtml(previewText)}</span>
-          ${unread > 0 ? `<span class="v6-dc-badge">${unread >= 25 ? '25+' : unread}</span>` : ''}
+          <span class="v6-dc-badges-right">
+            ${vcCount > 0 ? `<span class="v6-dc-vc-pill">🔊 ${vcCount}</span>` : ''}
+            ${unread > 0 ? `<span class="v6-dc-badge">${unread >= 25 ? '25+' : unread}</span>` : ''}
+          </span>
         </span>
       </span>
     `;
@@ -399,7 +420,9 @@ function getChatDisplayTitle(chat) {
   if (chat.type === 'group') return chat.title || 'グループチャット';
   const myUid = state.user?.uid || '';
   const names = chat.memberNames && typeof chat.memberNames === 'object' ? chat.memberNames : {};
+  const profiles = chat.memberProfiles && typeof chat.memberProfiles === 'object' ? chat.memberProfiles : {};
   const otherUid = (chat.members || []).find((m) => m !== myUid);
+  if (otherUid && profiles[otherUid]?.mainName) return String(profiles[otherUid].mainName);
   if (otherUid && names[otherUid]) return String(names[otherUid]);
   return chat.title || 'チャット';
 }
@@ -605,8 +628,11 @@ function startWatchingUserChats(uid, { isResync = false } = {}) {
           id: d.id,
           type: data.type || 'dm',
           title: String(data.title || ''),
+          avatarUrl: String(data.avatarUrl || ''),
           members: Array.isArray(data.members) ? data.members : [],
           memberNames: data.memberNames || {},
+          memberProfiles: data.memberProfiles && typeof data.memberProfiles === 'object' ? data.memberProfiles : {},
+          activeVoice: data.activeVoice && typeof data.activeVoice === 'object' ? data.activeVoice : {},
           lastMessageText: String(data.lastMessageText || ''),
           lastSenderId: String(data.lastSenderId || ''),
           lastSenderName: String(data.lastSenderName || ''),
@@ -712,6 +738,7 @@ function switchRoomTab(tab) {
   const talkEls = [
     $('social-messages-list'),
     $('v6-channel-bar'),
+    $('v6-vc-strip'),
     $('v6-presence-bar'),
     $('v6-channel-messages-list'),
     $('v6-channel-readonly-bar'),
@@ -1664,30 +1691,90 @@ function openRoomSettingsModal() {
 
   const activeChat = state.chats.find((c) => c.id === state.activeChatId) || resolveChatByDomTitle() || null;
   const titleText = activeChat ? getChatDisplayTitle(activeChat) : (($('social-room-title')?.textContent || 'チャット').trim());
+  const myUid = state.user?.uid || '';
 
-  let subText = '';
   let isGroup = false;
+  let roomAvatarUrl = '';
   if (activeChat) {
     isGroup = activeChat.type === 'group';
     if (isGroup) {
-      const names = activeChat.memberNames && typeof activeChat.memberNames === 'object' ? activeChat.memberNames : {};
-      const members = Array.isArray(activeChat.members) ? activeChat.members : [];
-      const memberStr = members.map((u) => names[u] || (u === state.user?.uid ? getMyDisplayName() : 'メンバー')).join('・');
-      subText = `${members.length}人: ${memberStr}`;
+      roomAvatarUrl = String(activeChat.avatarUrl || '');
+    } else {
+      const otherUid = (activeChat.members || []).find((u) => u !== myUid);
+      roomAvatarUrl = String(activeChat.memberProfiles?.[otherUid]?.avatarUrl || '');
     }
   } else {
-    const subEl = $('social-room-sub');
-    subText = (subEl && !subEl.classList.contains('hidden')) ? (subEl.textContent || '').trim() : '';
     const subbar = $('social-room-subbar');
     isGroup = Boolean(subbar && !subbar.classList.contains('hidden'));
   }
 
   if ($('v5-rs-title')) $('v5-rs-title').textContent = titleText || 'チャット';
-  const membersEl = $('v5-rs-members');
-  if (membersEl) {
-    membersEl.textContent = subText;
-    membersEl.classList.toggle('hidden', !subText);
+
+  // Render Room / Group Avatar preview
+  const avEl = $('v6-rs-avatar');
+  if (avEl) {
+    if (roomAvatarUrl && isRemoteImageUrl(roomAvatarUrl)) {
+      avEl.innerHTML = `<img src="${escapeHtml(roomAvatarUrl)}" alt="">`;
+      avEl.classList.add('has-img');
+    } else {
+      avEl.textContent = (titleText || 'G').charAt(0);
+      avEl.classList.remove('has-img');
+    }
   }
+
+  const groupAvTools = $('v6-rs-avatar-tools');
+  if (groupAvTools) groupAvTools.classList.toggle('hidden', !isGroup);
+  const delAvBtn = $('btn-v6-group-avatar-del');
+  if (delAvBtn) delAvBtn.classList.toggle('hidden', !isGroup || !roomAvatarUrl);
+
+  // Render clickable member list with avatars + Main/Sub names
+  const membersEl = $('v5-rs-members');
+  const memberListEl = $('v6-rs-member-list');
+  if (activeChat && Array.isArray(activeChat.members) && activeChat.members.length > 0 && memberListEl) {
+    if (membersEl) {
+      membersEl.textContent = `メンバー (${activeChat.members.length}人) — アイコンをタップしてプロフィール・フレンド交換`;
+      membersEl.classList.remove('hidden');
+    }
+    memberListEl.innerHTML = '';
+    memberListEl.classList.remove('hidden');
+
+    const names = activeChat.memberNames && typeof activeChat.memberNames === 'object' ? activeChat.memberNames : {};
+    const profiles = activeChat.memberProfiles && typeof activeChat.memberProfiles === 'object' ? activeChat.memberProfiles : {};
+
+    activeChat.members.forEach((uid) => {
+      const prof = profiles[uid] || {};
+      const mainName = String(prof.mainName || names[uid] || (uid === myUid ? getMyDisplayName() : 'メンバー'));
+      const subName = String(prof.subName || '');
+      const avUrl = String(prof.avatarUrl || '');
+
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'v6-rs-member-chip';
+      const avHtml = avUrl && isRemoteImageUrl(avUrl)
+        ? `<img src="${escapeHtml(avUrl)}" alt="">`
+        : escapeHtml(mainName.charAt(0) || '?');
+
+      btn.innerHTML = `
+        <span class="v6-rs-mem-av${avUrl ? ' has-img' : ''}">${avHtml}</span>
+        <span class="v6-rs-mem-info">
+          <span class="v6-rs-mem-main">${escapeHtml(mainName)}${uid === myUid ? ' (自分)' : ''}</span>
+          ${subName ? `<span class="v6-rs-mem-sub">${escapeHtml(subName)}</span>` : ''}
+        </span>
+      `;
+      btn.addEventListener('click', () => {
+        closeRoomSettingsModal();
+        window.__studyloopV6?.openUserProfile?.(uid, { fallbackName: mainName });
+      });
+      memberListEl.appendChild(btn);
+    });
+  } else {
+    if (memberListEl) {
+      memberListEl.innerHTML = '';
+      memberListEl.classList.add('hidden');
+    }
+    if (membersEl) membersEl.classList.add('hidden');
+  }
+
   $('v5-rs-group-section')?.classList.toggle('hidden', !isGroup);
   $('v5-rs-danger-section')?.classList.toggle('hidden', !isGroup);
 
@@ -2048,6 +2135,48 @@ function initV5Hub() {
   $('btn-v5-rs-notif')?.addEventListener('click', () => {
     closeRoomSettingsModal();
     $('btn-v5-notif-settings')?.click();
+  });
+
+  $('input-v6-group-avatar')?.addEventListener('change', async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file || !state.activeChatId) return;
+    showToast('グループアイコンをアップロード中...');
+    try {
+      const url = await uploadRawFileToCloudinary(file, { isGif: file.type === 'image/gif' });
+      await updateDoc(doc(db, 'chats', state.activeChatId), {
+        avatarUrl: url,
+        updatedAt: serverTimestamp()
+      });
+      showToast('グループアイコンを変更しました');
+      setTimeout(() => {
+        if (!$('v5-room-settings-modal')?.classList.contains('hidden')) {
+          openRoomSettingsModal();
+        }
+      }, 220);
+    } catch (err) {
+      await showAlert('アイコン設定エラー', err?.message || 'アップロードに失敗しました');
+    }
+  });
+
+  $('btn-v6-group-avatar-del')?.addEventListener('click', async () => {
+    if (!state.activeChatId) return;
+    const ok = await showConfirm('アイコンを削除', 'グループアイコンを初期状態に戻しますか？');
+    if (!ok) return;
+    try {
+      await updateDoc(doc(db, 'chats', state.activeChatId), {
+        avatarUrl: '',
+        updatedAt: serverTimestamp()
+      });
+      showToast('グループアイコンを削除しました');
+      setTimeout(() => {
+        if (!$('v5-room-settings-modal')?.classList.contains('hidden')) {
+          openRoomSettingsModal();
+        }
+      }, 220);
+    } catch (err) {
+      showToast(err?.message || '削除に失敗しました');
+    }
   });
   $('btn-v5-rs-collab')?.addEventListener('click', () => {
     closeRoomSettingsModal();
@@ -2677,5 +2806,30 @@ window.__studyloopV5 = {
   createRoomFileFolder: async (name) => {
     if (!state.activeChatId || !state.user) throw new Error('チャットが選択されていません');
     return createRoomFileFolder(state.activeChatId, name, state.user, getMyDisplayName());
+  },
+  findDmWithUser: (otherUid) => {
+    const myUid = state.user?.uid || '';
+    if (!otherUid || !myUid) return null;
+    return state.chats.find((c) => c.type !== 'group' && Array.isArray(c.members) && c.members.includes(otherUid) && c.members.includes(myUid)) || null;
+  },
+  openDmWithUser: (otherUid) => {
+    const myUid = state.user?.uid || '';
+    if (!otherUid || !myUid) return false;
+    const dm = state.chats.find((c) => c.type !== 'group' && Array.isArray(c.members) && c.members.includes(otherUid) && c.members.includes(myUid));
+    if (dm) {
+      openDirectChatRoom(dm.id);
+      return true;
+    }
+    return false;
+  },
+  sendFriendRequestByCode: (friendCode) => {
+    const clean = String(friendCode || '').trim().toUpperCase();
+    const inp = $('social-add-code-input');
+    const btn = $('btn-social-send-req');
+    if (!clean || !inp || !btn) return false;
+    inp.value = clean;
+    inp.dispatchEvent(new Event('input', { bubbles: true }));
+    btn.click();
+    return true;
   }
 };

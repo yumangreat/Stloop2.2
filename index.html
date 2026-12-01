@@ -12,18 +12,18 @@
   <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png">
   <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
-  <link rel="stylesheet" href="./css/tokens.css?v=6.2.0">
-  <link rel="stylesheet" href="./css/base.css?v=6.2.0">
-  <link rel="stylesheet" href="./css/home.css?v=6.2.0">
-  <link rel="stylesheet" href="./css/deck.css?v=6.2.0">
-  <link rel="stylesheet" href="./css/study.css?v=6.2.0">
-  <link rel="stylesheet" href="./css/stats.css?v=6.2.0">
-  <link rel="stylesheet" href="./css/cloud.css?v=6.2.0">
-  <link rel="stylesheet" href="./css/social.css?v=6.2.0">
-  <link rel="stylesheet" href="./css/focus.css?v=6.2.0">
-  <link rel="stylesheet" href="./css/responsive.css?v=6.2.0">
-  <link rel="stylesheet" href="./css/v5-hub.css?v=6.2.0">
-  <link rel="stylesheet" href="./css/v6-discord.css?v=6.2.0">
+  <link rel="stylesheet" href="./css/tokens.css?v=6.3.0">
+  <link rel="stylesheet" href="./css/base.css?v=6.3.0">
+  <link rel="stylesheet" href="./css/home.css?v=6.3.0">
+  <link rel="stylesheet" href="./css/deck.css?v=6.3.0">
+  <link rel="stylesheet" href="./css/study.css?v=6.3.0">
+  <link rel="stylesheet" href="./css/stats.css?v=6.3.0">
+  <link rel="stylesheet" href="./css/cloud.css?v=6.3.0">
+  <link rel="stylesheet" href="./css/social.css?v=6.3.0">
+  <link rel="stylesheet" href="./css/focus.css?v=6.3.0">
+  <link rel="stylesheet" href="./css/responsive.css?v=6.3.0">
+  <link rel="stylesheet" href="./css/v5-hub.css?v=6.3.0">
+  <link rel="stylesheet" href="./css/v6-discord.css?v=6.3.0">
   <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js"></script>
 </head>
@@ -1151,24 +1151,29 @@
       <div id="social-main-section" class="hidden">
         <!-- ホーム（チャット一覧 / フレンド一覧） -->
         <div id="social-home-panels">
-          <div class="social-profile-bar">
-            <div class="social-profile-left">
-              <div class="social-my-name-row">
-                <span id="social-my-name">ユーザー</span>
-                <button type="button" id="btn-social-edit-name" class="mini-link-btn">名前変更</button>
+          <div class="social-profile-bar v6-profile-bar">
+            <div class="v6-pb-top">
+              <button type="button" id="v6-my-avatar-btn" class="v6-my-avatar-btn" title="アイコン・プロフィールを編集" aria-label="プロフィール編集">U</button>
+              <div class="v6-pb-identity">
+                <div class="social-my-name-row">
+                  <span id="social-my-name" class="v6-pb-main-name">ユーザー</span>
+                  <button type="button" id="btn-social-edit-name" class="mini-link-btn hidden">名前変更</button>
+                </div>
+                <div class="v6-pb-sub-row">
+                  <span id="v6-my-subname" class="v6-pb-sub-name is-empty">サブ名未設定</span>
+                  <span class="v6-pb-dot">·</span>
+                  <span id="social-my-code" class="social-code-pill">---</span>
+                </div>
               </div>
-              <div class="social-code-row">
-                <span>自分のID:</span>
-                <span id="social-my-code" class="social-code-pill">---</span>
-              </div>
-              <div class="v6-status-row">
-                <button type="button" id="btn-v6-my-status" class="mini-link-btn v6-my-status-btn" title="カスタムステータスを設定">🟢 ステータス設定</button>
-              </div>
+              <button type="button" id="btn-v6-edit-profile" class="mini-link-btn v6-pb-edit-btn" title="アイコン・メイン名・サブ名を編集">編集</button>
             </div>
-            <div class="social-profile-actions">
-              <button type="button" id="btn-social-notif" class="mini-link-btn" title="チャット通知のON/OFF">通知ON</button>
-              <button type="button" id="btn-social-copy-code" class="mini-link-btn">IDコピー</button>
-              <button type="button" id="btn-v5-notif-settings" class="mini-link-btn" title="通知・プッシュ設定" aria-label="通知・プッシュ設定">⚙</button>
+            <div class="v6-pb-bottom">
+              <button type="button" id="btn-v6-my-status" class="mini-link-btn v6-my-status-btn" title="カスタムステータスを設定">🟢 ステータス設定</button>
+              <div class="v6-pb-quick-acts">
+                <button type="button" id="btn-social-notif" class="mini-link-btn" title="チャット通知のON/OFF">通知ON</button>
+                <button type="button" id="btn-social-copy-code" class="mini-link-btn">IDコピー</button>
+                <button type="button" id="btn-v5-notif-settings" class="mini-link-btn" title="通知・プッシュ設定" aria-label="通知・プッシュ設定">⚙</button>
+              </div>
             </div>
           </div>
 
@@ -1272,7 +1277,7 @@
               <button type="button" id="btn-v5-room-tab-files" class="v5-room-tab-btn">📁 共有ファイル <span id="v5-files-count-badge" class="v5-tab-pill hidden">0</span></button>
             </div>
             <button type="button" id="btn-v6-pins" class="mini-link-btn v6-top-act-btn" title="ピン留めメッセージ">📌<span id="v6-pins-count" class="v6-top-pill-badge hidden">0</span></button>
-            <button type="button" id="btn-v6-voice-join" class="mini-link-btn v6-top-act-btn" title="アプリ内もくもく通話">🎙<span id="v6-voice-count" class="v6-top-pill-badge hidden">0</span></button>
+            <button type="button" id="btn-v6-voice-join" class="mini-link-btn v6-top-act-btn hidden" title="アプリ内もくもく通話">🎙<span id="v6-voice-count" class="v6-top-pill-badge hidden">0</span></button>
             <button type="button" id="btn-v5-room-settings" class="mini-link-btn v5-room-settings-btn" aria-label="ルーム設定" title="ルーム設定・メンバー・連携">⚙</button>
           </div>
 
@@ -1284,6 +1289,9 @@
               <button type="button" id="btn-v6-del-channel" class="mini-link-btn danger-link hidden" title="このチャンネルを削除">削除</button>
             </div>
           </div>
+
+          <!-- v6.3 Discord-style Always-Visible Voice Channel Strip -->
+          <div id="v6-vc-strip" class="v6-vc-strip hidden"></div>
 
           <!-- v6.0 Real-time Activity & Custom Status Presence Bar -->
           <div id="v6-presence-bar" class="v6-presence-bar hidden"></div>
@@ -1531,7 +1539,7 @@
           <div class="social-composer v6-composer-bar">
             <button type="button" id="btn-v6-composer-plus" class="v6-composer-plus-btn" aria-label="ファイル・スレッド・書式メニュー" title="写真・ファイル・スレッド・書式">＋</button>
             <button type="button" id="btn-chat-share-deck" class="mini-link-btn hidden" title="単語帳を送信" style="white-space: nowrap;">単語帳</button>
-            <textarea id="social-chat-input" class="clean-input v6-chat-textarea" rows="1" placeholder="メッセージを入力...（# で大文字・@メンション）"></textarea>
+            <textarea id="social-chat-input" class="clean-input v6-chat-textarea" rows="1" placeholder="メッセージを送信"></textarea>
             <button type="button" id="btn-v5-open-gif" class="mini-link-btn v5-gif-open-btn" title="GIFを送る・保存">GIF</button>
             <button type="button" id="btn-chat-send" class="solid-action-btn primary" style="white-space: nowrap; padding: 9px 13px;">送信</button>
           </div>
@@ -2018,9 +2026,22 @@
       </div>
       <div class="modal-scroll-body">
         <div class="form-stack">
-          <div class="v5-room-info-card">
-            <div id="v5-rs-title" class="v5-rs-title">チャット</div>
+          <div class="v5-room-info-card v6-rs-header-card">
+            <div class="v6-rs-top-row">
+              <div id="v6-rs-avatar" class="v6-rs-avatar">G</div>
+              <div class="v6-rs-title-col">
+                <div id="v5-rs-title" class="v5-rs-title">チャット</div>
+                <div id="v6-rs-avatar-tools" class="v6-rs-avatar-tools hidden">
+                  <label class="mini-link-btn primary-pill" style="cursor: pointer;">
+                    📷 アイコン変更
+                    <input type="file" id="input-v6-group-avatar" accept="image/*" hidden>
+                  </label>
+                  <button type="button" id="btn-v6-group-avatar-del" class="mini-link-btn danger-link hidden">削除</button>
+                </div>
+              </div>
+            </div>
             <div id="v5-rs-members" class="v5-rs-members hidden"></div>
+            <div id="v6-rs-member-list" class="v6-rs-member-list hidden"></div>
           </div>
 
           <div id="v5-rs-group-section" class="group-block hidden">
@@ -2283,6 +2304,87 @@
     </div>
   </div>
 
+  <!-- ==================== v6.3 Discord風 ユーザープロフィール＆フレンド交換カード ==================== -->
+  <div id="v6-profile-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-label="ユーザープロフィール">
+    <div class="modal-card v6-profile-card">
+      <div id="v6-prof-banner" class="v6-prof-banner">
+        <button type="button" id="btn-v6-prof-close" class="v6-prof-close-btn" aria-label="閉じる">×</button>
+      </div>
+      <div class="v6-prof-body">
+        <div class="v6-prof-av-wrap">
+          <div id="v6-prof-avatar" class="v6-prof-avatar">U</div>
+          <span id="v6-prof-status-dot" class="v6-prof-status-dot st-offline"></span>
+        </div>
+        <div class="v6-prof-names">
+          <div id="v6-prof-main-name" class="v6-prof-main-name">ユーザー</div>
+          <div id="v6-prof-sub-name" class="v6-prof-sub-name hidden"></div>
+        </div>
+        <div id="v6-prof-activity" class="v6-prof-activity"></div>
+        <div id="v6-prof-bio" class="v6-prof-bio hidden"></div>
+        <div id="v6-prof-code-row" class="v6-prof-code-row hidden">
+          <span class="muted-small">フレンドID:</span>
+          <span id="v6-prof-code-val" class="social-code-pill">---</span>
+          <button type="button" id="btn-v6-prof-copy-code" class="mini-link-btn">コピー</button>
+        </div>
+        <div id="v6-prof-actions" class="v6-prof-actions"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== v6.3 自分のプロフィール・アイコン編集モーダル ==================== -->
+  <div id="v6-my-profile-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-label="プロフィール編集">
+    <div class="modal-card wide v6-mp-card">
+      <div class="modal-header-row">
+        <div class="modal-title">プロフィール・アイコン編集</div>
+        <button type="button" id="btn-v6-mp-close" class="modal-close-btn" aria-label="閉じる">
+          <svg class="ic sm" viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
+      <div class="modal-scroll-body">
+        <div class="form-stack">
+          <div class="v6-mp-preview-box">
+            <div id="v6-mp-banner-preview" class="v6-mp-banner-preview"></div>
+            <div class="v6-mp-av-row">
+              <div id="v6-mp-avatar-preview" class="v6-mp-avatar-preview">U</div>
+              <div class="v6-mp-av-btns">
+                <label class="solid-action-btn primary" style="cursor: pointer; padding: 7px 12px; font-size: 0.8rem;">
+                  📷 アイコンを選ぶ
+                  <input type="file" id="input-v6-mp-avatar" accept="image/*" hidden>
+                </label>
+                <button type="button" id="btn-v6-mp-avatar-del" class="mini-link-btn danger-link hidden">アイコン削除</button>
+              </div>
+            </div>
+          </div>
+
+          <div>
+            <div class="muted-small" style="margin-bottom: 5px; font-weight: 700;">バナーカラー</div>
+            <div id="v6-mp-banner-colors" class="v6-color-picker-row"></div>
+          </div>
+
+          <div>
+            <label for="input-v6-mp-main" class="muted-small" style="display:block; margin-bottom:4px; font-weight:700;">メインの名前（表示名）</label>
+            <input type="text" id="input-v6-mp-main" class="clean-input" placeholder="例：エンチャントテーブル" maxlength="28">
+          </div>
+
+          <div>
+            <label for="input-v6-mp-sub" class="muted-small" style="display:block; margin-bottom:4px; font-weight:700;">サブの名前（ニックネーム・ハンドル・クラスなど・任意）</label>
+            <input type="text" id="input-v6-mp-sub" class="clean-input" placeholder="例：@enchant / 電気2年 / 本名など" maxlength="24">
+          </div>
+
+          <div>
+            <label for="input-v6-mp-bio" class="muted-small" style="display:block; margin-bottom:4px; font-weight:700;">自己紹介・ひとこと（任意）</label>
+            <textarea id="input-v6-mp-bio" class="clean-textarea" rows="2" placeholder="例：化学と数学がんばってます" maxlength="120"></textarea>
+          </div>
+
+          <div class="grid-2">
+            <button type="button" id="btn-v6-mp-cancel" class="solid-action-btn">キャンセル</button>
+            <button type="button" id="btn-v6-mp-save" class="solid-action-btn primary">保存する</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <!-- ==================== v6.0 カスタムステータス設定モーダル ==================== -->
   <div id="v6-status-modal" class="modal-backdrop hidden">
     <div class="modal-card wide">
@@ -2349,8 +2451,8 @@
     <div id="v6-voice-audios" style="display: none;"></div>
   </div>
 
-  <script type="module" src="./js/main.js?v=6.2.0"></script>
-  <script type="module" src="./js/v5-hub.js?v=6.2.0"></script>
-  <script type="module" src="./js/v6-discord.js?v=6.2.0"></script>
+  <script type="module" src="./js/main.js?v=6.3.0"></script>
+  <script type="module" src="./js/v5-hub.js?v=6.3.0"></script>
+  <script type="module" src="./js/v6-discord.js?v=6.3.0"></script>
 </body>
 </html>
