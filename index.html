@@ -12,18 +12,18 @@
   <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png">
   <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
-  <link rel="stylesheet" href="./css/tokens.css?v=6.0.1">
-  <link rel="stylesheet" href="./css/base.css?v=6.0.1">
-  <link rel="stylesheet" href="./css/home.css?v=6.0.1">
-  <link rel="stylesheet" href="./css/deck.css?v=6.0.1">
-  <link rel="stylesheet" href="./css/study.css?v=6.0.1">
-  <link rel="stylesheet" href="./css/stats.css?v=6.0.1">
-  <link rel="stylesheet" href="./css/cloud.css?v=6.0.1">
-  <link rel="stylesheet" href="./css/social.css?v=6.0.1">
-  <link rel="stylesheet" href="./css/focus.css?v=6.0.1">
-  <link rel="stylesheet" href="./css/responsive.css?v=6.0.1">
-  <link rel="stylesheet" href="./css/v5-hub.css?v=6.0.1">
-  <link rel="stylesheet" href="./css/v6-discord.css?v=6.0.1">
+  <link rel="stylesheet" href="./css/tokens.css?v=6.0.2">
+  <link rel="stylesheet" href="./css/base.css?v=6.0.2">
+  <link rel="stylesheet" href="./css/home.css?v=6.0.2">
+  <link rel="stylesheet" href="./css/deck.css?v=6.0.2">
+  <link rel="stylesheet" href="./css/study.css?v=6.0.2">
+  <link rel="stylesheet" href="./css/stats.css?v=6.0.2">
+  <link rel="stylesheet" href="./css/cloud.css?v=6.0.2">
+  <link rel="stylesheet" href="./css/social.css?v=6.0.2">
+  <link rel="stylesheet" href="./css/focus.css?v=6.0.2">
+  <link rel="stylesheet" href="./css/responsive.css?v=6.0.2">
+  <link rel="stylesheet" href="./css/v5-hub.css?v=6.0.2">
+  <link rel="stylesheet" href="./css/v6-discord.css?v=6.0.2">
   <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js"></script>
 </head>
@@ -1125,9 +1125,7 @@
           <button type="button" id="btn-social-close" class="mini-link-btn" aria-label="単語帳へ戻る">← 単語帳へ</button>
           <div class="modal-title">チャット＆共有</div>
         </div>
-        <div class="v5-chat-head-right">
-          <button type="button" id="btn-v5-notif-settings" class="mini-link-btn primary-pill" title="プッシュ通知・通知音の設定">🔔 通知設定</button>
-        </div>
+        <div class="v5-chat-head-right"></div>
       </div>
 
       <!-- 未ログイン -->
@@ -1170,6 +1168,7 @@
             <div class="social-profile-actions">
               <button type="button" id="btn-social-notif" class="mini-link-btn" title="チャット通知のON/OFF">通知ON</button>
               <button type="button" id="btn-social-copy-code" class="mini-link-btn">IDコピー</button>
+              <button type="button" id="btn-v5-notif-settings" class="mini-link-btn" title="通知・プッシュ設定" aria-label="通知・プッシュ設定">⚙</button>
             </div>
           </div>
 
@@ -1292,26 +1291,46 @@
 
             <div id="v5-files-list-view" class="v5-files-list-view">
               <div class="v5-files-toolbar">
-                <input type="search" id="input-v5-files-search" class="clean-input" placeholder="共有ファイルを検索...">
-                <button type="button" id="btn-v5-new-note" class="solid-action-btn primary" style="padding: 8px 12px; font-size: 0.8rem;">＋ 共有ノート</button>
-                <button type="button" id="btn-v5-new-asset" class="solid-action-btn" style="padding: 8px 12px; font-size: 0.8rem;">＋ 写真・資料</button>
+                <input type="search" id="input-v5-files-search" class="clean-input" placeholder="共有ファイル・フォルダを検索...">
+                <div class="v5-files-action-row">
+                  <button type="button" id="btn-v5-new-folder" class="solid-action-btn v5-files-act-btn">📁＋ フォルダ</button>
+                  <button type="button" id="btn-v5-new-note" class="solid-action-btn primary v5-files-act-btn">📝＋ ノート</button>
+                  <button type="button" id="btn-v5-new-asset" class="solid-action-btn v5-files-act-btn">📎＋ 写真・資料</button>
+                </div>
               </div>
-              <div id="v5-files-list" class="v5-files-list"></div>
+
+              <div id="v5-file-folder-nav" class="v5-file-folder-nav hidden">
+                <button type="button" id="btn-v5-file-folder-back" class="mini-link-btn">← すべて</button>
+                <div id="v5-file-folder-title" class="v5-file-folder-title">📁 フォルダ</div>
+                <div class="v5-file-folder-nav-tools">
+                  <button type="button" id="btn-v5-file-folder-rename" class="mini-link-btn" title="フォルダ名を変更">名前変更</button>
+                  <button type="button" id="btn-v5-file-folder-del" class="mini-link-btn danger-link" title="フォルダを削除">削除</button>
+                </div>
+              </div>
+
+              <div class="v5-files-scroll-wrap">
+                <div id="v5-file-folders-list" class="v5-file-folders-list hidden"></div>
+                <div id="v5-files-list" class="v5-files-list"></div>
+              </div>
             </div>
 
             <div id="v5-file-detail-view" class="v5-file-detail-view hidden">
-              <div class="row-between">
-                <button type="button" id="btn-v5-detail-back" class="mini-link-btn">← 一覧へ</button>
-                <div style="display: flex; gap: 6px;">
-                  <button type="button" id="btn-v5-file-pin" class="mini-link-btn">ピン固定</button>
+              <div class="v5-file-detail-bar">
+                <button type="button" id="btn-v5-detail-back" class="mini-link-btn">← 一覧</button>
+                <div class="v5-file-detail-btns">
+                  <button type="button" id="btn-v5-file-move" class="mini-link-btn">📁 移動</button>
+                  <button type="button" id="btn-v5-file-pin" class="mini-link-btn">ピン</button>
                   <button type="button" id="btn-v5-file-edit" class="mini-link-btn primary-pill">編集</button>
                   <button type="button" id="btn-v5-file-delete" class="mini-link-btn danger-link">削除</button>
                 </div>
               </div>
               <div class="v5-file-detail-scroll">
-                <div class="row-between">
+                <div class="v5-detail-head-row">
                   <h3 id="v5-detail-title" class="v5-detail-title">ファイル</h3>
-                  <span id="v5-detail-cat" class="v5-file-cat-pill">まとめ</span>
+                  <div class="v5-detail-badges">
+                    <span id="v5-detail-folder" class="v5-file-folder-pill hidden"></span>
+                    <span id="v5-detail-cat" class="v5-file-cat-pill">まとめ</span>
+                  </div>
                 </div>
                 <div id="v5-detail-meta" class="muted-small"></div>
                 <div id="v5-detail-link-wrap" class="v5-detail-link-box hidden">
@@ -1331,9 +1350,10 @@
                 </div>
               </div>
               <div class="v5-file-edit-scroll">
-                <div class="grid-2">
-                  <input type="text" id="input-v5-file-title" class="clean-input" placeholder="タイトル（例：期末テスト化学範囲）">
-                  <select id="select-v5-file-cat" class="clean-input"></select>
+                <input type="text" id="input-v5-file-title" class="clean-input" placeholder="タイトル（例：期末テスト化学範囲）">
+                <div class="v5-file-edit-meta-row">
+                  <select id="select-v5-file-cat" class="clean-input" aria-label="カテゴリ"></select>
+                  <select id="select-v5-file-folder" class="clean-input" aria-label="フォルダ"></select>
                 </div>
                 <input type="url" id="input-v5-file-link" class="clean-input" placeholder="参考リンク / PDF / Google Docs URL（任意）">
                 <div class="v5-edit-fmt-bar">
@@ -1874,6 +1894,38 @@
     </button>
   </nav>
 
+  <!-- ==================== v6.0.2 共有ファイル フォルダ作成・名前変更モーダル ==================== -->
+  <div id="v5-file-folder-modal" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <div class="modal-header-row">
+        <div id="v5-ff-modal-title" class="modal-title">新しいフォルダ</div>
+        <button type="button" id="btn-v5-ff-close" class="modal-close-btn" aria-label="閉じる">
+          <svg class="ic sm" viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
+      <div class="form-stack">
+        <input type="text" id="input-v5-ff-name" class="clean-input" placeholder="フォルダ名（例：期末テスト化学、プリント）" maxlength="36">
+        <div class="grid-2">
+          <button type="button" id="btn-v5-ff-cancel" class="solid-action-btn">キャンセル</button>
+          <button type="button" id="btn-v5-ff-save" class="solid-action-btn primary">保存する</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== v6.0.2 共有ファイル フォルダ移動モーダル ==================== -->
+  <div id="v5-file-move-modal" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <div class="modal-header-row">
+        <div class="modal-title">📁 フォルダへ移動</div>
+        <button type="button" id="btn-v5-fm-close" class="modal-close-btn" aria-label="閉じる">
+          <svg class="ic sm" viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
+      <div id="v5-fm-list" class="v5-fm-list"></div>
+    </div>
+  </div>
+
   <!-- ==================== v5.1 チャットルーム設定モーダル ==================== -->
   <div id="v5-room-settings-modal" class="modal-backdrop hidden">
     <div class="modal-card wide">
@@ -1895,6 +1947,13 @@
             <div class="v5-rs-btn-stack">
               <button type="button" id="btn-v5-rs-collab" class="solid-action-btn primary">📚 共同デッキを開く</button>
               <button type="button" id="btn-v5-rs-add-member" class="solid-action-btn">👤 メンバーを追加</button>
+            </div>
+          </div>
+
+          <div class="group-block">
+            <div class="group-heading">通知・プッシュ設定</div>
+            <div class="v5-rs-btn-stack">
+              <button type="button" id="btn-v5-rs-notif" class="solid-action-btn">🔔 通知・プッシュ設定を開く</button>
             </div>
           </div>
 
@@ -2131,8 +2190,8 @@
     <div id="v6-voice-audios" style="display: none;"></div>
   </div>
 
-  <script type="module" src="./js/main.js?v=6.0.1"></script>
-  <script type="module" src="./js/v5-hub.js?v=6.0.1"></script>
-  <script type="module" src="./js/v6-discord.js?v=6.0.1"></script>
+  <script type="module" src="./js/main.js?v=6.0.2"></script>
+  <script type="module" src="./js/v5-hub.js?v=6.0.2"></script>
+  <script type="module" src="./js/v6-discord.js?v=6.0.2"></script>
 </body>
 </html>

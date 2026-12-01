@@ -1110,3 +1110,349 @@ body.v5-has-bottom-nav #view-home {
     font-size: 0.88rem;
   }
 }
+
+/* ==================== StudyLoop v6.0.2 Mobile Room Topbar & Shared Files Folders ==================== */
+
+/* Never wrap tab labels into vertical characters */
+.v5-room-tab-btn {
+  white-space: nowrap !important;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Smartphone / narrow screens: clean 2-row room topbar (Row 1: Back + Icons, Row 2: full-width Talk / Shared Files tabs) */
+@media (max-width: 680px) {
+  .v5-room-topbar {
+    flex-wrap: wrap;
+    row-gap: 7px;
+    column-gap: 6px;
+    margin: 0 0 8px;
+  }
+
+  .v5-room-mobile-back {
+    order: 1;
+    margin-right: auto;
+    padding: 7px 11px !important;
+    font-size: 0.8rem !important;
+  }
+
+  .v5-room-topbar .v6-top-act-btn,
+  .v5-room-topbar .v5-room-settings-btn {
+    order: 2;
+    padding: 7px 10px !important;
+    font-size: 0.82rem !important;
+  }
+
+  .v5-room-topbar .v5-room-tabs {
+    order: 3;
+    flex: 0 0 100%;
+    width: 100%;
+    margin: 0 !important;
+  }
+
+  .v5-room-tab-btn {
+    padding: 8px 10px !important;
+    font-size: 0.83rem !important;
+  }
+}
+
+/* Shared Files Toolbar & Responsive Action Row */
+.v5-files-toolbar {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  flex-shrink: 0;
+}
+
+.v5-files-toolbar .clean-input {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+}
+
+.v5-files-action-row {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  width: 100%;
+}
+
+.v5-files-act-btn {
+  padding: 8px 6px !important;
+  font-size: 0.77rem !important;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  justify-content: center;
+}
+
+@media (min-width: 720px) {
+  .v5-files-toolbar {
+    flex-direction: row;
+    align-items: center;
+  }
+  .v5-files-toolbar .clean-input {
+    flex: 1;
+    width: auto;
+  }
+  .v5-files-action-row {
+    width: auto;
+    display: flex;
+    flex-shrink: 0;
+  }
+  .v5-files-act-btn {
+    padding: 8px 11px !important;
+    font-size: 0.8rem !important;
+  }
+}
+
+/* Shared Files Scroll Container */
+.v5-files-scroll-wrap {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-bottom: 14px;
+}
+
+.v5-files-scroll-wrap .v5-files-list {
+  flex: 0 0 auto;
+  overflow: visible;
+  padding-bottom: 0;
+}
+
+@media (max-width: 560px) {
+  .v5-files-list {
+    grid-template-columns: 1fr !important;
+    gap: 8px;
+  }
+}
+
+/* Shared Files Folder Breadcrumb Nav */
+.v5-file-folder-nav {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px;
+  border-radius: 12px;
+  background: var(--surface-tint);
+  border: 1px solid var(--border);
+  flex-shrink: 0;
+  flex-wrap: wrap;
+}
+
+.v5-file-folder-title {
+  flex: 1;
+  min-width: 100px;
+  font-size: 0.86rem;
+  font-weight: 800;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.v5-file-folder-nav-tools {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+/* Shared Files Folders Grid */
+.v5-file-folders-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(175px, 1fr));
+  gap: 8px;
+}
+
+@media (max-width: 560px) {
+  .v5-file-folders-list {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 7px;
+  }
+}
+
+.v5-file-folder-card {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 6px 6px 10px;
+  border-radius: 13px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  box-shadow: var(--shadow-sm);
+  min-width: 0;
+  transition: border-color 0.14s ease;
+}
+
+.v5-file-folder-card:hover {
+  border-color: var(--brand);
+}
+
+.v5-ff-card-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  border: none;
+  background: transparent;
+  padding: 4px 0;
+  cursor: pointer;
+  text-align: left;
+  color: var(--text);
+}
+
+.v5-ff-icon {
+  font-size: 1rem;
+  flex-shrink: 0;
+}
+
+.v5-ff-name {
+  flex: 1;
+  min-width: 0;
+  font-size: 0.83rem;
+  font-weight: 800;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.v5-ff-count {
+  font-size: 0.69rem;
+  font-weight: 700;
+  color: var(--text-sub);
+  background: var(--surface-tint);
+  padding: 2px 6px;
+  border-radius: 999px;
+  flex-shrink: 0;
+}
+
+.v5-ff-card-acts {
+  display: flex;
+  align-items: center;
+  gap: 1px;
+  flex-shrink: 0;
+}
+
+.v5-ff-act-btn {
+  border: none;
+  background: transparent;
+  padding: 4px;
+  border-radius: 7px;
+  font-size: 0.74rem;
+  line-height: 1;
+  cursor: pointer;
+  opacity: 0.75;
+}
+
+.v5-ff-act-btn:hover {
+  opacity: 1;
+  background: var(--surface-tint);
+}
+
+.v5-file-folder-pill {
+  font-size: 0.68rem;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: var(--brand-soft);
+  color: var(--brand);
+  white-space: nowrap;
+}
+
+.v5-file-meta-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+/* Detail & Editor Responsive Adjustments */
+.v5-file-detail-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  flex-wrap: wrap;
+  flex-shrink: 0;
+}
+
+.v5-file-detail-btns {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+
+.v5-detail-head-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.v5-detail-badges {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+
+.v5-file-edit-meta-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+@media (max-width: 440px) {
+  .v5-file-edit-meta-row {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* Move to folder modal list */
+.v5-fm-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 55vh;
+  overflow-y: auto;
+}
+
+.v5-fm-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  padding: 11px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: var(--surface-tint);
+  color: var(--text);
+  font-size: 0.88rem;
+  font-weight: 700;
+  text-align: left;
+  cursor: pointer;
+}
+
+.v5-fm-item.active {
+  border-color: var(--brand);
+  background: var(--brand-soft);
+  color: var(--brand);
+}
+
+.v5-fm-cur {
+  font-size: 0.72rem;
+  font-weight: 800;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: var(--brand);
+  color: #fff;
+}

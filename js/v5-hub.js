@@ -28,7 +28,11 @@ import {
   watchRoomFiles,
   createRoomFile,
   updateRoomFile,
-  deleteRoomFile
+  deleteRoomFile,
+  watchRoomFileFolders,
+  createRoomFileFolder,
+  renameRoomFileFolder,
+  deleteRoomFileFolder
 } from './v5-files-service.js';
 import {
   loadNotifPrefs,
@@ -70,6 +74,10 @@ const state = {
   activeChatId: '',
   activeRoomTab: 'talk',
   files: [],
+  fileFolders: [],
+  activeFileFolderId: '',
+  unsubFileFolders: null,
+  editingFolderId: '',
   activeFileId: '',
   fileMode: 'list',
   editingFileImages: [],
@@ -352,7 +360,13 @@ function setActiveChatId(chatId) {
     state.unsubFiles();
     state.unsubFiles = null;
   }
+  if (state.unsubFileFolders) {
+    state.unsubFileFolders();
+    state.unsubFileFolders = null;
+  }
   state.files = [];
+  state.fileFolders = [];
+  state.activeFileFolderId = '';
   state.activeFileId = '';
   state.fileMode = 'list';
 
@@ -519,6 +533,10 @@ function startWatchingRoomFiles(chatId) {
     state.unsubFiles();
     state.unsubFiles = null;
   }
+  if (state.unsubFileFolders) {
+    state.unsubFileFolders();
+    state.unsubFileFolders = null;
+  }
   $('v5-files-perm-warn')?.classList.add('hidden');
   if (!chatId) return;
 
@@ -537,6 +555,100 @@ function startWatchingRoomFiles(chatId) {
       }
     }
   );
+
+  state.unsubFileFolders = watchRoomFileFolders(
+    chatId,
+    (folders) => {
+      state.fileFolders = folders;
+      if (state.activeFileFolderId && !folders.some((fo) => fo.id === state.activeFileFolderId)) {
+        state.activeFileFolderId = '';
+      }
+      populateFileFolderSelect();
+      if (state.activeRoomTab === 'files' && state.fileMode !== 'edit') {
+        renderFilesPanel();
+      }
+    },
+    () => {}
+  );
+}
+
+function getFileFolderName(folderId) {
+  if (!folderId) return '';
+  const f = state.fileFolders.find((x) => x.id === folderId);
+  return f ? f.name : '';
+}
+
+function populateFileFolderSelect(selectedId = null) {
+  const sel = $('select-v5-file-folder');
+  if (!sel) return;
+  const curVal = selectedId !== null ? String(selectedId || '') : sel.value;
+  sel.innerHTML = '';
+  const rootOpt = document.createElement('option');
+  rootOpt.value = '';
+  rootOpt.textContent = '📁 フォルダなし（ルート）';
+  sel.appendChild(rootOpt);
+  state.fileFolders.forEach((fo) => {
+    const opt = document.createElement('option');
+    opt.value = fo.id;
+    opt.textContent = `📁 ${fo.name}`;
+    sel.appendChild(opt);
+  });
+  if (curVal && state.fileFolders.some((fo) => fo.id === curVal)) {
+    sel.value = curVal;
+  } else {
+    sel.value = '';
+  }
+}
+
+function openFileFolderModal(existingFolder = null) {
+  state.editingFolderId = existingFolder ? existingFolder.id : '';
+  if ($('v5-ff-modal-title')) {
+    $('v5-ff-modal-title').textContent = existingFolder ? 'フォルダ名を変更' : '新しいフォルダを作成';
+  }
+  const inp = $('input-v5-ff-name');
+  if (inp) {
+    inp.value = existingFolder ? existingFolder.name : '';
+  }
+  $('v5-file-folder-modal')?.classList.remove('hidden');
+  setTimeout(() => inp?.focus(), 40);
+}
+
+function closeFileFolderModal() {
+  $('v5-file-folder-modal')?.classList.add('hidden');
+  state.editingFolderId = '';
+}
+
+function openFileMoveModal(file) {
+  const modal = $('v5-file-move-modal');
+  const listEl = $('v5-fm-list');
+  if (!modal || !listEl || !file) return;
+
+  listEl.innerHTML = '';
+  const options = [
+    { id: '', label: '📂 フォルダなし（ルート）' },
+    ...state.fileFolders.map((fo) => ({ id: fo.id, label: `📁 ${fo.name}` }))
+  ];
+
+  options.forEach((opt) => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    const isCur = String(file.folderId || '') === opt.id;
+    btn.className = 'v5-fm-item' + (isCur ? ' active' : '');
+    btn.innerHTML = `<span>${escapeHtml(opt.label)}</span>${isCur ? '<span class="v5-fm-cur">現在</span>' : ''}`;
+    btn.addEventListener('click', async () => {
+      modal.classList.add('hidden');
+      if (isCur || !state.activeChatId || !state.user) return;
+      try {
+        await updateRoomFile(state.activeChatId, file.id, { folderId: opt.id }, state.user, getMyDisplayName());
+        showToast(opt.id ? `「${getFileFolderName(opt.id)}」へ移動しました` : 'ルートへ移動しました');
+      } catch (err) {
+        showToast(err?.message || 'フォルダ移動に失敗しました');
+      }
+    });
+    listEl.appendChild(btn);
+  });
+
+  modal.classList.remove('hidden');
 }
 
 function renderRichNoteBody(container, rawBody, fileObj) {
@@ -626,24 +738,105 @@ function renderFilesPanel() {
 
 function renderFilesList() {
   const listEl = $('v5-files-list');
+  const foldersEl = $('v5-file-folders-list');
+  const folderNav = $('v5-file-folder-nav');
+  const folderTitleEl = $('v5-file-folder-title');
   if (!listEl) return;
+
   const q = ($('input-v5-files-search')?.value || '').trim().toLowerCase();
+  const activeFolder = state.activeFileFolderId
+    ? state.fileFolders.find((fo) => fo.id === state.activeFileFolderId) || null
+    : null;
+
+  // Folder breadcrumb nav (only when inside a folder & not searching)
+  if (folderNav) {
+    const showNav = Boolean(activeFolder && !q);
+    folderNav.classList.toggle('hidden', !showNav);
+    if (showNav && folderTitleEl) {
+      const cnt = state.files.filter((f) => f.folderId === activeFolder.id).length;
+      folderTitleEl.textContent = `📁 ${activeFolder.name} (${cnt})`;
+    }
+  }
+
+  // Folders grid (shown at root, or filtered when searching)
+  if (foldersEl) {
+    foldersEl.innerHTML = '';
+    const showFolders = !activeFolder;
+    const matchedFolders = showFolders
+      ? state.fileFolders.filter((fo) => !q || fo.name.toLowerCase().includes(q))
+      : [];
+
+    foldersEl.classList.toggle('hidden', matchedFolders.length === 0);
+    matchedFolders.forEach((fo) => {
+      const cnt = state.files.filter((f) => f.folderId === fo.id).length;
+      const card = document.createElement('div');
+      card.className = 'v5-file-folder-card';
+      card.innerHTML = `
+        <button type="button" class="v5-ff-card-main">
+          <span class="v5-ff-icon">📁</span>
+          <span class="v5-ff-name">${escapeHtml(fo.name)}</span>
+          <span class="v5-ff-count">${cnt}件</span>
+        </button>
+        <div class="v5-ff-card-acts">
+          <button type="button" class="v5-ff-act-btn" data-act="rename" title="名前変更">✏️</button>
+          <button type="button" class="v5-ff-act-btn" data-act="delete" title="削除">🗑</button>
+        </div>
+      `;
+      card.querySelector('.v5-ff-card-main')?.addEventListener('click', () => {
+        state.activeFileFolderId = fo.id;
+        if ($('input-v5-files-search')) $('input-v5-files-search').value = '';
+        renderFilesList();
+      });
+      card.querySelector('[data-act="rename"]')?.addEventListener('click', (e) => {
+        e.stopPropagation();
+        openFileFolderModal(fo);
+      });
+      card.querySelector('[data-act="delete"]')?.addEventListener('click', async (e) => {
+        e.stopPropagation();
+        const ok = await showConfirm('フォルダを削除', `フォルダ「${fo.name}」を削除しますか？（中のファイルは消えずルートへ戻ります）`);
+        if (!ok) return;
+        try {
+          await deleteRoomFileFolder(state.activeChatId, fo.id);
+          showToast('フォルダを削除しました');
+        } catch (err) {
+          showToast(err?.message || 'フォルダの削除に失敗しました');
+        }
+      });
+      foldersEl.appendChild(card);
+    });
+  }
+
+  const validFolderIds = new Set(state.fileFolders.map((fo) => fo.id));
+
   const filtered = state.files.filter((f) => {
-    if (!q) return true;
-    return f.title.toLowerCase().includes(q)
-      || f.body.toLowerCase().includes(q)
-      || f.category.toLowerCase().includes(q)
-      || f.updatedByName.toLowerCase().includes(q);
+    const fName = getFileFolderName(f.folderId).toLowerCase();
+    if (q) {
+      return f.title.toLowerCase().includes(q)
+        || f.body.toLowerCase().includes(q)
+        || f.category.toLowerCase().includes(q)
+        || f.updatedByName.toLowerCase().includes(q)
+        || fName.includes(q);
+    }
+    if (activeFolder) {
+      return f.folderId === activeFolder.id;
+    }
+    // Root view: show files not in any existing folder
+    return !f.folderId || !validFolderIds.has(f.folderId);
   });
 
   listEl.innerHTML = '';
+  const hasVisibleFolders = Boolean(foldersEl && !foldersEl.classList.contains('hidden'));
   if (filtered.length === 0) {
-    const empty = document.createElement('div');
-    empty.className = 'v5-empty-box';
-    empty.innerHTML = q
-      ? '一致する共有ファイルがありません'
-      : 'まだ共有ファイルがありません。<br>上の「＋ 共有ノート」や「＋ 写真・資料」からルーム全員で編集できるファイルを作成できます。';
-    listEl.appendChild(empty);
+    if (!hasVisibleFolders || activeFolder || q) {
+      const empty = document.createElement('div');
+      empty.className = 'v5-empty-box';
+      empty.innerHTML = q
+        ? '一致する共有ファイルがありません'
+        : (activeFolder
+            ? `「${escapeHtml(activeFolder.name)}」にはまだファイルがありません。<br>上の「📝＋ ノート」や「📎＋ 写真・資料」で追加できます。`
+            : 'まだ共有ファイルがありません。<br>上の「📁＋ フォルダ」「📝＋ ノート」「📎＋ 写真・資料」から全員で整理・編集できます。');
+      listEl.appendChild(empty);
+    }
     return;
   }
 
@@ -655,6 +848,7 @@ function renderFilesList() {
     const icon = f.kind === 'asset' ? '📎' : '📝';
     const preview = f.body.replace(/\s+/g, ' ').trim().slice(0, 72)
       || (f.linkUrl ? f.linkUrl.slice(0, 60) : (f.images.length ? `写真 ${f.images.length}枚` : ''));
+    const folderLabel = q ? getFileFolderName(f.folderId) : '';
 
     card.innerHTML = `
       <div class="v5-file-card-top">
@@ -666,7 +860,10 @@ function renderFilesList() {
       ${preview ? `<div class="v5-file-preview">${escapeHtml(preview)}</div>` : ''}
       <div class="v5-file-meta">
         <span>更新: ${escapeHtml(f.updatedByName)} ・ ${formatRelativeTime(f.updatedAt)}</span>
-        ${f.images.length > 0 ? `<span class="v5-file-img-badge">🖼 ${f.images.length}</span>` : ''}
+        <span class="v5-file-meta-right">
+          ${folderLabel ? `<span class="v5-file-folder-pill">📁 ${escapeHtml(folderLabel)}</span>` : ''}
+          ${f.images.length > 0 ? `<span class="v5-file-img-badge">🖼 ${f.images.length}</span>` : ''}
+        </span>
       </div>
     `;
     card.addEventListener('click', () => {
@@ -690,6 +887,12 @@ function renderFileDetail(file) {
 
   if (titleEl) titleEl.textContent = file.title;
   if (catEl) catEl.textContent = file.category;
+  const folderPill = $('v5-detail-folder');
+  if (folderPill) {
+    const fn = getFileFolderName(file.folderId);
+    folderPill.textContent = fn ? `📁 ${fn}` : '';
+    folderPill.classList.toggle('hidden', !fn);
+  }
   if (metaEl) metaEl.textContent = `最終編集: ${file.updatedByName}（${formatRelativeTime(file.updatedAt)}）`;
   if (pinBtn) {
     pinBtn.textContent = file.pinned ? '固定解除' : 'ピン固定';
@@ -768,6 +971,7 @@ function openFileEditor(existingFile = null, kind = 'note') {
       ? existingFile.category
       : (kind === 'asset' ? 'プリント・資料' : 'テスト範囲');
   }
+  populateFileFolderSelect(existingFile ? (existingFile.folderId || '') : (state.activeFileFolderId || ''));
   if ($('input-v5-file-link')) $('input-v5-file-link').value = existingFile ? existingFile.linkUrl : '';
   if ($('input-v5-file-body')) $('input-v5-file-body').value = existingFile ? existingFile.body : '';
 
@@ -1411,9 +1615,86 @@ function initV5Hub() {
   $('v5-room-settings-modal')?.addEventListener('click', (e) => {
     if (e.target === $('v5-room-settings-modal')) closeRoomSettingsModal();
   });
+  $('btn-v5-rs-notif')?.addEventListener('click', () => {
+    closeRoomSettingsModal();
+    $('btn-v5-notif-settings')?.click();
+  });
   $('btn-v5-rs-collab')?.addEventListener('click', () => {
     closeRoomSettingsModal();
     $('btn-room-collab')?.click();
+  });
+
+  // Shared Files Folder controls
+  $('btn-v5-new-folder')?.addEventListener('click', () => openFileFolderModal(null));
+  $('btn-v5-ff-close')?.addEventListener('click', closeFileFolderModal);
+  $('btn-v5-ff-cancel')?.addEventListener('click', closeFileFolderModal);
+  $('v5-file-folder-modal')?.addEventListener('click', (e) => {
+    if (e.target === $('v5-file-folder-modal')) closeFileFolderModal();
+  });
+  $('input-v5-ff-name')?.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && !e.isComposing && e.keyCode !== 229) {
+      e.preventDefault();
+      $('btn-v5-ff-save')?.click();
+    }
+  });
+  $('btn-v5-ff-save')?.addEventListener('click', async () => {
+    if (!state.activeChatId || !state.user) {
+      showToast('チャットルームを開き直してください');
+      return;
+    }
+    const name = ($('input-v5-ff-name')?.value || '').trim();
+    if (!name) {
+      showToast('フォルダ名を入力してください');
+      return;
+    }
+    const btn = $('btn-v5-ff-save');
+    if (btn) btn.disabled = true;
+    try {
+      if (state.editingFolderId) {
+        await renameRoomFileFolder(state.activeChatId, state.editingFolderId, name);
+        showToast('フォルダ名を変更しました');
+      } else {
+        await createRoomFileFolder(state.activeChatId, name, state.user, getMyDisplayName());
+        showToast(`フォルダ「${name}」を作成しました`);
+      }
+      closeFileFolderModal();
+    } catch (err) {
+      await showAlert('フォルダエラー', err?.message || 'Firestoreルールを確認してください');
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  });
+
+  $('btn-v5-file-folder-back')?.addEventListener('click', () => {
+    state.activeFileFolderId = '';
+    renderFilesList();
+  });
+  $('btn-v5-file-folder-rename')?.addEventListener('click', () => {
+    const fo = state.fileFolders.find((x) => x.id === state.activeFileFolderId);
+    if (fo) openFileFolderModal(fo);
+  });
+  $('btn-v5-file-folder-del')?.addEventListener('click', async () => {
+    const fo = state.fileFolders.find((x) => x.id === state.activeFileFolderId);
+    if (!fo) return;
+    const ok = await showConfirm('フォルダを削除', `フォルダ「${fo.name}」を削除しますか？（中のファイルは消えずルートへ戻ります）`);
+    if (!ok) return;
+    try {
+      await deleteRoomFileFolder(state.activeChatId, fo.id);
+      state.activeFileFolderId = '';
+      renderFilesList();
+      showToast('フォルダを削除しました');
+    } catch (err) {
+      showToast(err?.message || 'フォルダの削除に失敗しました');
+    }
+  });
+
+  $('btn-v5-file-move')?.addEventListener('click', () => {
+    const file = state.files.find((f) => f.id === state.activeFileId);
+    if (file) openFileMoveModal(file);
+  });
+  $('btn-v5-fm-close')?.addEventListener('click', () => $('v5-file-move-modal')?.classList.add('hidden'));
+  $('v5-file-move-modal')?.addEventListener('click', (e) => {
+    if (e.target === $('v5-file-move-modal')) $('v5-file-move-modal')?.classList.add('hidden');
   });
   $('btn-v5-rs-add-member')?.addEventListener('click', () => {
     closeRoomSettingsModal();
@@ -1544,10 +1825,12 @@ function initV5Hub() {
     const saveBtn = $('btn-v5-edit-save');
     if (saveBtn) saveBtn.disabled = true;
     try {
+      const folderId = String($('select-v5-file-folder')?.value || '');
       const payload = {
         kind: state.editingFileKind,
         title: title || '無題のファイル',
         category,
+        folderId,
         linkUrl,
         body,
         images: state.editingFileImages
