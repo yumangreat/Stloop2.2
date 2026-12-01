@@ -12,18 +12,18 @@
   <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png">
   <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
-  <link rel="stylesheet" href="./css/tokens.css?v=6.4.1">
-  <link rel="stylesheet" href="./css/base.css?v=6.4.1">
-  <link rel="stylesheet" href="./css/home.css?v=6.4.1">
-  <link rel="stylesheet" href="./css/deck.css?v=6.4.1">
-  <link rel="stylesheet" href="./css/study.css?v=6.4.1">
-  <link rel="stylesheet" href="./css/stats.css?v=6.4.1">
-  <link rel="stylesheet" href="./css/cloud.css?v=6.4.1">
-  <link rel="stylesheet" href="./css/social.css?v=6.4.1">
-  <link rel="stylesheet" href="./css/focus.css?v=6.4.1">
-  <link rel="stylesheet" href="./css/responsive.css?v=6.4.1">
-  <link rel="stylesheet" href="./css/v5-hub.css?v=6.4.1">
-  <link rel="stylesheet" href="./css/v6-discord.css?v=6.4.1">
+  <link rel="stylesheet" href="./css/tokens.css?v=6.4.2">
+  <link rel="stylesheet" href="./css/base.css?v=6.4.2">
+  <link rel="stylesheet" href="./css/home.css?v=6.4.2">
+  <link rel="stylesheet" href="./css/deck.css?v=6.4.2">
+  <link rel="stylesheet" href="./css/study.css?v=6.4.2">
+  <link rel="stylesheet" href="./css/stats.css?v=6.4.2">
+  <link rel="stylesheet" href="./css/cloud.css?v=6.4.2">
+  <link rel="stylesheet" href="./css/social.css?v=6.4.2">
+  <link rel="stylesheet" href="./css/focus.css?v=6.4.2">
+  <link rel="stylesheet" href="./css/responsive.css?v=6.4.2">
+  <link rel="stylesheet" href="./css/v5-hub.css?v=6.4.2">
+  <link rel="stylesheet" href="./css/v6-discord.css?v=6.4.2">
   <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js"></script>
 </head>
@@ -395,6 +395,11 @@
         <button type="button" id="sheet-redsheet-toggle" class="pill-action-btn rose">赤シート：赤文字</button>
         <button type="button" id="btn-print-sheet" class="pill-action-btn">印刷 / PDF</button>
       </div>
+      <div id="v6-sheet-cat-bar" class="v6-sheet-cat-bar hidden no-print">
+        <select id="v6-sheet-cat-select" class="clean-select v6-sheet-cat-select hidden" aria-label="単元を選択"></select>
+        <div id="v6-sheet-cat-chips" class="v6-sheet-cat-chips" role="tablist" aria-label="単元で絞り込み"></div>
+      </div>
+      <div id="v6-sheet-print-unit" class="v6-sheet-print-unit hidden"></div>
       <div id="sheet-list" class="sheet-container"></div>
       <button type="button" id="sheet-load-more" class="outline-full-btn hidden no-print">さらに表示</button>
     </section>
@@ -2529,8 +2534,9 @@
     <div id="v6-voice-audios" style="display: none;"></div>
   </div>
 
-  <script type="module" src="./js/main.js?v=6.4.1"></script>
-  <script type="module" src="./js/v5-hub.js?v=6.4.1"></script>
-  <script type="module" src="./js/v6-discord.js?v=6.4.1"></script>
+  <script type="module" src="./js/main.js?v=6.4.2"></script>
+  <script type="module" src="./js/v5-hub.js?v=6.4.2"></script>
+  <script type="module" src="./js/v6-discord.js?v=6.4.2"></script>
+  <script type="module" src="./js/v6-sheet-filter.js?v=6.4.2"></script>
 </body>
 </html>

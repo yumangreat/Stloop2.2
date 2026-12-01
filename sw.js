@@ -1,4 +1,4 @@
-const CACHE_NAME = 'studyloop-v6.4.1';
+const CACHE_NAME = 'studyloop-v6.4.2';
 const IMAGE_CACHE_NAME = 'studyloop-images-v1';
 const APP_ASSETS = [
   './',
@@ -51,7 +51,8 @@ const APP_ASSETS = [
   './js/v5-push-service.js',
   './js/v5-hub.js',
   './js/v6-discord-service.js',
-  './js/v6-discord.js'
+  './js/v6-discord.js',
+  './js/v6-sheet-filter.js'
 ];
 
 const CDN_CACHE_PREFIXES = [

@@ -1815,3 +1815,134 @@ body.v5-has-bottom-nav #view-home {
   height: 100% !important;
   min-height: 60vh;
 }
+
+/* ==================== StudyLoop v6.4.2 Deck Sheet Unit Filter ==================== */
+.v6-sheet-cat-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 12px;
+  min-width: 0;
+}
+
+.v6-sheet-cat-bar.hidden {
+  display: none !important;
+}
+
+.v6-sheet-cat-select {
+  flex-shrink: 0;
+  max-width: 145px;
+  padding: 6px 26px 6px 10px !important;
+  font-size: 0.78rem !important;
+  font-weight: 700 !important;
+  border-radius: 999px !important;
+  background-color: var(--surface) !important;
+  border: 1px solid var(--border) !important;
+}
+
+.v6-sheet-cat-chips {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1;
+  min-width: 0;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
+  padding: 2px 1px;
+}
+
+.v6-sheet-cat-chips::-webkit-scrollbar {
+  display: none;
+}
+
+.v6-sheet-cat-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text-sub);
+  font-size: 0.8rem;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+  flex-shrink: 0;
+  box-shadow: var(--shadow-sm);
+  transition: background 0.14s ease, color 0.14s ease, border-color 0.14s ease, transform 0.1s ease;
+}
+
+.v6-sheet-cat-chip:active {
+  transform: scale(0.96);
+}
+
+.v6-sheet-cat-chip.active {
+  background: var(--brand);
+  border-color: var(--brand);
+  color: #fff;
+}
+
+.v6-scc-cnt {
+  font-size: 0.7rem;
+  font-weight: 800;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--surface-tint);
+  color: var(--text-sub);
+}
+
+.v6-sheet-cat-chip.active .v6-scc-cnt {
+  background: rgba(255, 255, 255, 0.22);
+  color: #fff;
+}
+
+.v6-sheet-cat-hidden,
+.v6-sheet-loadmore-hidden {
+  display: none !important;
+}
+
+.v6-sheet-filter-empty {
+  text-align: center;
+  padding: 28px 14px;
+  border-radius: 14px;
+  border: 1px dashed var(--border);
+  color: var(--muted);
+  font-size: 0.84rem;
+}
+
+.v6-sheet-print-unit {
+  display: none;
+}
+
+@media print {
+  .v6-sheet-cat-bar {
+    display: none !important;
+  }
+  .v6-sheet-print-unit:not(.hidden) {
+    display: block !important;
+    font-size: 0.9rem;
+    font-weight: 800;
+    margin: 0 0 10px;
+    color: #111;
+  }
+  .v6-sheet-cat-hidden {
+    display: none !important;
+  }
+}
+
+@media (max-width: 520px) {
+  .v6-sheet-cat-bar {
+    gap: 6px;
+    margin-bottom: 10px;
+  }
+  .v6-sheet-cat-select {
+    max-width: 120px;
+    font-size: 0.74rem !important;
+  }
+  .v6-sheet-cat-chip {
+    padding: 5px 10px;
+    font-size: 0.77rem;
+  }
+}
