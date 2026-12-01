@@ -1031,3 +1031,198 @@
   font-weight: 800;
   cursor: pointer;
 }
+
+/* ==================== StudyLoop v6.1.0 Direct Firestore Chat List & Sync Bar ==================== */
+.v6-legacy-chats-hidden {
+  display: none !important;
+}
+
+.v6-sync-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 5px 10px;
+  margin-bottom: 8px;
+  border-radius: 10px;
+  background: var(--surface-tint);
+  border: 1px solid var(--border);
+}
+
+.v6-sync-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.74rem;
+  font-weight: 700;
+  color: var(--text-sub);
+}
+
+.v6-sync-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #9ca3af;
+  flex-shrink: 0;
+}
+
+.v6-sync-status.state-online .v6-sync-dot {
+  background: #22c55e;
+  box-shadow: 0 0 0 2px color-mix(in srgb, #22c55e 25%, transparent);
+}
+
+.v6-sync-status.state-connecting .v6-sync-dot {
+  background: #f59e0b;
+}
+
+.v6-sync-status.state-offline .v6-sync-dot {
+  background: #ef4444;
+}
+
+.v6-resync-btn {
+  padding: 3px 9px !important;
+  font-size: 0.72rem !important;
+  font-weight: 800 !important;
+}
+
+.v6-direct-chats-list {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding-bottom: 12px;
+}
+
+.v6-direct-empty {
+  text-align: center;
+  padding: 24px 12px;
+  border-radius: 14px;
+  border: 1px dashed var(--border);
+  color: var(--muted);
+  font-size: 0.82rem;
+  line-height: 1.55;
+}
+
+.v6-direct-chat-row {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 10px 12px;
+  border-radius: 14px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.14s ease, background 0.14s ease, transform 0.1s ease;
+}
+
+.v6-direct-chat-row:hover {
+  border-color: color-mix(in srgb, var(--brand) 42%, var(--border));
+}
+
+.v6-direct-chat-row:active {
+  transform: scale(0.99);
+}
+
+.v6-direct-chat-row.is-active {
+  border-color: var(--brand);
+  background: color-mix(in srgb, var(--brand) 10%, var(--surface));
+  box-shadow: 0 2px 10px color-mix(in srgb, var(--brand) 14%, transparent);
+}
+
+.v6-direct-chat-row.has-unread:not(.is-active) {
+  border-color: color-mix(in srgb, var(--brand) 45%, var(--border));
+  background: color-mix(in srgb, var(--brand) 5%, var(--surface));
+}
+
+.v6-dc-avatar {
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font-size: 0.96rem;
+  font-weight: 800;
+  flex-shrink: 0;
+}
+
+.v6-dc-avatar.is-group {
+  background: color-mix(in srgb, #10b981 18%, var(--surface-tint));
+  color: #059669;
+}
+
+[data-theme="dark"] .v6-dc-avatar.is-group {
+  color: #34d399;
+}
+
+.v6-dc-avatar.is-dm {
+  background: var(--brand-soft);
+  color: var(--brand);
+}
+
+.v6-dc-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.v6-dc-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.v6-dc-title {
+  font-size: 0.9rem;
+  font-weight: 800;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.v6-dc-time {
+  font-size: 0.7rem;
+  color: var(--muted);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.v6-dc-bottom {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.v6-dc-preview {
+  font-size: 0.78rem;
+  color: var(--text-sub);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  flex: 1;
+}
+
+.v6-direct-chat-row.has-unread .v6-dc-preview {
+  color: var(--text);
+  font-weight: 700;
+}
+
+.v6-dc-badge {
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--wrong);
+  color: #fff;
+  font-size: 0.71rem;
+  font-weight: 800;
+  line-height: 20px;
+  text-align: center;
+  flex-shrink: 0;
+}

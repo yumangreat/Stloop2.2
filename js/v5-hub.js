@@ -112,7 +112,12 @@ const state = {
   favDeckFilterOnly: false,
   unsubFavDecks: null,
   decoratingChatList: false,
-  decoratingDeckList: false
+  decoratingDeckList: false,
+  knownChatIds: new Set(),
+  groupCreatePendingAt: 0,
+  syncingLegacyClick: false,
+  lastHiddenAt: 0,
+  syncState: 'connecting'
 };
 
 function setupFocusAndBgmSplit() {
@@ -230,35 +235,95 @@ function matchChatForRow(row, rowIdx) {
   return byExact || state.chats[rowIdx] || null;
 }
 
-function decorateChatListUnreadBadges() {
-  const list = $('social-chats-list');
-  if (!list || state.decoratingChatList) return;
-  state.decoratingChatList = true;
-  try {
-    const rows = Array.from(list.children);
-    rows.forEach((row, idx) => {
-      const chat = matchChatForRow(row, idx);
-      const count = chat ? Number(state.unreadCountByChat.get(chat.id) || 0) : 0;
-      const existing = row.querySelector('.v5-chat-row-badge');
-      if (count > 0) {
-        row.classList.add('v5-chat-row-has-unread');
-        const label = count >= 25 ? '25+' : String(count);
-        if (existing) {
-          if (existing.textContent !== label) existing.textContent = label;
-        } else {
-          const badge = document.createElement('span');
-          badge.className = 'v5-chat-row-badge';
-          badge.textContent = label;
-          row.appendChild(badge);
-        }
-      } else {
-        row.classList.remove('v5-chat-row-has-unread');
-        if (existing) existing.remove();
-      }
-    });
-  } finally {
-    state.decoratingChatList = false;
+function setSyncStatusUI(mode, label) {
+  state.syncState = mode;
+  const el = $('v6-sync-status');
+  if (!el) return;
+  el.className = `v6-sync-status state-${mode}`;
+  el.innerHTML = `<span class="v6-sync-dot"></span>${escapeHtml(label)}`;
+}
+
+function formatChatListTime(ms) {
+  if (!ms) return '';
+  const d = new Date(ms);
+  if (Number.isNaN(d.getTime())) return '';
+  const now = new Date();
+  const hh = String(d.getHours()).padStart(2, '0');
+  const mi = String(d.getMinutes()).padStart(2, '0');
+  const isToday = d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth() && d.getDate() === now.getDate();
+  if (isToday) return `${hh}:${mi}`;
+  return `${d.getMonth() + 1}/${d.getDate()} ${hh}:${mi}`;
+}
+
+function formatChatPreviewLine(raw) {
+  const s = String(raw || '').trim();
+  if (!s) return 'メッセージはまだありません';
+  if (/^\[GIF\]\s*https?:\/\//i.test(s) || /^https?:\/\/\S+\.(?:gif|webp)(?:\?\S*)?$/i.test(s) || /^https?:\/\/media\d*\.giphy\.com\//i.test(s)) {
+    return '🎞 GIF';
   }
+  return s.replace(/\s+/g, ' ').slice(0, 64);
+}
+
+function renderDirectChatsList() {
+  const container = $('v6-direct-chats-list');
+  if (!container) return;
+
+  container.innerHTML = '';
+  if (!state.user) {
+    container.innerHTML = '<div class="v6-direct-empty">ログインするとチャット一覧が表示されます</div>';
+    return;
+  }
+
+  if (state.chats.length === 0) {
+    container.innerHTML = '<div class="v6-direct-empty">まだチャットがありません。<br>上の「＋ グループチャットを作成」または「フレンド」から始めましょう。</div>';
+    return;
+  }
+
+  const frag = document.createDocumentFragment();
+  state.chats.forEach((chat) => {
+    const title = getChatDisplayTitle(chat);
+    const isGroup = chat.type === 'group';
+    const memberCount = Array.isArray(chat.members) ? chat.members.length : 0;
+    const displayName = isGroup ? `${title} (${memberCount})` : title;
+    const avatarChar = isGroup ? (title.charAt(0) || 'G') : (title.charAt(0) || '💬');
+    const unread = Number(state.unreadCountByChat.get(chat.id) || 0);
+    const isActive = Boolean(state.activeChatId && state.activeChatId === chat.id);
+    const timeText = formatChatListTime(chat.lastMessageAtMs || chat.sortTs);
+    const previewText = formatChatPreviewLine(chat.lastMessageText);
+
+    const row = document.createElement('button');
+    row.type = 'button';
+    row.className = 'v6-direct-chat-row'
+      + (isActive ? ' is-active' : '')
+      + (unread > 0 ? ' has-unread' : '');
+    row.dataset.chatId = chat.id;
+
+    row.innerHTML = `
+      <span class="v6-dc-avatar ${isGroup ? 'is-group' : 'is-dm'}">${escapeHtml(avatarChar)}</span>
+      <span class="v6-dc-main">
+        <span class="v6-dc-top">
+          <span class="v6-dc-title">${escapeHtml(displayName)}</span>
+          <span class="v6-dc-time">${escapeHtml(timeText)}</span>
+        </span>
+        <span class="v6-dc-bottom">
+          <span class="v6-dc-preview">${escapeHtml(previewText)}</span>
+          ${unread > 0 ? `<span class="v6-dc-badge">${unread >= 25 ? '25+' : unread}</span>` : ''}
+        </span>
+      </span>
+    `;
+
+    row.addEventListener('click', () => {
+      openDirectChatRoom(chat.id);
+    });
+
+    frag.appendChild(row);
+  });
+
+  container.appendChild(frag);
+}
+
+function decorateChatListUnreadBadges() {
+  renderDirectChatsList();
 }
 
 async function refreshPerChatUnreadCounts(uid) {
@@ -353,15 +418,106 @@ function resolveChatByDomTitle() {
   return state.chats.find((c) => c.title === titleText) || null;
 }
 
-function setActiveChatId(chatId) {
+function syncRoomDomFromChat(chat) {
+  if (!chat) return;
+  const title = getChatDisplayTitle(chat);
+  const titleEl = $('social-room-title');
+  if (titleEl) titleEl.textContent = title;
+
+  const isGroup = chat.type === 'group';
+  const subEl = $('social-room-sub');
+  if (subEl) {
+    if (isGroup) {
+      const names = chat.memberNames && typeof chat.memberNames === 'object' ? chat.memberNames : {};
+      const members = Array.isArray(chat.members) ? chat.members : [];
+      const memberStr = members.map((u) => names[u] || (u === state.user?.uid ? getMyDisplayName() : 'メンバー')).join('・');
+      subEl.textContent = `${members.length}人: ${memberStr}`;
+      subEl.classList.remove('hidden');
+    } else {
+      subEl.textContent = '';
+      subEl.classList.add('hidden');
+    }
+  }
+
+  $('social-room-subbar')?.classList.toggle('hidden', !isGroup);
+}
+
+function findMatchingLegacyChatRow(chat) {
+  const legacyList = $('social-chats-list');
+  if (!legacyList || !chat) return null;
+  const rows = Array.from(legacyList.children);
+  if (rows.length === 0) return null;
+
+  // 1. Direct data-chat-id match if legacy row has it
+  const byAttr = rows.find((r) => (r.dataset?.chatId || r.dataset?.id || r.getAttribute('data-chat-id')) === chat.id);
+  if (byAttr) return byAttr;
+
+  // 2. Exact title match on first heading/title element (prevents short-name substring collisions like "全")
+  const title = getChatDisplayTitle(chat);
+  const memberCount = Array.isArray(chat.members) ? chat.members.length : 0;
+  const groupTitleWithCount = chat.type === 'group' ? `${title} (${memberCount})` : title;
+
+  const byExactHeader = rows.find((r) => {
+    const h = r.querySelector('.chat-title, .social-chat-title, strong, h4, .title');
+    if (h) {
+      const ht = (h.textContent || '').trim();
+      if (ht === groupTitleWithCount || ht === title) return true;
+    }
+    const firstLine = (r.innerText || r.textContent || '').split('\n').map((s) => s.trim()).filter(Boolean)[0] || '';
+    return firstLine === groupTitleWithCount || firstLine === title;
+  });
+  return byExactHeader || null;
+}
+
+function openDirectChatRoom(chatId, { force = false } = {}) {
   const clean = String(chatId || '').trim();
-  if (clean === state.activeChatId) {
+  if (!clean) return;
+  const chat = state.chats.find((c) => c.id === clean) || null;
+
+  openChatPage();
+
+  // Close group/collab subpanels and show room panel directly so UI never stalls
+  $('social-group-panel')?.classList.add('hidden');
+  $('social-collab-panel')?.classList.add('hidden');
+  $('social-collab-detail-panel')?.classList.add('hidden');
+  $('social-room-panel')?.classList.remove('hidden');
+  $('v5-desktop-room-placeholder')?.classList.add('hidden');
+
+  if (window.innerWidth < 820) {
+    $('social-home-panels')?.classList.add('hidden');
+  }
+
+  // Sync legacy social-view.js selection in background so Deck Sharing / Collab / Add Member / Leave work seamlessly
+  if (chat) {
+    syncRoomDomFromChat(chat);
+    const legacyRow = findMatchingLegacyChatRow(chat);
+    if (legacyRow) {
+      state.syncingLegacyClick = true;
+      try {
+        legacyRow.click();
+      } catch (_) {}
+      setTimeout(() => {
+        state.syncingLegacyClick = false;
+        // Ensure our direct room panel & metadata stay authoritative
+        $('social-room-panel')?.classList.remove('hidden');
+        syncRoomDomFromChat(chat);
+      }, 60);
+    }
+  }
+
+  setActiveChatId(clean, { force });
+  renderDirectChatsList();
+}
+
+function setActiveChatId(chatId, { force = false } = {}) {
+  const clean = String(chatId || '').trim();
+  if (!force && clean === state.activeChatId) {
     if (clean) {
       markChatAsRead(clean, Date.now());
       state.unreadCountByChat.set(clean, 0);
     }
     updateUnreadBadges();
-    decorateChatListUnreadBadges();
+    renderDirectChatsList();
     return;
   }
   state.activeChatId = clean;
@@ -383,60 +539,68 @@ function setActiveChatId(chatId) {
     markChatAsRead(clean, Date.now());
     state.unreadCountByChat.set(clean, 0);
     updateUnreadBadges();
-    decorateChatListUnreadBadges();
+    renderDirectChatsList();
     startWatchingRoomFiles(clean);
   } else {
     renderFilesCountBadge();
+    renderDirectChatsList();
   }
   switchRoomTab('talk');
   window.dispatchEvent(new CustomEvent('studyloop:active-chat-changed', {
-    detail: { chatId: state.activeChatId, chat: state.chats.find((c) => c.id === state.activeChatId) || null }
+    detail: {
+      chatId: state.activeChatId,
+      chat: state.chats.find((c) => c.id === state.activeChatId) || null,
+      force
+    }
   }));
 }
 
 function openChatRoomById(chatId) {
+  if (!chatId) {
+    openChatPage();
+    return;
+  }
+  if (state.chats.some((c) => c.id === chatId)) {
+    openDirectChatRoom(chatId);
+    return;
+  }
+  state.pendingDeepLinkChatId = chatId;
   openChatPage();
-  if (!chatId) return;
-  const target = state.chats.find((c) => c.id === chatId);
-  if (!target) return;
-  const targetTitle = getChatDisplayTitle(target);
-  const tryClick = (attempt = 0) => {
-    const rows = Array.from($('social-chats-list')?.children || []);
-    const matched = rows.find((row) => (row.textContent || '').includes(targetTitle));
-    if (matched) {
-      setActiveChatId(chatId);
-      matched.click();
-      return;
-    }
-    if (attempt < 8) {
-      setTimeout(() => tryClick(attempt + 1), 220);
-    }
-  };
-  tryClick(0);
 }
 
-function startWatchingUserChats(uid) {
+function startWatchingUserChats(uid, { isResync = false } = {}) {
   if (state.unsubChats) {
     state.unsubChats();
     state.unsubChats = null;
   }
-  state.chats = [];
-  state.chatsSnapshotPrimed = false;
-  state.lastSeenMsgTsByChat.clear();
+  if (!isResync) {
+    state.chats = [];
+    state.chatsSnapshotPrimed = false;
+    state.lastSeenMsgTsByChat.clear();
+    state.knownChatIds.clear();
+  }
 
   if (!uid) {
+    setSyncStatusUI('offline', '未ログイン');
     updateUnreadBadges();
+    renderDirectChatsList();
     return;
   }
 
+  setSyncStatusUI('connecting', isResync ? '再同期中...' : '接続中...');
   const q = query(collection(db, 'chats'), where('members', 'array-contains', uid));
   state.unsubChats = onSnapshot(
     q,
     (snap) => {
+      const fromCacheOnly = Boolean(snap.metadata?.fromCache && !navigator.onLine);
+      setSyncStatusUI(fromCacheOnly ? 'offline' : 'online', fromCacheOnly ? 'オフライン（キャッシュ）' : 'リアルタイム接続中');
+
       const list = [];
       snap.forEach((d) => {
         const data = d.data() || {};
         const lastMs = toTimestampMs(data.lastMessageAt) || toTimestampMs(data.updatedAt) || 0;
+        const createdMs = toTimestampMs(data.createdAt) || Number(data.createdAtMs || 0) || 0;
+        const sortTs = lastMs || createdMs || Date.now();
         list.push({
           id: d.id,
           type: data.type || 'dm',
@@ -446,10 +610,18 @@ function startWatchingUserChats(uid) {
           lastMessageText: String(data.lastMessageText || ''),
           lastSenderId: String(data.lastSenderId || ''),
           lastSenderName: String(data.lastSenderName || ''),
-          lastMessageAtMs: lastMs
+          lastMessageAtMs: lastMs,
+          createdAtMs: createdMs,
+          sortTs
         });
       });
-      list.sort((a, b) => (b.lastMessageAtMs || 0) - (a.lastMessageAtMs || 0));
+      list.sort((a, b) => (b.sortTs || 0) - (a.sortTs || 0));
+
+      // Detect newly added group chats (e.g., right after creating a group or being invited)
+      const newlyAddedChats = state.chatsSnapshotPrimed
+        ? list.filter((c) => !state.knownChatIds.has(c.id))
+        : [];
+      state.knownChatIds = new Set(list.map((c) => c.id));
       state.chats = list;
 
       const socialOpen = Boolean($('social-modal') && !$('social-modal').classList.contains('hidden'));
@@ -461,6 +633,7 @@ function startWatchingUserChats(uid) {
           const viewingThisRoom = socialOpen && roomOpen && state.activeChatId === ch.id && document.visibilityState === 'visible';
           if (viewingThisRoom) {
             markChatAsRead(ch.id, ch.lastMessageAtMs);
+            state.unreadCountByChat.set(ch.id, 0);
           } else {
             handleIncomingChatNotification(ch);
           }
@@ -470,26 +643,55 @@ function startWatchingUserChats(uid) {
 
       if (!state.chatsSnapshotPrimed) {
         state.chatsSnapshotPrimed = true;
-        if (state.pendingDeepLinkChatId) {
+        if (state.pendingDeepLinkChatId && list.some((c) => c.id === state.pendingDeepLinkChatId)) {
           const cid = state.pendingDeepLinkChatId;
           state.pendingDeepLinkChatId = '';
-          openChatRoomById(cid);
+          openDirectChatRoom(cid);
+        }
+      } else if (newlyAddedChats.length > 0) {
+        const recentCreate = Date.now() - state.groupCreatePendingAt < 12000;
+        const newGroup = newlyAddedChats.find((c) => c.type === 'group') || newlyAddedChats[0];
+        if (recentCreate && newGroup) {
+          state.groupCreatePendingAt = 0;
+          openDirectChatRoom(newGroup.id, { force: true });
+          showToast(`グループ「${getChatDisplayTitle(newGroup)}」を反映しました`);
         }
       }
 
-      if (roomOpen && !state.activeChatId) {
+      // Keep active room metadata synced when members or title change
+      if (state.activeChatId) {
+        const activeObj = list.find((c) => c.id === state.activeChatId);
+        if (activeObj) {
+          syncRoomDomFromChat(activeObj);
+        }
+      } else if (roomOpen) {
         const found = resolveChatByDomTitle();
         if (found) setActiveChatId(found.id);
       }
 
+      renderDirectChatsList();
       updateUnreadBadges();
       refreshPerChatUnreadCounts(uid);
       window.dispatchEvent(new CustomEvent('studyloop:chats-updated', {
         detail: { chats: state.chats, activeChatId: state.activeChatId }
       }));
     },
-    () => {}
+    () => {
+      setSyncStatusUI('offline', '再接続待機中（↻で再同期）');
+    }
   );
+}
+
+function resyncAllRealtimeStreams({ manual = false } = {}) {
+  const uid = state.user?.uid || getCurrentUser()?.uid || '';
+  if (!uid) return;
+  if (manual) showToast('チャットを再同期しています...');
+  state.unreadFetchedTsByChat.clear();
+  startWatchingUserChats(uid, { isResync: true });
+  if (state.activeChatId) {
+    startWatchingRoomFiles(state.activeChatId);
+  }
+  window.dispatchEvent(new CustomEvent('studyloop:force-resync'));
 }
 
 function renderFilesCountBadge() {
@@ -1457,9 +1659,25 @@ function openRoomSettingsModal() {
   const modal = $('v5-room-settings-modal');
   if (!modal) return;
 
-  const titleText = ($('social-room-title')?.textContent || 'チャット').trim();
-  const subEl = $('social-room-sub');
-  const subText = (subEl && !subEl.classList.contains('hidden')) ? (subEl.textContent || '').trim() : '';
+  const activeChat = state.chats.find((c) => c.id === state.activeChatId) || resolveChatByDomTitle() || null;
+  const titleText = activeChat ? getChatDisplayTitle(activeChat) : (($('social-room-title')?.textContent || 'チャット').trim());
+
+  let subText = '';
+  let isGroup = false;
+  if (activeChat) {
+    isGroup = activeChat.type === 'group';
+    if (isGroup) {
+      const names = activeChat.memberNames && typeof activeChat.memberNames === 'object' ? activeChat.memberNames : {};
+      const members = Array.isArray(activeChat.members) ? activeChat.members : [];
+      const memberStr = members.map((u) => names[u] || (u === state.user?.uid ? getMyDisplayName() : 'メンバー')).join('・');
+      subText = `${members.length}人: ${memberStr}`;
+    }
+  } else {
+    const subEl = $('social-room-sub');
+    subText = (subEl && !subEl.classList.contains('hidden')) ? (subEl.textContent || '').trim() : '';
+    const subbar = $('social-room-subbar');
+    isGroup = Boolean(subbar && !subbar.classList.contains('hidden'));
+  }
 
   if ($('v5-rs-title')) $('v5-rs-title').textContent = titleText || 'チャット';
   const membersEl = $('v5-rs-members');
@@ -1467,9 +1685,6 @@ function openRoomSettingsModal() {
     membersEl.textContent = subText;
     membersEl.classList.toggle('hidden', !subText);
   }
-
-  const subbar = $('social-room-subbar');
-  const isGroup = Boolean(subbar && !subbar.classList.contains('hidden'));
   $('v5-rs-group-section')?.classList.toggle('hidden', !isGroup);
   $('v5-rs-danger-section')?.classList.toggle('hidden', !isGroup);
 
@@ -1714,8 +1929,11 @@ function initV5Hub() {
     const roomVisible = Boolean($('social-room-panel') && !$('social-room-panel').classList.contains('hidden'));
     const socialOpen = Boolean($('social-modal') && !$('social-modal').classList.contains('hidden'));
     if (socialOpen && roomVisible) {
-      const matched = resolveChatByDomTitle();
-      if (matched) setActiveChatId(matched.id);
+      // Only infer from DOM title when opened via legacy path (e.g. Friends tab DM) and not during direct sync
+      if (!state.syncingLegacyClick && !state.activeChatId) {
+        const matched = resolveChatByDomTitle();
+        if (matched) setActiveChatId(matched.id);
+      }
     } else if (!roomVisible) {
       toggleGifPicker(false);
     }
@@ -1735,29 +1953,64 @@ function initV5Hub() {
   });
   window.addEventListener('resize', updateBottomNavState);
 
+  // Detect group creation submit so new group chat auto-opens immediately on snapshot arrival
+  $('btn-social-group-submit')?.addEventListener('click', () => {
+    state.groupCreatePendingAt = Date.now();
+  }, true);
+
+  // Manual resync + automatic online & sleep-recovery resync
+  $('btn-v6-resync')?.addEventListener('click', () => {
+    resyncAllRealtimeStreams({ manual: true });
+  });
+  window.addEventListener('online', () => {
+    resyncAllRealtimeStreams({ manual: false });
+  });
+  window.addEventListener('offline', () => {
+    setSyncStatusUI('offline', 'オフライン');
+  });
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') {
+      state.lastHiddenAt = Date.now();
+    } else if (document.visibilityState === 'visible') {
+      const awayMs = state.lastHiddenAt ? Date.now() - state.lastHiddenAt : 0;
+      if (awayMs > 45000) {
+        resyncAllRealtimeStreams({ manual: false });
+      }
+    }
+  });
+
+  // Legacy click fallback only if user somehow interacts with legacy list (ignored during direct sync)
   $('social-chats-list')?.addEventListener('click', (e) => {
+    if (state.syncingLegacyClick) return;
     const item = e.target.closest('#social-chats-list > *');
     if (!item) return;
-    const rows = Array.from($('social-chats-list').children);
-    const idx = rows.indexOf(item);
-    const txt = (item.textContent || '').trim();
-    const byTitle = state.chats.find((c) => txt.includes(getChatDisplayTitle(c)));
-    const picked = byTitle || state.chats[idx] || null;
-    if (picked) {
-      setActiveChatId(picked.id);
+    const byAttrId = item.dataset?.chatId || item.dataset?.id || item.getAttribute('data-chat-id');
+    if (byAttrId) {
+      setActiveChatId(byAttrId);
+      return;
+    }
+    const firstLine = (item.innerText || item.textContent || '').split('\n').map((s) => s.trim()).filter(Boolean)[0] || '';
+    const byExact = state.chats.find((c) => {
+      const t = getChatDisplayTitle(c);
+      return firstLine === t || firstLine === `${t} (${(c.members || []).length})`;
+    });
+    if (byExact) setActiveChatId(byExact.id);
+  }, true);
+
+  // Friends tab DM open helper: clear activeChatId briefly when clicking a friend so viewMo picks up the newly opened DM
+  $('social-friends-list')?.addEventListener('click', () => {
+    if (!state.syncingLegacyClick) {
+      state.activeChatId = '';
     }
   }, true);
 
+  // Only run legacy GIF bubble upgrade when legacy message list is actually visible
   const msgList = $('social-messages-list');
   if (msgList) {
-    new MutationObserver(() => upgradeGifBubblesInChat()).observe(msgList, { childList: true, subtree: true });
-  }
-  const chatList = $('social-chats-list');
-  if (chatList) {
     new MutationObserver(() => {
-      cleanGifPreviewsInChatList();
-      decorateChatListUnreadBadges();
-    }).observe(chatList, { childList: true, subtree: true });
+      if (msgList.classList.contains('v6-orig-msgs-hidden')) return;
+      upgradeGifBubblesInChat();
+    }).observe(msgList, { childList: true, subtree: true });
   }
 
   const triggerOutgoingPush = () => {
@@ -1778,7 +2031,12 @@ function initV5Hub() {
     if (e.key === 'Enter' && !e.isComposing) triggerOutgoingPush();
   }, true);
 
-  $('btn-v5-room-back-proxy')?.addEventListener('click', () => $('btn-room-back')?.click());
+  $('btn-v5-room-back-proxy')?.addEventListener('click', () => {
+    $('btn-room-back')?.click();
+    $('social-room-panel')?.classList.add('hidden');
+    $('social-home-panels')?.classList.remove('hidden');
+    updateBottomNavState();
+  });
   $('btn-v5-room-settings')?.addEventListener('click', openRoomSettingsModal);
   $('btn-v5-room-settings-close')?.addEventListener('click', closeRoomSettingsModal);
   $('v5-room-settings-modal')?.addEventListener('click', (e) => {
@@ -2406,5 +2664,7 @@ window.__studyloopV5 = {
   },
   sendPushToChatMembers,
   playNotifChime,
-  showInAppChatBanner
+  showInAppChatBanner,
+  openDirectChatRoom,
+  resyncAllRealtimeStreams
 };

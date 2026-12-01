@@ -12,18 +12,18 @@
   <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png">
   <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
-  <link rel="stylesheet" href="./css/tokens.css?v=6.0.3">
-  <link rel="stylesheet" href="./css/base.css?v=6.0.3">
-  <link rel="stylesheet" href="./css/home.css?v=6.0.3">
-  <link rel="stylesheet" href="./css/deck.css?v=6.0.3">
-  <link rel="stylesheet" href="./css/study.css?v=6.0.3">
-  <link rel="stylesheet" href="./css/stats.css?v=6.0.3">
-  <link rel="stylesheet" href="./css/cloud.css?v=6.0.3">
-  <link rel="stylesheet" href="./css/social.css?v=6.0.3">
-  <link rel="stylesheet" href="./css/focus.css?v=6.0.3">
-  <link rel="stylesheet" href="./css/responsive.css?v=6.0.3">
-  <link rel="stylesheet" href="./css/v5-hub.css?v=6.0.3">
-  <link rel="stylesheet" href="./css/v6-discord.css?v=6.0.3">
+  <link rel="stylesheet" href="./css/tokens.css?v=6.1.0">
+  <link rel="stylesheet" href="./css/base.css?v=6.1.0">
+  <link rel="stylesheet" href="./css/home.css?v=6.1.0">
+  <link rel="stylesheet" href="./css/deck.css?v=6.1.0">
+  <link rel="stylesheet" href="./css/study.css?v=6.1.0">
+  <link rel="stylesheet" href="./css/stats.css?v=6.1.0">
+  <link rel="stylesheet" href="./css/cloud.css?v=6.1.0">
+  <link rel="stylesheet" href="./css/social.css?v=6.1.0">
+  <link rel="stylesheet" href="./css/focus.css?v=6.1.0">
+  <link rel="stylesheet" href="./css/responsive.css?v=6.1.0">
+  <link rel="stylesheet" href="./css/v5-hub.css?v=6.1.0">
+  <link rel="stylesheet" href="./css/v6-discord.css?v=6.1.0">
   <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js"></script>
 </head>
@@ -1177,10 +1177,15 @@
             <button type="button" id="btn-social-tab-friends" class="modal-tab-btn">フレンド<span id="social-req-badge" class="social-req-badge hidden">0</span></button>
           </div>
 
-          <!-- チャット一覧 -->
+          <!-- チャット一覧（v6.1 Firestore直結リスト） -->
           <div id="social-panel-chats" class="modal-scroll-body">
+            <div id="v6-sync-bar" class="v6-sync-bar">
+              <span id="v6-sync-status" class="v6-sync-status"><span class="v6-sync-dot"></span>接続中...</span>
+              <button type="button" id="btn-v6-resync" class="mini-link-btn v6-resync-btn" title="チャット一覧とメッセージを再同期">↻ 再同期</button>
+            </div>
             <button type="button" id="btn-social-new-group" class="outline-full-btn" style="margin-bottom: 8px;">＋ グループチャットを作成</button>
-            <div id="social-chats-list" class="social-chat-list"></div>
+            <div id="v6-direct-chats-list" class="v6-direct-chats-list"></div>
+            <div id="social-chats-list" class="social-chat-list v6-legacy-chats-hidden"></div>
           </div>
 
           <!-- フレンド一覧＆申請 -->
@@ -2227,8 +2232,8 @@
     <div id="v6-voice-audios" style="display: none;"></div>
   </div>
 
-  <script type="module" src="./js/main.js?v=6.0.3"></script>
-  <script type="module" src="./js/v5-hub.js?v=6.0.3"></script>
-  <script type="module" src="./js/v6-discord.js?v=6.0.3"></script>
+  <script type="module" src="./js/main.js?v=6.1.0"></script>
+  <script type="module" src="./js/v5-hub.js?v=6.1.0"></script>
+  <script type="module" src="./js/v6-discord.js?v=6.1.0"></script>
 </body>
 </html>

@@ -272,8 +272,9 @@ export async function fetchChatUnreadCount(chat, myUid) {
     let count = 0;
     snap.forEach((d) => {
       const data = d.data() || {};
-      const ts = toMsSafe(data.createdAt) || toMsSafe(data.sentAt) || toMsSafe(data.timestamp) || 0;
-      const sender = String(data.senderId || data.uid || '');
+      if (data.deleted) return;
+      const ts = toMsSafe(data.createdAt) || Number(data.createdAtMs || 0) || toMsSafe(data.sentAt) || toMsSafe(data.timestamp) || 0;
+      const sender = String(data.senderId || data.senderUid || data.authorUid || data.uid || '');
       if (sender && sender === myUid) return;
       if (readTs === 0 || ts > readTs) {
         count += 1;

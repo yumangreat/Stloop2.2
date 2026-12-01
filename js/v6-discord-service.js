@@ -218,7 +218,7 @@ function normalizeMessageDoc(d) {
     decks: Array.isArray(data.decks) ? data.decks : null,
     deckTitle: String(data.deckTitle || deckObj?.title || deckObj?.name || ''),
     deckCount: resolvedCardCount,
-    createdAtMs: toMs(data.createdAt) || Number(data.createdAtMs || 0) || toMs(data.sentAt) || toMs(data.timestamp) || 0,
+    createdAtMs: toMs(data.createdAt) || Number(data.createdAtMs || 0) || toMs(data.sentAt) || toMs(data.timestamp) || (d.metadata?.hasPendingWrites ? Date.now() : 0),
     editedAtMs: Number(data.editedAt || 0) || toMs(data.editedAt),
     deleted: Boolean(data.deleted),
     pinned: Boolean(data.pinned),
@@ -236,22 +236,66 @@ function normalizeMessageDoc(d) {
   };
 }
 
-export function watchChannelMessages(chatId, channelId = 'general', onUpdate, onError) {
+export function watchChannelMessages(chatId, channelId = 'general', onUpdate, onError, opts = {}) {
   if (!chatId) return () => {};
   const colRef = getChannelMessagesColRef(chatId, channelId);
-  const q = query(colRef, orderBy('createdAt', 'desc'), limit(120));
-  return onSnapshot(
+  let activeUnsub = null;
+  let fellBack = false;
+  let closed = false;
+
+  const startUnorderedFallback = () => {
+    if (closed || fellBack) return;
+    fellBack = true;
+    if (activeUnsub) {
+      try { activeUnsub(); } catch (_) {}
+      activeUnsub = null;
+    }
+    activeUnsub = onSnapshot(
+      colRef,
+      (snap) => {
+        const list = [];
+        snap.forEach((d) => list.push(normalizeMessageDoc(d)));
+        list.sort((a, b) => (a.createdAtMs || 0) - (b.createdAtMs || 0));
+        const trimmed = list.length > 150 ? list.slice(-150) : list;
+        if (typeof onUpdate === 'function') onUpdate(trimmed);
+      },
+      (err) => {
+        if (typeof onError === 'function') onError(err);
+      }
+    );
+  };
+
+  const q = query(colRef, orderBy('createdAt', 'desc'), limit(150));
+  activeUnsub = onSnapshot(
     q,
     (snap) => {
       const list = [];
       snap.forEach((d) => list.push(normalizeMessageDoc(d)));
+      // If parent chat reports messages exist but createdAt-ordered query returned 0, fallback to unordered scan
+      if (list.length === 0 && opts.expectNonEmpty && !fellBack) {
+        startUnorderedFallback();
+        return;
+      }
       list.sort((a, b) => (a.createdAtMs || 0) - (b.createdAtMs || 0));
       if (typeof onUpdate === 'function') onUpdate(list);
     },
     (err) => {
+      const msg = String(err?.code || err?.message || '').toLowerCase();
+      if (!msg.includes('permission') && !fellBack) {
+        startUnorderedFallback();
+        return;
+      }
       if (typeof onError === 'function') onError(err);
     }
   );
+
+  return () => {
+    closed = true;
+    if (activeUnsub) {
+      try { activeUnsub(); } catch (_) {}
+      activeUnsub = null;
+    }
+  };
 }
 
 export async function sendChannelMessage({
@@ -467,7 +511,7 @@ export function watchUserCustomStatus(uid, onUpdate) {
 
 export async function publishPresenceToChats(chatIds, uid, payload) {
   if (!uid || !Array.isArray(chatIds) || chatIds.length === 0) return;
-  const targets = chatIds.slice(0, 12);
+  const targets = Array.from(new Set(chatIds.filter(Boolean))).slice(0, 5);
   await Promise.allSettled(
     targets.map((cid) =>
       setDoc(doc(db, 'chats', cid, 'presence', uid), {

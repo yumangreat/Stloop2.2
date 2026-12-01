@@ -316,6 +316,8 @@ function startWatchingActiveChannelMessages() {
   if (origList) origList.classList.add('v6-orig-msgs-hidden');
   if (v6List) v6List.classList.remove('hidden');
 
+  const chatObj = getActiveChatObj();
+  const expectNonEmpty = v6State.activeChannelId === 'general' && Boolean(chatObj?.lastMessageText);
   v6State.unsubMessages = watchChannelMessages(
     chatId,
     v6State.activeChannelId,
@@ -338,7 +340,8 @@ function startWatchingActiveChannelMessages() {
           v6List.innerHTML = '<div class="v6-empty-msg">このチャンネルを読み込むには Firestore ルールに <code>chats/{chatId}/{subcollection=**}</code> の許可を追加してください。</div>';
         }
       }
-    }
+    },
+    { expectNonEmpty }
   );
 }
 
@@ -1299,8 +1302,12 @@ async function broadcastMyPresence(force = false, online = true) {
   if (!force && hash === v6State.lastPresenceHash) return;
   v6State.lastPresenceHash = hash;
 
-  const chatIds = chats.map((c) => c.id);
-  await publishPresenceToChats(chatIds, uid, payload);
+  const orderedIds = [];
+  if (v6State.activeChatId) orderedIds.push(v6State.activeChatId);
+  chats.forEach((c) => {
+    if (c.id && c.id !== v6State.activeChatId) orderedIds.push(c.id);
+  });
+  await publishPresenceToChats(orderedIds, uid, payload);
 }
 
 function renderPresenceBar() {
@@ -1308,7 +1315,7 @@ function renderPresenceBar() {
   if (!bar) return;
 
   const now = Date.now();
-  const active = v6State.presence.filter((p) => p.online && now - (p.updatedAtMs || 0) < 150000);
+  const active = v6State.presence.filter((p) => p.online && now - (p.updatedAtMs || 0) < 210000);
   if (active.length === 0) {
     bar.classList.add('hidden');
     return;
@@ -1865,12 +1872,13 @@ function speakChatMessageTts(msg) {
 }
 
 /* ==================== Active Chat Room Switching ==================== */
-function onActiveChatChanged(chatId) {
+function onActiveChatChanged(chatId, { force = false } = {}) {
   const clean = String(chatId || '').trim();
-  if (clean === v6State.activeChatId && clean) return;
+  if (!force && clean === v6State.activeChatId && clean) return;
+  const keepChannel = force && clean === v6State.activeChatId ? v6State.activeChannelId : 'general';
 
   v6State.activeChatId = clean;
-  v6State.activeChannelId = 'general';
+  v6State.activeChannelId = keepChannel;
   v6State.channels = [];
   v6State.messages = [];
   v6State.presence = [];
@@ -2111,7 +2119,14 @@ function initV6Discord() {
 
   // Events from v5-hub.js
   window.addEventListener('studyloop:active-chat-changed', (e) => {
-    onActiveChatChanged(e.detail?.chatId || '');
+    onActiveChatChanged(e.detail?.chatId || '', { force: Boolean(e.detail?.force) });
+  });
+  window.addEventListener('studyloop:force-resync', () => {
+    const cid = getBridge().getActiveChatId?.() || v6State.activeChatId;
+    if (cid) {
+      onActiveChatChanged(cid, { force: true });
+    }
+    broadcastMyPresence(true, true);
   });
   window.addEventListener('studyloop:chats-updated', () => {
     syncAutoLogChatDropdown();
@@ -2120,11 +2135,11 @@ function initV6Discord() {
 
   // Presence heartbeat & lifecycle
   v6State.presenceTimer = setInterval(() => {
-    if (document.visibilityState === 'visible') {
+    if (document.visibilityState === 'visible' && navigator.onLine !== false) {
       broadcastMyPresence(true, true);
       renderPresenceBar();
     }
-  }, 45000);
+  }, 90000);
 
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible') {
