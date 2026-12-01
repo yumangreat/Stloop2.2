@@ -12,18 +12,18 @@
   <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png">
   <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
-  <link rel="stylesheet" href="./css/tokens.css?v=6.4.0">
-  <link rel="stylesheet" href="./css/base.css?v=6.4.0">
-  <link rel="stylesheet" href="./css/home.css?v=6.4.0">
-  <link rel="stylesheet" href="./css/deck.css?v=6.4.0">
-  <link rel="stylesheet" href="./css/study.css?v=6.4.0">
-  <link rel="stylesheet" href="./css/stats.css?v=6.4.0">
-  <link rel="stylesheet" href="./css/cloud.css?v=6.4.0">
-  <link rel="stylesheet" href="./css/social.css?v=6.4.0">
-  <link rel="stylesheet" href="./css/focus.css?v=6.4.0">
-  <link rel="stylesheet" href="./css/responsive.css?v=6.4.0">
-  <link rel="stylesheet" href="./css/v5-hub.css?v=6.4.0">
-  <link rel="stylesheet" href="./css/v6-discord.css?v=6.4.0">
+  <link rel="stylesheet" href="./css/tokens.css?v=6.4.1">
+  <link rel="stylesheet" href="./css/base.css?v=6.4.1">
+  <link rel="stylesheet" href="./css/home.css?v=6.4.1">
+  <link rel="stylesheet" href="./css/deck.css?v=6.4.1">
+  <link rel="stylesheet" href="./css/study.css?v=6.4.1">
+  <link rel="stylesheet" href="./css/stats.css?v=6.4.1">
+  <link rel="stylesheet" href="./css/cloud.css?v=6.4.1">
+  <link rel="stylesheet" href="./css/social.css?v=6.4.1">
+  <link rel="stylesheet" href="./css/focus.css?v=6.4.1">
+  <link rel="stylesheet" href="./css/responsive.css?v=6.4.1">
+  <link rel="stylesheet" href="./css/v5-hub.css?v=6.4.1">
+  <link rel="stylesheet" href="./css/v6-discord.css?v=6.4.1">
   <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js"></script>
 </head>
@@ -1125,7 +1125,12 @@
           <button type="button" id="btn-social-close" class="mini-link-btn" aria-label="単語帳へ戻る">← 単語帳へ</button>
           <div class="modal-title">チャット＆共有</div>
         </div>
-        <div class="v5-chat-head-right"></div>
+        <div class="v5-chat-head-right">
+          <button type="button" id="btn-v6-toggle-profile" class="v6-hdr-prof-toggle hidden" title="プロフィールを表示/隠す" aria-label="プロフィールを表示/隠す">
+            <span id="v6-hdr-prof-av" class="v6-hdr-prof-av">U</span>
+            <span id="v6-hdr-prof-arrow" class="v6-hdr-prof-arrow">▲</span>
+          </button>
+        </div>
       </div>
 
       <!-- 未ログイン -->
@@ -1151,7 +1156,7 @@
       <div id="social-main-section" class="hidden">
         <!-- ホーム（チャット一覧 / フレンド一覧） -->
         <div id="social-home-panels">
-          <div class="social-profile-bar v6-profile-bar">
+          <div id="v6-profile-bar" class="social-profile-bar v6-profile-bar">
             <div class="v6-pb-top">
               <button type="button" id="v6-my-avatar-btn" class="v6-my-avatar-btn" title="アイコン・プロフィールを編集" aria-label="プロフィール編集">U</button>
               <div class="v6-pb-identity">
@@ -1165,7 +1170,10 @@
                   <span id="social-my-code" class="social-code-pill">---</span>
                 </div>
               </div>
-              <button type="button" id="btn-v6-edit-profile" class="mini-link-btn v6-pb-edit-btn" title="アイコン・メイン名・サブ名を編集">編集</button>
+              <div class="v6-pb-top-btns">
+                <button type="button" id="btn-v6-edit-profile" class="mini-link-btn v6-pb-edit-btn" title="プロフィール編集">編集</button>
+                <button type="button" id="btn-v6-pb-hide" class="mini-link-btn v6-pb-hide-btn" title="プロフィールを隠す" aria-label="プロフィールを隠す">▲</button>
+              </div>
             </div>
             <div class="v6-pb-bottom">
               <button type="button" id="btn-v6-my-status" class="mini-link-btn v6-my-status-btn" title="カスタムステータスを設定">🟢 ステータス設定</button>
@@ -2205,8 +2213,16 @@
         </button>
       </div>
       <div class="v5-doc-preview-actions">
-        <button type="button" id="btn-v5-doc-open-tab" class="solid-action-btn" disabled>↗ 別タブで開く</button>
-        <button type="button" id="btn-v5-doc-download" class="solid-action-btn primary" disabled>⬇ 端末に保存</button>
+        <button type="button" id="btn-v5-doc-open-tab" class="solid-action-btn" disabled>↗ 別タブ</button>
+        <button type="button" id="btn-v5-doc-download" class="solid-action-btn primary" disabled>⬇ 保存</button>
+      </div>
+      <div id="v5-pdf-toolbar" class="v5-pdf-toolbar hidden">
+        <span id="v5-pdf-page-info" class="v5-pdf-page-info">読み込み中...</span>
+        <div class="v5-pdf-zoom-btns">
+          <button type="button" id="btn-v5-pdf-zoom-out" class="mini-link-btn" aria-label="縮小">－</button>
+          <span id="v5-pdf-zoom-val" class="v5-pdf-zoom-val">100%</span>
+          <button type="button" id="btn-v5-pdf-zoom-in" class="mini-link-btn" aria-label="拡大">＋</button>
+        </div>
       </div>
       <div id="v5-doc-preview-body" class="v5-doc-preview-body">
         <div class="v5-empty-box">読み込み中...</div>
@@ -2513,8 +2529,8 @@
     <div id="v6-voice-audios" style="display: none;"></div>
   </div>
 
-  <script type="module" src="./js/main.js?v=6.4.0"></script>
-  <script type="module" src="./js/v5-hub.js?v=6.4.0"></script>
-  <script type="module" src="./js/v6-discord.js?v=6.4.0"></script>
+  <script type="module" src="./js/main.js?v=6.4.1"></script>
+  <script type="module" src="./js/v5-hub.js?v=6.4.1"></script>
+  <script type="module" src="./js/v6-discord.js?v=6.4.1"></script>
 </body>
 </html>

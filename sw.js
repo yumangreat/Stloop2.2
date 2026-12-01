@@ -1,4 +1,4 @@
-const CACHE_NAME = 'studyloop-v6.4.0';
+const CACHE_NAME = 'studyloop-v6.4.1';
 const IMAGE_CACHE_NAME = 'studyloop-images-v1';
 const APP_ASSETS = [
   './',
@@ -55,7 +55,8 @@ const APP_ASSETS = [
 ];
 
 const CDN_CACHE_PREFIXES = [
-  'https://cdn.jsdelivr.net/npm/katex@'
+  'https://cdn.jsdelivr.net/npm/katex@',
+  'https://cdn.jsdelivr.net/npm/pdfjs-dist@'
 ];
 
 self.addEventListener('install', (event) => {

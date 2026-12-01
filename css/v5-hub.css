@@ -1709,3 +1709,109 @@ body.v5-has-bottom-nav #view-home {
   word-break: break-word;
   overflow: auto;
 }
+
+/* ==================== StudyLoop v6.4.1 In-App PDF.js Viewer ==================== */
+.v5-doc-preview-card {
+  width: min(860px, calc(100vw - 16px)) !important;
+  max-width: 860px !important;
+  height: 92dvh !important;
+  max-height: 92dvh !important;
+  padding: 12px !important;
+}
+
+.v5-doc-preview-actions {
+  margin-bottom: 8px !important;
+}
+
+.v5-pdf-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 5px 10px;
+  margin-bottom: 8px;
+  border-radius: 10px;
+  background: var(--surface-tint);
+  border: 1px solid var(--border);
+  flex-shrink: 0;
+}
+
+.v5-pdf-page-info {
+  font-size: 0.76rem;
+  font-weight: 800;
+  color: var(--text-sub);
+}
+
+.v5-pdf-zoom-btns {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.v5-pdf-zoom-btns .mini-link-btn {
+  min-width: 28px;
+  padding: 3px 8px !important;
+  font-weight: 900 !important;
+}
+
+.v5-pdf-zoom-val {
+  min-width: 40px;
+  text-align: center;
+  font-size: 0.75rem;
+  font-weight: 800;
+  color: var(--text);
+}
+
+.v5-doc-preview-body {
+  flex: 1 !important;
+  min-height: 0 !important;
+  max-height: none !important;
+  overflow: auto !important;
+  -webkit-overflow-scrolling: touch;
+  background: color-mix(in srgb, var(--surface-muted) 65%, var(--bg));
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 8px;
+}
+
+.v5-pdf-pages-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  min-width: fit-content;
+  margin: 0 auto;
+}
+
+.v5-pdf-page-box {
+  position: relative;
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  background: #fff;
+  border-radius: 8px;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.14);
+  overflow: hidden;
+}
+
+.v5-pdf-canvas {
+  display: block;
+}
+
+.v5-pdf-page-num {
+  position: absolute;
+  right: 8px;
+  bottom: 6px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.58);
+  color: #fff;
+  font-size: 0.66rem;
+  font-weight: 800;
+  pointer-events: none;
+}
+
+.v5-doc-preview-iframe {
+  height: 100% !important;
+  min-height: 60vh;
+}

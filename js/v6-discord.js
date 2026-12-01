@@ -315,21 +315,59 @@ function renderMyProfileBarUI() {
     subEl.classList.toggle('is-empty', !subName);
   }
 
-  const avBtn = $('v6-my-avatar-btn');
-  if (avBtn) {
-    avBtn.innerHTML = '';
+  const fillAv = (el) => {
+    if (!el) return;
+    el.innerHTML = '';
     if (avUrl) {
-      avBtn.classList.add('has-img');
-      avBtn.style.background = '';
+      el.classList.add('has-img');
+      el.style.background = '';
       const img = document.createElement('img');
       img.src = avUrl;
       img.alt = myName;
-      avBtn.appendChild(img);
+      el.appendChild(img);
     } else {
-      avBtn.classList.remove('has-img');
-      avBtn.style.background = pickAvatarBgColor(uid || myName);
-      avBtn.textContent = myName.charAt(0).toUpperCase() || 'U';
+      el.classList.remove('has-img');
+      el.style.background = pickAvatarBgColor(uid || myName);
+      el.textContent = myName.charAt(0).toUpperCase() || 'U';
     }
+  };
+  fillAv($('v6-my-avatar-btn'));
+  fillAv($('v6-hdr-prof-av'));
+  applyProfileBarCollapsedState();
+}
+
+const PROFILE_COLLAPSED_KEY = 'studyloop_v6_profile_collapsed_v1';
+
+function isProfileBarCollapsed() {
+  try {
+    return localStorage.getItem(PROFILE_COLLAPSED_KEY) === '1';
+  } catch (_) {
+    return false;
+  }
+}
+
+function setProfileBarCollapsed(collapsed) {
+  try {
+    localStorage.setItem(PROFILE_COLLAPSED_KEY, collapsed ? '1' : '0');
+  } catch (_) {}
+  applyProfileBarCollapsedState();
+}
+
+function applyProfileBarCollapsedState() {
+  const collapsed = isProfileBarCollapsed();
+  const loggedIn = Boolean(getMyUid());
+  const bar = $('v6-profile-bar');
+  const hdrBtn = $('btn-v6-toggle-profile');
+  const arrow = $('v6-hdr-prof-arrow');
+
+  if (bar) bar.classList.toggle('v6-pb-collapsed', collapsed);
+  if (hdrBtn) {
+    hdrBtn.classList.toggle('hidden', !loggedIn);
+    hdrBtn.classList.toggle('is-collapsed', collapsed);
+    hdrBtn.title = collapsed ? 'プロフィールを表示' : 'プロフィールを隠す';
+  }
+  if (arrow) {
+    arrow.textContent = collapsed ? '▼' : '▲';
   }
 }
 
@@ -3681,6 +3719,9 @@ function initV6Discord() {
   // My Profile Bar & Editor bindings
   $('v6-my-avatar-btn')?.addEventListener('click', openMyProfileModal);
   $('btn-v6-edit-profile')?.addEventListener('click', openMyProfileModal);
+  const toggleProfBar = () => setProfileBarCollapsed(!isProfileBarCollapsed());
+  $('btn-v6-toggle-profile')?.addEventListener('click', toggleProfBar);
+  $('btn-v6-pb-hide')?.addEventListener('click', () => setProfileBarCollapsed(true));
   $('btn-v6-mp-close')?.addEventListener('click', () => $('v6-my-profile-modal')?.classList.add('hidden'));
   $('btn-v6-mp-cancel')?.addEventListener('click', () => $('v6-my-profile-modal')?.classList.add('hidden'));
   $('v6-my-profile-modal')?.addEventListener('click', (e) => {
@@ -4160,6 +4201,7 @@ function initV6Discord() {
         broadcastMyPresence(true, true);
       }, 900);
     } else {
+      applyProfileBarCollapsedState();
       leaveInAppVoiceRoom();
     }
   });

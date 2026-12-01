@@ -1362,23 +1362,140 @@ async function triggerAttachmentDownload(att) {
   }
 }
 
+const PDFJS_VERSION = '3.11.174';
+const PDFJS_CDN_BASE = `https://cdn.jsdelivr.net/npm/pdfjs-dist@${PDFJS_VERSION}`;
+let pdfJsLoadPromise = null;
+let previewRenderSeq = 0;
+let activePdfState = {
+  doc: null,
+  zoom: 1.0,
+  rendering: false
+};
+
+function ensurePdfJsLoaded() {
+  if (window.pdfjsLib) return Promise.resolve(window.pdfjsLib);
+  if (pdfJsLoadPromise) return pdfJsLoadPromise;
+  pdfJsLoadPromise = new Promise((resolve, reject) => {
+    const script = document.createElement('script');
+    script.src = `${PDFJS_CDN_BASE}/build/pdf.min.js`;
+    script.async = true;
+    script.onload = () => {
+      if (window.pdfjsLib) {
+        window.pdfjsLib.GlobalWorkerOptions.workerSrc = `${PDFJS_CDN_BASE}/build/pdf.worker.min.js`;
+        resolve(window.pdfjsLib);
+      } else {
+        pdfJsLoadPromise = null;
+        reject(new Error('PDF.js の初期化に失敗しました'));
+      }
+    };
+    script.onerror = () => {
+      pdfJsLoadPromise = null;
+      reject(new Error('PDFビューアの読み込みに失敗しました'));
+    };
+    document.head.appendChild(script);
+  });
+  return pdfJsLoadPromise;
+}
+
+function cleanupActivePdfPreview() {
+  previewRenderSeq += 1;
+  if (activePdfState.doc) {
+    try { activePdfState.doc.destroy(); } catch (_) {}
+    activePdfState.doc = null;
+  }
+  activePdfState.rendering = false;
+  $('v5-pdf-toolbar')?.classList.add('hidden');
+}
+
+async function renderPdfPagesToBody(pdfDoc, seq) {
+  const bodyEl = $('v5-doc-preview-body');
+  const pageInfo = $('v5-pdf-page-info');
+  const zoomVal = $('v5-pdf-zoom-val');
+  if (!bodyEl || !pdfDoc) return;
+
+  activePdfState.rendering = true;
+  const totalPages = pdfDoc.numPages;
+  const zoom = activePdfState.zoom;
+  if (zoomVal) zoomVal.textContent = `${Math.round(zoom * 100)}%`;
+  if (pageInfo) pageInfo.textContent = `全${totalPages}ページ（描画中...）`;
+
+  const pagesWrap = document.createElement('div');
+  pagesWrap.className = 'v5-pdf-pages-wrap';
+  bodyEl.innerHTML = '';
+  bodyEl.appendChild(pagesWrap);
+
+  const containerW = Math.max(240, (bodyEl.clientWidth || Math.min(window.innerWidth - 48, 720)) - 16);
+  const dpr = Math.min(window.devicePixelRatio || 1, 2.2);
+
+  try {
+    for (let pageNum = 1; pageNum <= totalPages; pageNum++) {
+      if (seq !== previewRenderSeq) return;
+      const page = await pdfDoc.getPage(pageNum);
+      if (seq !== previewRenderSeq) return;
+
+      const baseVp = page.getViewport({ scale: 1.0 });
+      const fitScale = (containerW / baseVp.width) * zoom;
+      const cssW = Math.floor(baseVp.width * fitScale);
+      const cssH = Math.floor(baseVp.height * fitScale);
+      const renderVp = page.getViewport({ scale: fitScale * dpr });
+
+      const pageBox = document.createElement('div');
+      pageBox.className = 'v5-pdf-page-box';
+
+      const canvas = document.createElement('canvas');
+      canvas.className = 'v5-pdf-canvas';
+      canvas.width = Math.max(1, Math.floor(renderVp.width));
+      canvas.height = Math.max(1, Math.floor(renderVp.height));
+      canvas.style.width = `${cssW}px`;
+      canvas.style.height = `${cssH}px`;
+
+      const badge = document.createElement('div');
+      badge.className = 'v5-pdf-page-num';
+      badge.textContent = `${pageNum} / ${totalPages}`;
+
+      pageBox.appendChild(canvas);
+      pageBox.appendChild(badge);
+      pagesWrap.appendChild(pageBox);
+
+      const ctx = canvas.getContext('2d', { alpha: false });
+      if (ctx) {
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        await page.render({ canvasContext: ctx, viewport: renderVp }).promise;
+      }
+      if (seq !== previewRenderSeq) return;
+      if (pageInfo) pageInfo.textContent = pageNum < totalPages ? `描画中 ${pageNum} / ${totalPages}` : `全${totalPages}ページ`;
+    }
+  } finally {
+    if (seq === previewRenderSeq) {
+      activePdfState.rendering = false;
+      if (pageInfo) pageInfo.textContent = `全${totalPages}ページ`;
+    }
+  }
+}
+
 async function openAttachmentPreview(att) {
   const modal = $('v5-doc-preview-modal');
   const titleEl = $('v5-doc-preview-title');
   const bodyEl = $('v5-doc-preview-body');
   const openTabBtn = $('btn-v5-doc-open-tab');
   const dlBtn = $('btn-v5-doc-download');
+  const pdfBar = $('v5-pdf-toolbar');
   if (!modal || !bodyEl || !state.activeChatId || !att) return;
 
+  cleanupActivePdfPreview();
+  const mySeq = ++previewRenderSeq;
   state.previewDocEntry = null;
   if (titleEl) titleEl.textContent = att.name;
   if (openTabBtn) openTabBtn.disabled = true;
   if (dlBtn) dlBtn.disabled = true;
-  bodyEl.innerHTML = '<div class="v5-empty-box">ファイルを読み込み中...</div>';
+  if (pdfBar) pdfBar.classList.add('hidden');
+  bodyEl.innerHTML = '<div class="v5-empty-box">読み込み中...</div>';
   modal.classList.remove('hidden');
 
   try {
     const entry = await downloadRoomFileAttachment(state.activeChatId, att);
+    if (mySeq !== previewRenderSeq) return;
     state.previewDocEntry = { ...entry, att };
     if (openTabBtn) openTabBtn.disabled = false;
     if (dlBtn) dlBtn.disabled = false;
@@ -1387,16 +1504,39 @@ async function openAttachmentPreview(att) {
     bodyEl.innerHTML = '';
 
     if (meta.kind === 'pdf') {
-      const hint = document.createElement('div');
-      hint.className = 'muted-small';
-      hint.style.cssText = 'text-align:center; margin-bottom:6px; line-height:1.45;';
-      hint.textContent = 'スマホでプレビューが表示されない場合は上の「↗ 別タブで開く」または「⬇ 端末に保存」を押してください。';
-      const iframe = document.createElement('iframe');
-      iframe.src = entry.url;
-      iframe.className = 'v5-doc-preview-iframe';
-      iframe.title = att.name;
-      bodyEl.appendChild(hint);
-      bodyEl.appendChild(iframe);
+      try {
+        bodyEl.innerHTML = '<div class="v5-empty-box">PDFを展開中...</div>';
+        const pdfjsLib = await ensurePdfJsLoaded();
+        if (mySeq !== previewRenderSeq) return;
+        const buf = await entry.blob.arrayBuffer();
+        if (mySeq !== previewRenderSeq) return;
+
+        const loadingTask = pdfjsLib.getDocument({
+          data: new Uint8Array(buf),
+          cMapUrl: `${PDFJS_CDN_BASE}/cmaps/`,
+          cMapPacked: true,
+          standardFontDataUrl: `${PDFJS_CDN_BASE}/standard_fonts/`
+        });
+        const pdfDoc = await loadingTask.promise;
+        if (mySeq !== previewRenderSeq) {
+          try { pdfDoc.destroy(); } catch (_) {}
+          return;
+        }
+        activePdfState.doc = pdfDoc;
+        activePdfState.zoom = 1.0;
+        if (pdfBar) pdfBar.classList.remove('hidden');
+        await renderPdfPagesToBody(pdfDoc, mySeq);
+      } catch (pdfErr) {
+        if (mySeq !== previewRenderSeq) return;
+        if (pdfBar) pdfBar.classList.add('hidden');
+        // Fallback to native iframe if PDF.js could not load (e.g. offline)
+        const iframe = document.createElement('iframe');
+        iframe.src = entry.url;
+        iframe.className = 'v5-doc-preview-iframe';
+        iframe.title = att.name;
+        bodyEl.innerHTML = '';
+        bodyEl.appendChild(iframe);
+      }
     } else if (meta.kind === 'image') {
       const img = document.createElement('img');
       img.src = entry.url;
@@ -1420,12 +1560,12 @@ async function openAttachmentPreview(att) {
         <div class="v5-empty-box">
           <div style="font-size:2.2rem; margin-bottom:8px;">${meta.icon}</div>
           <strong style="color:var(--text);">${escapeHtml(att.name)}</strong><br>
-          <span>${escapeHtml(meta.badge)} ・ ${escapeHtml(formatFileSize(att.size))}</span><br><br>
-          上の「⬇ 端末に保存」から開いて閲覧してください。
+          <span>${escapeHtml(meta.badge)} ・ ${escapeHtml(formatFileSize(att.size))}</span>
         </div>
       `;
     }
   } catch (err) {
+    if (mySeq !== previewRenderSeq) return;
     bodyEl.innerHTML = `<div class="v5-empty-box">${escapeHtml(err?.message || '読み込みに失敗しました')}</div>`;
   }
 }
@@ -2557,16 +2697,25 @@ function initV5Hub() {
     }
   });
 
-  $('btn-v5-doc-preview-close')?.addEventListener('click', () => {
+  const closeDocPreviewModal = () => {
+    cleanupActivePdfPreview();
     $('v5-doc-preview-modal')?.classList.add('hidden');
     if ($('v5-doc-preview-body')) $('v5-doc-preview-body').innerHTML = '';
-  });
+  };
+  $('btn-v5-doc-preview-close')?.addEventListener('click', closeDocPreviewModal);
   $('v5-doc-preview-modal')?.addEventListener('click', (e) => {
-    if (e.target === $('v5-doc-preview-modal')) {
-      $('v5-doc-preview-modal')?.classList.add('hidden');
-      if ($('v5-doc-preview-body')) $('v5-doc-preview-body').innerHTML = '';
-    }
+    if (e.target === $('v5-doc-preview-modal')) closeDocPreviewModal();
   });
+  const stepPdfZoom = (delta) => {
+    if (!activePdfState.doc) return;
+    const next = Math.max(0.6, Math.min(2.4, Math.round((activePdfState.zoom + delta) * 10) / 10));
+    if (next === activePdfState.zoom) return;
+    activePdfState.zoom = next;
+    const seq = ++previewRenderSeq;
+    renderPdfPagesToBody(activePdfState.doc, seq);
+  };
+  $('btn-v5-pdf-zoom-in')?.addEventListener('click', () => stepPdfZoom(0.25));
+  $('btn-v5-pdf-zoom-out')?.addEventListener('click', () => stepPdfZoom(-0.25));
   $('btn-v5-doc-open-tab')?.addEventListener('click', () => {
     const entry = state.previewDocEntry;
     if (!entry?.url) return;
