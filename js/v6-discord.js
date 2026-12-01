@@ -1,7 +1,16 @@
 import { watchAuthState, getCurrentUser } from './firebase-sync.js';
 import { escapeHtml } from './math-renderer.js';
 import { showAlert, showConfirm, showToast } from './views/modal.js';
+import { uploadRawFileToCloudinary } from './cloudinary-service.js';
 import { extractGifUrlFromText } from './v5-gif-service.js';
+import {
+  FILE_CATEGORIES,
+  MAX_ATTACHMENT_BYTES,
+  formatFileSize,
+  getAttachmentMetaIcon,
+  uploadRoomFileAttachment,
+  createRoomFile
+} from './v5-files-service.js';
 import {
   QUICK_REACTIONS,
   CUSTOM_STATUS_PRESETS,
@@ -34,7 +43,9 @@ import {
   leaveVoicePresence,
   watchVoiceParticipants,
   sendVoiceSignal,
-  watchVoiceSignalsForMe
+  watchVoiceSignalsForMe,
+  updateChannelReadReceipt,
+  watchChatReadReceipts
 } from './v6-discord-service.js';
 
 const $ = (id) => document.getElementById(id);
@@ -52,12 +63,20 @@ const v6State = {
   messages: [],
   presence: [],
   roomVoiceMembers: [],
+  readReceipts: [],
 
   unsubChannels: null,
   unsubMessages: null,
   unsubPresence: null,
   unsubRoomVoice: null,
+  unsubReadReceipts: null,
   unsubCustomStatus: null,
+
+  lastPublishedReadKey: '',
+  composerTrayOpen: false,
+  selectShareMode: false,
+  selectedMsgIds: new Set(),
+  pendingForwardItems: [],
 
   replyTo: null,      // { id, senderName, text }
   editingMsg: null,   // { id, text }
@@ -173,21 +192,110 @@ function parseMentionsFromText(text, chat) {
   return Array.from(new Set(found));
 }
 
-function renderFormattedMessageText(text, chat) {
-  const escaped = escapeHtml(text || '');
-  // Highlight @mentions
-  const memberNames = getChatMemberList(chat).map((m) => m.name).filter(Boolean);
-  let html = escaped.replace(/(https?:\/\/[^\s<]+)/g, (url) => {
+function formatInlineMarkdown(escapedLine, memberNames) {
+  let s = escapedLine;
+  // Inline code placeholders so formatting doesn't touch inside backticks
+  const codeSlots = [];
+  s = s.replace(/`([^`\n]+)`/g, (_, inner) => {
+    const idx = codeSlots.length;
+    codeSlots.push(`<code class="v6-md-code">${inner}</code>`);
+    return `\uE000C${idx}\uE001`;
+  });
+
+  // Auto-link URLs
+  s = s.replace(/(https?:\/\/[^\s<]+)/g, (url) => {
     return `<a href="${url}" target="_blank" rel="noopener noreferrer" class="v6-msg-link">${url}</a>`;
   });
-  html = html.replace(/(@全員|@everyone)/gi, '<span class="v6-mention-chip all">$1</span>');
+
+  // Spoiler ||text||
+  s = s.replace(/\|\|([^|\n]+)\|\|/g, '<span class="v6-md-spoiler" role="button" tabindex="0" title="タップして表示">$1</span>');
+  // Bold **text**
+  s = s.replace(/\*\*([^*\n]+)\*\*/g, '<strong>$1</strong>');
+  // Strikethrough ~~text~~
+  s = s.replace(/~~([^~\n]+)~~/g, '<del>$1</del>');
+  // Italic *text*
+  s = s.replace(/(^|[^*])\*([^*\n]+)\*(?!\*)/g, '$1<em>$2</em>');
+
+  // Mentions
+  s = s.replace(/(@全員|@everyone)/gi, '<span class="v6-mention-chip all">$1</span>');
   memberNames.forEach((name) => {
     const safe = escapeHtml(name).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     if (!safe) return;
     const re = new RegExp(`@${safe}`, 'g');
-    html = html.replace(re, `<span class="v6-mention-chip">@${escapeHtml(name)}</span>`);
+    s = s.replace(re, `<span class="v6-mention-chip">@${escapeHtml(name)}</span>`);
   });
-  return html.replace(/\n/g, '<br>');
+
+  // Restore inline code slots
+  s = s.replace(/\uE000C(\d+)\uE001/g, (_, i) => codeSlots[Number(i)] || '');
+  return s;
+}
+
+function renderFormattedMessageText(text, chat) {
+  const memberNames = getChatMemberList(chat).map((m) => m.name).filter(Boolean);
+  const lines = String(text || '').split(/\r?\n/);
+  const parts = lines.map((rawLine) => {
+    // Support both half-width space and Japanese full-width space after #
+    const h1 = rawLine.match(/^#[\s\u3000]+(.+)$/);
+    if (h1) return `<div class="v6-md-h1">${formatInlineMarkdown(escapeHtml(h1[1]), memberNames)}</div>`;
+
+    const h2 = rawLine.match(/^##[\s\u3000]+(.+)$/);
+    if (h2) return `<div class="v6-md-h2">${formatInlineMarkdown(escapeHtml(h2[1]), memberNames)}</div>`;
+
+    const h3 = rawLine.match(/^###[\s\u3000]+(.+)$/);
+    if (h3) return `<div class="v6-md-h3">${formatInlineMarkdown(escapeHtml(h3[1]), memberNames)}</div>`;
+
+    const sub = rawLine.match(/^-#[\s\u3000]+(.+)$/);
+    if (sub) return `<div class="v6-md-sub">${formatInlineMarkdown(escapeHtml(sub[1]), memberNames)}</div>`;
+
+    const qt = rawLine.match(/^>[\s\u3000]?(.+)$/);
+    if (qt) return `<div class="v6-md-quote">${formatInlineMarkdown(escapeHtml(qt[1]), memberNames)}</div>`;
+
+    if (!rawLine.trim()) return '<div class="v6-md-spacer"></div>';
+    return `<div class="v6-md-line">${formatInlineMarkdown(escapeHtml(rawLine), memberNames)}</div>`;
+  });
+  return parts.join('');
+}
+
+function getReadersForMessage(msg) {
+  const myUid = getMyUid();
+  if (!msg || !myUid || msg.deleted || msg.isBot) return [];
+  const msgTs = Number(msg.createdAtMs || 0);
+  if (!msgTs) return [];
+  const chId = v6State.activeChannelId || 'general';
+  const chat = getActiveChatObj();
+  const namesMap = chat?.memberNames && typeof chat.memberNames === 'object' ? chat.memberNames : {};
+
+  return v6State.readReceipts
+    .filter((r) => {
+      if (!r.uid || r.uid === myUid) return false;
+      const chTs = Number(r.channelReads?.[chId] || 0);
+      const fallbackTs = chId === 'general' ? Number(r.lastReadAtMs || 0) : 0;
+      const readTs = Math.max(chTs, fallbackTs);
+      return readTs >= msgTs;
+    })
+    .map((r) => ({
+      uid: r.uid,
+      name: String(namesMap[r.uid] || r.name || 'メンバー')
+    }));
+}
+
+function publishMyChannelReadReceipt(force = false) {
+  const uid = getMyUid();
+  const chatId = v6State.activeChatId;
+  const chId = v6State.activeChannelId || 'general';
+  if (!uid || !chatId) return;
+
+  const socialOpen = Boolean($('social-modal') && !$('social-modal').classList.contains('hidden'));
+  const roomOpen = Boolean($('social-room-panel') && !$('social-room-panel').classList.contains('hidden'));
+  if (!socialOpen || !roomOpen || document.visibilityState !== 'visible') return;
+
+  const latestMsg = v6State.messages.length > 0 ? v6State.messages[v6State.messages.length - 1] : null;
+  const latestTs = Number(latestMsg?.createdAtMs || 0);
+  const key = `${chatId}:${chId}:${latestTs}`;
+  if (!force && key === v6State.lastPublishedReadKey) return;
+  v6State.lastPublishedReadKey = key;
+
+  updateChannelReadReceipt(chatId, chId, uid, getMyName(), Math.max(Date.now(), latestTs));
 }
 
 function isMessageMentioningMe(msg) {
@@ -278,13 +386,17 @@ function updateComposerReadOnlyState() {
   if (roBar) roBar.classList.toggle('hidden', !readOnly);
   if (composer) composer.classList.toggle('v6-composer-locked', readOnly);
 
-  // Deck sharing uses social-view.js which posts to #一般
   if (deckBtn) {
-    deckBtn.classList.toggle('hidden', activeCh.id !== 'general');
+    deckBtn.classList.add('hidden');
+  }
+  const trayDeckBtn = $('btn-v6-tray-deck');
+  if (trayDeckBtn) {
+    trayDeckBtn.disabled = activeCh.id !== 'general';
+    trayDeckBtn.title = activeCh.id === 'general' ? '単語帳を共有' : '単語帳共有は #一般 で利用できます';
   }
   if (input && !v6State.editingMsg) {
     input.placeholder = activeCh.id === 'general'
-      ? 'メッセージを入力...（@でメンション）'
+      ? 'メッセージを入力...（# で大文字・@メンション）'
       : `#${activeCh.name} にメッセージを入力...`;
   }
 }
@@ -325,6 +437,7 @@ function startWatchingActiveChannelMessages() {
       v6State.messages = list;
       renderMessagesList();
       updatePinsBadge();
+      publishMyChannelReadReceipt(false);
       if (v6State.threadOpen && v6State.threadParentMsg) {
         const updatedParent = list.find((m) => m.id === v6State.threadParentMsg.id);
         if (updatedParent) v6State.threadParentMsg = updatedParent;
@@ -435,6 +548,26 @@ function renderMessagesList() {
 
     const gifUrl = !msg.deleted ? extractGifUrlFromText(msg.text) : '';
     const isDeckMsg = !msg.deleted && (msg.type === 'deck' || Boolean(msg.deck) || (Array.isArray(msg.decks) && msg.decks.length > 0));
+    const msgImages = !msg.deleted && Array.isArray(msg.images) ? msg.images : [];
+    const msgAttachments = !msg.deleted && Array.isArray(msg.attachments) ? msg.attachments : [];
+    const hasRichMedia = msgImages.length > 0 || msgAttachments.length > 0;
+    const isShareable = !msg.deleted && !isDeckMsg && !gifUrl && (hasRichMedia || Boolean(msg.text));
+
+    // Selection checkbox when multi-select-to-shared mode is active
+    if (v6State.selectShareMode && isShareable) {
+      const isSelected = v6State.selectedMsgIds.has(msg.id);
+      row.classList.add('v6-select-mode-row');
+      if (isSelected) row.classList.add('v6-row-selected');
+      const selPill = document.createElement('button');
+      selPill.type = 'button';
+      selPill.className = 'v6-select-check-pill' + (isSelected ? ' checked' : '');
+      selPill.textContent = isSelected ? '☑ 選択中' : '☐ 共有へ選択';
+      selPill.addEventListener('click', (e) => {
+        e.stopPropagation();
+        toggleSelectMsgForShare(msg.id);
+      });
+      row.appendChild(selPill);
+    }
 
     if (msg.deleted) {
       bubble.classList.add('is-deleted');
@@ -483,15 +616,129 @@ function renderMessagesList() {
       impBtn.addEventListener('click', () => triggerHiddenDeckImport(msg.deckTitle, thisOrdinal));
       bubble.appendChild(info);
       bubble.appendChild(impBtn);
+    } else if (hasRichMedia) {
+      bubble.classList.add('is-media');
+      if (msg.text) {
+        const cap = document.createElement('div');
+        cap.className = 'v6-media-caption';
+        cap.innerHTML = renderFormattedMessageText(msg.text, chat);
+        bubble.appendChild(cap);
+      }
+
+      if (msgImages.length > 0) {
+        const gallery = document.createElement('div');
+        gallery.className = 'v6-chat-img-grid' + (msgImages.length === 1 ? ' single' : '');
+        msgImages.forEach((url) => {
+          const imgBtn = document.createElement('button');
+          imgBtn.type = 'button';
+          imgBtn.className = 'v6-chat-img-item';
+          const im = document.createElement('img');
+          im.src = url;
+          im.alt = '添付写真';
+          im.loading = 'lazy';
+          imgBtn.appendChild(im);
+          imgBtn.addEventListener('click', () => {
+            if (v6State.selectShareMode) {
+              toggleSelectMsgForShare(msg.id);
+            } else {
+              getBridge().openLightbox?.(url);
+            }
+          });
+          gallery.appendChild(imgBtn);
+        });
+        bubble.appendChild(gallery);
+
+        const imgFoot = document.createElement('div');
+        imgFoot.className = 'v6-media-foot';
+        const saveImgBtn = document.createElement('button');
+        saveImgBtn.type = 'button';
+        saveImgBtn.className = 'mini-link-btn v6-to-shared-pill';
+        saveImgBtn.textContent = '📁 共有ファイルへ飛ばす';
+        saveImgBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          openSendToSharedModal([msg]);
+        });
+        imgFoot.appendChild(saveImgBtn);
+        bubble.appendChild(imgFoot);
+      }
+
+      if (msgAttachments.length > 0) {
+        const attList = document.createElement('div');
+        attList.className = 'v6-chat-att-list';
+        msgAttachments.forEach((att) => {
+          const meta = getAttachmentMetaIcon(att.name, att.mimeType);
+          const card = document.createElement('div');
+          card.className = 'v6-chat-att-card';
+          card.innerHTML = `
+            <div class="v6-chat-att-top">
+              <span class="v6-chat-att-ic">${meta.icon}</span>
+              <div class="v6-chat-att-info">
+                <div class="v6-chat-att-name">${escapeHtml(att.name)}</div>
+                <div class="v6-chat-att-sub">${escapeHtml(meta.badge)} ・ ${escapeHtml(formatFileSize(att.size))}</div>
+              </div>
+            </div>
+            <div class="v6-chat-att-btns">
+              <button type="button" class="mini-link-btn primary-pill" data-act="open">👁 開く</button>
+              <button type="button" class="mini-link-btn" data-act="dl">⬇ 保存</button>
+              <button type="button" class="mini-link-btn v6-to-shared-pill" data-act="share">📁 共有へ</button>
+            </div>
+          `;
+          card.querySelector('[data-act="open"]')?.addEventListener('click', (e) => {
+            e.stopPropagation();
+            getBridge().openAttachmentPreview?.(att);
+          });
+          card.querySelector('[data-act="dl"]')?.addEventListener('click', (e) => {
+            e.stopPropagation();
+            getBridge().triggerAttachmentDownload?.(att);
+          });
+          card.querySelector('[data-act="share"]')?.addEventListener('click', (e) => {
+            e.stopPropagation();
+            openSendToSharedModal([{ ...msg, attachments: [att], images: [] }]);
+          });
+          attList.appendChild(card);
+        });
+        bubble.appendChild(attList);
+      }
     } else {
-      bubble.innerHTML = renderFormattedMessageText(msg.text, chat);
+      if (msg.threadTitle) {
+        const tBadge = document.createElement('div');
+        tBadge.className = 'v6-thread-starter-tag';
+        tBadge.textContent = `🧵 スレッド: ${msg.threadTitle}`;
+        bubble.appendChild(tBadge);
+      }
+      const txtBox = document.createElement('div');
+      txtBox.className = 'v6-msg-rich-text';
+      txtBox.innerHTML = renderFormattedMessageText(msg.text, chat);
+      bubble.appendChild(txtBox);
     }
 
     bubbleWrap.appendChild(bubble);
 
+    // Read receipt indicator for my own messages (DM: 既読 / Group: 既読 N)
+    if (isMe && !msg.deleted) {
+      const readers = getReadersForMessage(msg);
+      if (readers.length > 0) {
+        const readBtn = document.createElement('button');
+        readBtn.type = 'button';
+        readBtn.className = 'v6-read-receipt-btn';
+        readBtn.textContent = chat?.type === 'group' ? `既読 ${readers.length}` : '既読';
+        readBtn.title = `既読: ${readers.map((r) => r.name).join('・')}`;
+        readBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          const listStr = readers.map((r) => r.name).join('、');
+          showToast(`👀 既読 (${readers.length}人): ${listStr}`);
+        });
+        bubbleWrap.appendChild(readBtn);
+      }
+    }
+
     if (!msg.deleted) {
       row.classList.add('v6-pressable');
       attachMessageLongPress(bubble, row, () => {
+        if (v6State.selectShareMode && isShareable) {
+          toggleSelectMsgForShare(msg.id);
+          return;
+        }
         openMessageActionSheet({
           mode: 'channel',
           msg,
@@ -667,7 +914,13 @@ function openMessageActionSheet({ mode = 'channel', msg, isMe = false, isDeckMsg
   if (prevEl) {
     const snippet = gifUrl
       ? '🎞 GIF画像'
-      : (isDeckMsg ? `📚 ${msg.deckTitle || '共有単語帳'}` : String(msg.text || '').slice(0, 70));
+      : (isDeckMsg
+          ? `📚 ${msg.deckTitle || '共有単語帳'}`
+          : (Array.isArray(msg.attachments) && msg.attachments.length > 0
+              ? `📎 ${msg.attachments[0].name}`
+              : (Array.isArray(msg.images) && msg.images.length > 0
+                  ? `📷 写真 (${msg.images.length}枚)`
+                  : String(msg.text || '').slice(0, 70))));
     prevEl.innerHTML = `<strong>${escapeHtml(msg.senderName || 'ユーザー')}</strong><span>${escapeHtml(snippet)}</span>`;
   }
 
@@ -757,6 +1010,12 @@ function openMessageActionSheet({ mode = 'channel', msg, isMe = false, isDeckMsg
     });
   }
 
+  const msgHasMedia = (Array.isArray(msg.images) && msg.images.length > 0) || (Array.isArray(msg.attachments) && msg.attachments.length > 0);
+  if (mode === 'channel' && !isDeckMsg && !gifUrl && (msgHasMedia || msg.text)) {
+    addSheetItem('📁', '共有ファイルへ飛ばす', () => openSendToSharedModal([msg]));
+    addSheetItem('☑️', '複数選んで共有ファイルへ', () => enterSelectShareMode(msg.id));
+  }
+
   if (!isDeckMsg && !gifUrl && msg.text) {
     addSheetItem('📋', 'テキストをコピー', async () => {
       try {
@@ -768,7 +1027,7 @@ function openMessageActionSheet({ mode = 'channel', msg, isMe = false, isDeckMsg
     });
   }
 
-  if (mode === 'channel' && isMe && !isDeckMsg && !gifUrl) {
+  if (mode === 'channel' && isMe && !isDeckMsg && !gifUrl && (!msgHasMedia || msg.text)) {
     addSheetItem('✏️', 'メッセージを編集', () => startEditMessage(msg));
   }
 
@@ -873,6 +1132,7 @@ async function handleV6ComposerSend() {
   const mentions = parseMentionsFromText(txt, chat);
 
   input.value = '';
+  if (input.tagName === 'TEXTAREA') input.style.height = '38px';
   clearReplyState();
   hideMentionPopup();
 
@@ -1893,6 +2153,11 @@ function onActiveChatChanged(chatId, { force = false } = {}) {
   if (v6State.unsubMessages) { v6State.unsubMessages(); v6State.unsubMessages = null; }
   if (v6State.unsubPresence) { v6State.unsubPresence(); v6State.unsubPresence = null; }
   if (v6State.unsubRoomVoice) { v6State.unsubRoomVoice(); v6State.unsubRoomVoice = null; }
+  if (v6State.unsubReadReceipts) { v6State.unsubReadReceipts(); v6State.unsubReadReceipts = null; }
+  v6State.readReceipts = [];
+  v6State.lastPublishedReadKey = '';
+  exitSelectShareMode();
+  toggleComposerTray(false);
 
   renderChannelBar();
   renderPresenceBar();
@@ -1915,6 +2180,11 @@ function onActiveChatChanged(chatId, { force = false } = {}) {
     renderPresenceBar();
   });
 
+  v6State.unsubReadReceipts = watchChatReadReceipts(clean, (list) => {
+    v6State.readReceipts = list;
+    renderMessagesList();
+  });
+
   v6State.unsubRoomVoice = watchVoiceParticipants(clean, (list) => {
     v6State.roomVoiceMembers = list;
     updateVoiceTopButton();
@@ -1924,6 +2194,434 @@ function onActiveChatChanged(chatId, { force = false } = {}) {
 }
 
 /* ==================== Init ==================== */
+
+/* ==================== v6.2.0 Composer Tray, In-Chat Files, Thread Creator & Forward to Shared ==================== */
+function toggleComposerTray(force = null) {
+  const next = force === null ? !v6State.composerTrayOpen : Boolean(force);
+  v6State.composerTrayOpen = next;
+  const tray = $('v6-composer-tray');
+  const btn = $('btn-v6-composer-plus');
+  if (tray) tray.classList.toggle('hidden', !next);
+  if (btn) {
+    btn.classList.toggle('active', next);
+    btn.textContent = next ? '×' : '＋';
+  }
+  if (next) {
+    getBridge().toggleGifPicker?.(false);
+    $('social-deck-picker')?.classList.add('hidden');
+  }
+}
+
+function setChatUploadProgress(visible, label = '', pct = 0) {
+  const box = $('v6-chat-upload-progress');
+  if (!box) return;
+  box.classList.toggle('hidden', !visible);
+  if ($('v6-cup-label')) $('v6-cup-label').textContent = label;
+  if ($('v6-cup-pct')) $('v6-cup-pct').textContent = `${pct}%`;
+  if ($('v6-cup-fill')) $('v6-cup-fill').style.width = `${Math.max(0, Math.min(100, pct))}%`;
+}
+
+function insertComposerFormat(prefix, suffix = '', lineStart = false) {
+  const input = $('social-chat-input');
+  if (!input) return;
+  const val = input.value || '';
+  const s = input.selectionStart ?? val.length;
+  const e = input.selectionEnd ?? val.length;
+  const selected = val.slice(s, e);
+
+  if (lineStart) {
+    const before = val.slice(0, s);
+    const needNl = before.length > 0 && !before.endsWith('\n') ? '\n' : '';
+    const ins = needNl + prefix + selected;
+    input.value = before + ins + val.slice(e);
+    const pos = before.length + ins.length;
+    input.focus();
+    input.setSelectionRange(pos, pos);
+  } else {
+    const ins = prefix + selected + suffix;
+    input.value = val.slice(0, s) + ins + val.slice(e);
+    const pos = selected ? s + ins.length : s + prefix.length;
+    input.focus();
+    input.setSelectionRange(pos, pos);
+  }
+  input.dispatchEvent(new Event('input', { bubbles: true }));
+}
+
+async function handleChatPhotoUpload(files) {
+  const list = Array.from(files || []);
+  const chatId = v6State.activeChatId;
+  const uid = getMyUid();
+  if (!list.length || !chatId || !uid) return;
+  toggleComposerTray(false);
+
+  const activeCh = getActiveChannelObj();
+  if (activeCh.type === 'announcement' && activeCh.createdBy && activeCh.createdBy !== uid) {
+    showToast('アナウンスチャンネルは作成者のみ投稿できます');
+    return;
+  }
+
+  const caption = ($('social-chat-input')?.value || '').trim();
+  const urls = [];
+  try {
+    for (let i = 0; i < list.length; i++) {
+      const f = list[i];
+      const pct = Math.round(((i + 0.3) / list.length) * 100);
+      setChatUploadProgress(true, `📷 写真を送信中 (${i + 1}/${list.length})`, pct);
+      const url = await uploadRawFileToCloudinary(f, { isGif: f.type === 'image/gif' });
+      urls.push(url);
+    }
+    setChatUploadProgress(true, '送信完了処理中...', 100);
+    const chat = getActiveChatObj();
+    const senderName = getMyName();
+    await sendChannelMessage({
+      chatId,
+      channelId: v6State.activeChannelId,
+      channelName: activeCh.name,
+      senderId: uid,
+      senderName,
+      text: caption,
+      type: 'image',
+      images: urls,
+      replyTo: v6State.replyTo ? { ...v6State.replyTo } : null
+    });
+    if ($('social-chat-input')) {
+      $('social-chat-input').value = '';
+      if ($('social-chat-input').tagName === 'TEXTAREA') $('social-chat-input').style.height = '38px';
+    }
+    clearReplyState();
+    if (chat) {
+      getBridge().sendPushToChatMembers?.({
+        chat,
+        senderUid: uid,
+        senderName,
+        text: `📷 写真を送信しました (${urls.length}枚)`
+      });
+    }
+  } catch (err) {
+    await showAlert('写真送信エラー', err?.message || '写真のアップロードに失敗しました');
+  } finally {
+    setChatUploadProgress(false);
+  }
+}
+
+async function handleChatFileUpload(files) {
+  const list = Array.from(files || []);
+  const chatId = v6State.activeChatId;
+  const uid = getMyUid();
+  if (!list.length || !chatId || !uid) return;
+  toggleComposerTray(false);
+
+  const activeCh = getActiveChannelObj();
+  if (activeCh.type === 'announcement' && activeCh.createdBy && activeCh.createdBy !== uid) {
+    showToast('アナウンスチャンネルは作成者のみ投稿できます');
+    return;
+  }
+
+  const caption = ($('social-chat-input')?.value || '').trim();
+  const imgFiles = list.filter((f) => String(f.type || '').startsWith('image/'));
+  const docFiles = list.filter((f) => !String(f.type || '').startsWith('image/'));
+  const uploadedUrls = [];
+  const uploadedAtts = [];
+
+  try {
+    for (let i = 0; i < imgFiles.length; i++) {
+      const f = imgFiles[i];
+      setChatUploadProgress(true, `📷 「${f.name}」を送信中...`, Math.round(((i + 0.5) / list.length) * 100));
+      const url = await uploadRawFileToCloudinary(f, { isGif: f.type === 'image/gif' });
+      uploadedUrls.push(url);
+    }
+
+    for (let i = 0; i < docFiles.length; i++) {
+      const f = docFiles[i];
+      if (f.size > MAX_ATTACHMENT_BYTES) {
+        await showAlert('サイズ上限', `「${f.name}」は 15MB を超えています（${formatFileSize(f.size)}）。`);
+        continue;
+      }
+      setChatUploadProgress(true, `📎 「${f.name}」を送信中 (${i + 1}/${docFiles.length})`, 5);
+      const att = await uploadRoomFileAttachment(chatId, f, v6State.user || getCurrentUser(), (pct) => {
+        setChatUploadProgress(true, `📎 「${f.name}」を送信中 (${i + 1}/${docFiles.length})`, pct);
+      });
+      uploadedAtts.push(att);
+    }
+
+    if (uploadedUrls.length === 0 && uploadedAtts.length === 0) return;
+
+    const chat = getActiveChatObj();
+    const senderName = getMyName();
+    await sendChannelMessage({
+      chatId,
+      channelId: v6State.activeChannelId,
+      channelName: activeCh.name,
+      senderId: uid,
+      senderName,
+      text: caption,
+      type: uploadedAtts.length > 0 ? 'file' : 'image',
+      images: uploadedUrls,
+      attachments: uploadedAtts,
+      replyTo: v6State.replyTo ? { ...v6State.replyTo } : null
+    });
+
+    if ($('social-chat-input')) {
+      $('social-chat-input').value = '';
+      if ($('social-chat-input').tagName === 'TEXTAREA') $('social-chat-input').style.height = '38px';
+    }
+    clearReplyState();
+    if (chat) {
+      const pushBody = uploadedAtts.length > 0
+        ? `📎 ${uploadedAtts[0].name}`
+        : `📷 写真を送信しました (${uploadedUrls.length}枚)`;
+      getBridge().sendPushToChatMembers?.({ chat, senderUid: uid, senderName, text: pushBody });
+    }
+  } catch (err) {
+    await showAlert('ファイル送信エラー', err?.message || 'ファイルの送信に失敗しました');
+  } finally {
+    setChatUploadProgress(false);
+  }
+}
+
+/* ==================== New Thread Creator from Composer ==================== */
+function openNewThreadModal() {
+  toggleComposerTray(false);
+  const modal = $('v6-new-thread-modal');
+  if (!modal) return;
+  if ($('input-v6-nt-title')) $('input-v6-nt-title').value = '';
+  if ($('input-v6-nt-first')) $('input-v6-nt-first').value = ($('social-chat-input')?.value || '').trim();
+  modal.classList.remove('hidden');
+  setTimeout(() => $('input-v6-nt-title')?.focus(), 40);
+}
+
+async function handleCreateNewThread() {
+  const title = ($('input-v6-nt-title')?.value || '').trim();
+  const firstMsg = ($('input-v6-nt-first')?.value || '').trim();
+  const chatId = v6State.activeChatId;
+  const uid = getMyUid();
+  if (!title) {
+    showToast('スレッドのタイトルを入力してください');
+    return;
+  }
+  if (!chatId || !uid) return;
+
+  const activeCh = getActiveChannelObj();
+  const btn = $('btn-v6-nt-create');
+  if (btn) btn.disabled = true;
+  try {
+    const senderName = getMyName();
+    const bodyText = firstMsg || `スレッド「${title}」を開始しました`;
+    const msgId = await sendChannelMessage({
+      chatId,
+      channelId: v6State.activeChannelId,
+      channelName: activeCh.name,
+      senderId: uid,
+      senderName,
+      text: bodyText,
+      threadTitle: title
+    });
+    if ($('social-chat-input')) {
+      $('social-chat-input').value = '';
+      if ($('social-chat-input').tagName === 'TEXTAREA') $('social-chat-input').style.height = '38px';
+    }
+    $('v6-new-thread-modal')?.classList.add('hidden');
+    showToast(`🧵 スレッド「${title}」を作成しました`);
+    if (msgId) {
+      openThreadModal({
+        id: msgId,
+        senderId: uid,
+        senderName,
+        text: bodyText,
+        threadTitle: title,
+        createdAtMs: Date.now()
+      });
+    }
+  } catch (err) {
+    await showAlert('スレッド作成エラー', err?.message || 'スレッドを作成できませんでした');
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
+/* ==================== Select Messages & Forward to Shared Files ==================== */
+function enterSelectShareMode(initialMsgId = '') {
+  toggleComposerTray(false);
+  v6State.selectShareMode = true;
+  v6State.selectedMsgIds = new Set();
+  if (initialMsgId) v6State.selectedMsgIds.add(initialMsgId);
+  updateSelectShareBar();
+  renderMessagesList();
+}
+
+function exitSelectShareMode() {
+  if (!v6State.selectShareMode) return;
+  v6State.selectShareMode = false;
+  v6State.selectedMsgIds.clear();
+  $('v6-select-share-bar')?.classList.add('hidden');
+  renderMessagesList();
+}
+
+function toggleSelectMsgForShare(msgId) {
+  if (!msgId) return;
+  if (v6State.selectedMsgIds.has(msgId)) v6State.selectedMsgIds.delete(msgId);
+  else v6State.selectedMsgIds.add(msgId);
+  updateSelectShareBar();
+  renderMessagesList();
+}
+
+function updateSelectShareBar() {
+  const bar = $('v6-select-share-bar');
+  const countEl = $('v6-select-share-count');
+  const goBtn = $('btn-v6-select-share-go');
+  if (!bar) return;
+  bar.classList.toggle('hidden', !v6State.selectShareMode);
+  const n = v6State.selectedMsgIds.size;
+  if (countEl) countEl.textContent = `${n}件選択中`;
+  if (goBtn) goBtn.disabled = n === 0;
+}
+
+function stripExtSafe(name) {
+  return String(name || '').replace(/\.[^./\\]{1,8}$/, '').trim() || String(name || '共有ファイル');
+}
+
+function openSendToSharedModal(msgs) {
+  const items = Array.isArray(msgs) ? msgs.filter(Boolean) : [];
+  if (items.length === 0) {
+    showToast('共有ファイルへ送る項目を選択してください');
+    return;
+  }
+  v6State.pendingForwardItems = items;
+
+  const modal = $('v6-send-shared-modal');
+  const sumEl = $('v6-ss-summary');
+  const titleWrap = $('v6-ss-title-wrap');
+  const titleInp = $('input-v6-ss-title');
+  const catSel = $('select-v6-ss-cat');
+  const folderSel = $('select-v6-ss-folder');
+  const newFolderInp = $('input-v6-ss-new-folder');
+  if (!modal) return;
+
+  // Populate categories
+  if (catSel && catSel.options.length === 0) {
+    FILE_CATEGORIES.forEach((c) => {
+      const opt = document.createElement('option');
+      opt.value = c;
+      opt.textContent = c;
+      catSel.appendChild(opt);
+    });
+  }
+  if (catSel) catSel.value = 'プリント・資料';
+
+  // Populate existing shared folders
+  if (folderSel) {
+    const folders = getBridge().getFileFolders?.() || [];
+    folderSel.innerHTML = '';
+    const rootOpt = document.createElement('option');
+    rootOpt.value = '';
+    rootOpt.textContent = '📂 フォルダなし（ルート）';
+    folderSel.appendChild(rootOpt);
+    folders.forEach((fo) => {
+      const opt = document.createElement('option');
+      opt.value = fo.id;
+      opt.textContent = `📁 ${fo.name}`;
+      folderSel.appendChild(opt);
+    });
+  }
+  if (newFolderInp) newFolderInp.value = '';
+
+  const totalAtts = items.reduce((acc, m) => acc + (Array.isArray(m.attachments) ? m.attachments.length : 0), 0);
+  const totalImgs = items.reduce((acc, m) => acc + (Array.isArray(m.images) ? m.images.length : 0), 0);
+
+  if (items.length === 1) {
+    const m = items[0];
+    if (titleWrap) titleWrap.classList.remove('hidden');
+    let defTitle = '';
+    if (m.attachments?.length > 0) defTitle = stripExtSafe(m.attachments[0].name);
+    else if (m.text) defTitle = m.text.replace(/^#+\s*/, '').split('\n')[0].slice(0, 40);
+    else if (m.images?.length > 0) defTitle = `チャットの写真 (${m.images.length}枚)`;
+    else defTitle = 'チャットから保存';
+    if (titleInp) titleInp.value = defTitle;
+    if (sumEl) {
+      const parts = [];
+      if (totalAtts) parts.push(`添付ファイル ${totalAtts}件`);
+      if (totalImgs) parts.push(`写真 ${totalImgs}枚`);
+      if (m.text) parts.push('テキスト');
+      sumEl.textContent = `送信内容: ${parts.join(' ＋ ')}（再アップロード不要で即保存）`;
+    }
+  } else {
+    if (titleWrap) titleWrap.classList.add('hidden');
+    if (sumEl) {
+      sumEl.textContent = `選択中の ${items.length} 件（ファイル ${totalAtts}件・写真 ${totalImgs}枚）を共有ファイルへまとめて保存します。`;
+    }
+  }
+
+  modal.classList.remove('hidden');
+}
+
+async function handleConfirmSendToShared() {
+  const items = v6State.pendingForwardItems || [];
+  const chatId = v6State.activeChatId;
+  const user = v6State.user || getCurrentUser();
+  if (!items.length || !chatId || !user) return;
+
+  const btn = $('btn-v6-ss-confirm');
+  if (btn) btn.disabled = true;
+
+  try {
+    let folderId = String($('select-v6-ss-folder')?.value || '');
+    const newFolderName = ($('input-v6-ss-new-folder')?.value || '').trim();
+    if (newFolderName) {
+      const createdFo = await getBridge().createRoomFileFolder?.(newFolderName);
+      if (createdFo?.id) folderId = createdFo.id;
+    }
+
+    const category = String($('select-v6-ss-cat')?.value || 'プリント・資料');
+    const customTitle = ($('input-v6-ss-title')?.value || '').trim();
+    const myName = getMyName();
+
+    let savedCount = 0;
+    for (const m of items) {
+      const atts = (Array.isArray(m.attachments) ? m.attachments : []).map((a) => ({
+        ...a,
+        keepBlobOnDelete: true
+      }));
+      const imgs = Array.isArray(m.images) ? [...m.images] : [];
+      const body = String(m.text || '');
+
+      let title = items.length === 1 && customTitle ? customTitle : '';
+      if (!title) {
+        if (atts.length > 0) title = stripExtSafe(atts[0].name);
+        else if (body) title = body.replace(/^#+\s*/, '').split('\n')[0].slice(0, 40);
+        else if (imgs.length > 0) title = `共有写真 (${imgs.length}枚)`;
+        else title = 'チャットから保存';
+      }
+
+      const kind = atts.length > 0 || (imgs.length > 0 && !body) ? 'asset' : 'note';
+      await createRoomFile(
+        chatId,
+        {
+          kind,
+          title,
+          category,
+          folderId,
+          linkUrl: '',
+          body,
+          images: imgs,
+          attachments: atts
+        },
+        user,
+        myName
+      );
+      savedCount += 1;
+    }
+
+    $('v6-send-shared-modal')?.classList.add('hidden');
+    v6State.pendingForwardItems = [];
+    exitSelectShareMode();
+    showToast(`📁 ${savedCount}件を「共有ファイル」へ飛ばしました！`);
+  } catch (err) {
+    await showAlert('保存エラー', err?.message || '共有ファイルへの保存に失敗しました');
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
 function initV6Discord() {
   renderMyStatusButton();
 
@@ -1935,18 +2633,101 @@ function initV6Discord() {
     handleV6ComposerSend();
   }, true);
 
+  const autoGrowChatInput = () => {
+    const el = $('social-chat-input');
+    if (!el || el.tagName !== 'TEXTAREA') return;
+    el.style.height = 'auto';
+    el.style.height = `${Math.min(116, Math.max(38, el.scrollHeight))}px`;
+  };
+
   $('social-chat-input')?.addEventListener('keydown', (e) => {
     if (e.key === 'Enter' && !e.isComposing && e.keyCode !== 229) {
       if (!v6State.activeChatId) return;
+      const isTouchDevice = Boolean(window.matchMedia?.('(pointer: coarse)')?.matches);
+      // On mobile/touch or Shift+Enter on PC: insert newline so multi-line `# 大文字` messages are easy to write!
+      if (e.shiftKey || isTouchDevice) {
+        return;
+      }
       e.preventDefault();
       e.stopImmediatePropagation();
       handleV6ComposerSend();
     } else if (e.key === 'Escape') {
       hideMentionPopup();
+      toggleComposerTray(false);
     }
   }, true);
 
-  $('social-chat-input')?.addEventListener('input', updateMentionPopup);
+  $('social-chat-input')?.addEventListener('input', () => {
+    updateMentionPopup();
+    autoGrowChatInput();
+  });
+
+  // Spoiler tap-to-reveal inside message feed & thread
+  document.addEventListener('click', (e) => {
+    const sp = e.target.closest('.v6-md-spoiler');
+    if (sp) sp.classList.toggle('revealed');
+  });
+
+  // Discord-style `+` Composer Tray
+  $('btn-v6-composer-plus')?.addEventListener('click', () => toggleComposerTray());
+  $('input-v6-chat-photo')?.addEventListener('change', (e) => {
+    const files = e.target.files;
+    if (files?.length) handleChatPhotoUpload(files);
+    e.target.value = '';
+  });
+  $('input-v6-chat-file')?.addEventListener('change', (e) => {
+    const files = e.target.files;
+    if (files?.length) handleChatFileUpload(files);
+    e.target.value = '';
+  });
+  $('btn-v6-tray-deck')?.addEventListener('click', () => {
+    toggleComposerTray(false);
+    $('btn-chat-share-deck')?.click();
+  });
+  $('btn-v6-tray-thread')?.addEventListener('click', openNewThreadModal);
+  $('btn-v6-tray-select-share')?.addEventListener('click', () => enterSelectShareMode(''));
+  $('btn-v6-tray-channel')?.addEventListener('click', () => {
+    toggleComposerTray(false);
+    openChannelCreateModal();
+  });
+
+  // Quick format chips in tray (# 大文字 etc.)
+  $('v6-tray-fmt-bar')?.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-fmt]');
+    if (!btn) return;
+    const fmt = btn.dataset.fmt;
+    if (fmt === 'h1') insertComposerFormat('# ', '', true);
+    else if (fmt === 'h2') insertComposerFormat('## ', '', true);
+    else if (fmt === 'h3') insertComposerFormat('### ', '', true);
+    else if (fmt === 'sub') insertComposerFormat('-# ', '', true);
+    else if (fmt === 'quote') insertComposerFormat('> ', '', true);
+    else if (fmt === 'bold') insertComposerFormat('**', '**', false);
+    else if (fmt === 'spoiler') insertComposerFormat('||', '||', false);
+    toggleComposerTray(false);
+  });
+
+  // New Thread modal
+  $('btn-v6-nt-close')?.addEventListener('click', () => $('v6-new-thread-modal')?.classList.add('hidden'));
+  $('btn-v6-nt-cancel')?.addEventListener('click', () => $('v6-new-thread-modal')?.classList.add('hidden'));
+  $('v6-new-thread-modal')?.addEventListener('click', (e) => {
+    if (e.target === $('v6-new-thread-modal')) $('v6-new-thread-modal')?.classList.add('hidden');
+  });
+  $('btn-v6-nt-create')?.addEventListener('click', handleCreateNewThread);
+
+  // Select-to-Share bar
+  $('btn-v6-select-share-cancel')?.addEventListener('click', exitSelectShareMode);
+  $('btn-v6-select-share-go')?.addEventListener('click', () => {
+    const picked = v6State.messages.filter((m) => v6State.selectedMsgIds.has(m.id));
+    openSendToSharedModal(picked);
+  });
+
+  // Send-to-Shared modal
+  $('btn-v6-ss-close')?.addEventListener('click', () => $('v6-send-shared-modal')?.classList.add('hidden'));
+  $('btn-v6-ss-cancel')?.addEventListener('click', () => $('v6-send-shared-modal')?.classList.add('hidden'));
+  $('v6-send-shared-modal')?.addEventListener('click', (e) => {
+    if (e.target === $('v6-send-shared-modal')) $('v6-send-shared-modal')?.classList.add('hidden');
+  });
+  $('btn-v6-ss-confirm')?.addEventListener('click', handleConfirmSendToShared);
 
   // Reply & Edit cancel
   $('btn-v6-reply-cancel')?.addEventListener('click', clearReplyState);
@@ -2144,6 +2925,7 @@ function initV6Discord() {
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible') {
       broadcastMyPresence(true, true);
+      publishMyChannelReadReceipt(false);
     }
   });
   window.addEventListener('pagehide', () => {

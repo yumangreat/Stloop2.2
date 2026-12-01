@@ -87,7 +87,8 @@ function normalizeAttachments(arr) {
       mimeType: String(a.mimeType || 'application/octet-stream'),
       size: Number(a.size || 0),
       chunkCount: Math.max(1, Number(a.chunkCount || 1)),
-      createdAt: Number(a.createdAt || 0)
+      createdAt: Number(a.createdAt || 0),
+      keepBlobOnDelete: Boolean(a.keepBlobOnDelete)
     }));
 }
 
@@ -291,7 +292,10 @@ export async function updateRoomFile(chatId, fileId, patch, user, userName) {
 export async function deleteRoomFile(chatId, fileId, attachments = []) {
   if (!chatId || !fileId) return;
   if (Array.isArray(attachments) && attachments.length > 0) {
-    await Promise.allSettled(attachments.map((a) => deleteRoomFileAttachmentBlob(chatId, a?.id)));
+    const deletable = attachments.filter((a) => a?.id && !a.keepBlobOnDelete);
+    if (deletable.length > 0) {
+      await Promise.allSettled(deletable.map((a) => deleteRoomFileAttachmentBlob(chatId, a.id)));
+    }
   }
   await deleteDoc(doc(db, 'chats', chatId, 'files', fileId));
 }

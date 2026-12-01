@@ -12,18 +12,18 @@
   <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png">
   <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
-  <link rel="stylesheet" href="./css/tokens.css?v=6.1.0">
-  <link rel="stylesheet" href="./css/base.css?v=6.1.0">
-  <link rel="stylesheet" href="./css/home.css?v=6.1.0">
-  <link rel="stylesheet" href="./css/deck.css?v=6.1.0">
-  <link rel="stylesheet" href="./css/study.css?v=6.1.0">
-  <link rel="stylesheet" href="./css/stats.css?v=6.1.0">
-  <link rel="stylesheet" href="./css/cloud.css?v=6.1.0">
-  <link rel="stylesheet" href="./css/social.css?v=6.1.0">
-  <link rel="stylesheet" href="./css/focus.css?v=6.1.0">
-  <link rel="stylesheet" href="./css/responsive.css?v=6.1.0">
-  <link rel="stylesheet" href="./css/v5-hub.css?v=6.1.0">
-  <link rel="stylesheet" href="./css/v6-discord.css?v=6.1.0">
+  <link rel="stylesheet" href="./css/tokens.css?v=6.2.0">
+  <link rel="stylesheet" href="./css/base.css?v=6.2.0">
+  <link rel="stylesheet" href="./css/home.css?v=6.2.0">
+  <link rel="stylesheet" href="./css/deck.css?v=6.2.0">
+  <link rel="stylesheet" href="./css/study.css?v=6.2.0">
+  <link rel="stylesheet" href="./css/stats.css?v=6.2.0">
+  <link rel="stylesheet" href="./css/cloud.css?v=6.2.0">
+  <link rel="stylesheet" href="./css/social.css?v=6.2.0">
+  <link rel="stylesheet" href="./css/focus.css?v=6.2.0">
+  <link rel="stylesheet" href="./css/responsive.css?v=6.2.0">
+  <link rel="stylesheet" href="./css/v5-hub.css?v=6.2.0">
+  <link rel="stylesheet" href="./css/v6-discord.css?v=6.2.0">
   <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js"></script>
 </head>
@@ -1394,6 +1394,14 @@
             </div>
           </div>
 
+          <div id="v6-select-share-bar" class="v6-select-share-bar hidden">
+            <span id="v6-select-share-count" class="v6-select-share-count">0件選択中</span>
+            <div class="v6-select-share-btns">
+              <button type="button" id="btn-v6-select-share-go" class="solid-action-btn primary" style="padding: 6px 12px; font-size: 0.78rem;" disabled>📁 共有へ送る</button>
+              <button type="button" id="btn-v6-select-share-cancel" class="mini-link-btn">キャンセル</button>
+            </div>
+          </div>
+
           <div id="social-messages-list" class="social-messages-list"></div>
           <div id="v6-channel-messages-list" class="v6-channel-messages-list hidden"></div>
 
@@ -1471,11 +1479,61 @@
             <button type="button" id="btn-v6-edit-cancel" class="mini-link-btn">キャンセル</button>
           </div>
 
-          <div class="social-composer">
-            <button type="button" id="btn-chat-share-deck" class="mini-link-btn" title="単語帳を送信" style="white-space: nowrap;">単語帳</button>
+          <div id="v6-chat-upload-progress" class="v6-chat-upload-progress hidden">
+            <div class="row-between">
+              <span id="v6-cup-label" class="v5-upload-progress-label">送信中...</span>
+              <span id="v6-cup-pct" class="v5-upload-progress-pct">0%</span>
+            </div>
+            <div class="v5-upload-bar-track"><div id="v6-cup-fill" class="v5-upload-bar-fill"></div></div>
+          </div>
+
+          <!-- v6.2 Discord風 `+` コンポーザー引き出しメニュー -->
+          <div id="v6-composer-tray" class="v6-composer-tray hidden">
+            <div class="v6-tray-grid">
+              <label class="v6-tray-tile">
+                <span class="v6-tray-ic">📷</span>
+                <span class="v6-tray-lbl">写真・画像</span>
+                <input type="file" id="input-v6-chat-photo" accept="image/*" multiple hidden>
+              </label>
+              <label class="v6-tray-tile">
+                <span class="v6-tray-ic">📎</span>
+                <span class="v6-tray-lbl">ファイル</span>
+                <input type="file" id="input-v6-chat-file" multiple accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.csv,.json,.zip,.mp3,.m4a,.wav,application/pdf,image/*" hidden>
+              </label>
+              <button type="button" id="btn-v6-tray-deck" class="v6-tray-tile">
+                <span class="v6-tray-ic">📚</span>
+                <span class="v6-tray-lbl">単語帳</span>
+              </button>
+              <button type="button" id="btn-v6-tray-thread" class="v6-tray-tile">
+                <span class="v6-tray-ic">🧵</span>
+                <span class="v6-tray-lbl">スレッド</span>
+              </button>
+              <button type="button" id="btn-v6-tray-select-share" class="v6-tray-tile">
+                <span class="v6-tray-ic">📁</span>
+                <span class="v6-tray-lbl">共有へ転送</span>
+              </button>
+              <button type="button" id="btn-v6-tray-channel" class="v6-tray-tile">
+                <span class="v6-tray-ic">📢</span>
+                <span class="v6-tray-lbl">チャンネル</span>
+              </button>
+            </div>
+            <div id="v6-tray-fmt-bar" class="v6-tray-fmt-bar">
+              <button type="button" class="mini-link-btn" data-fmt="h1"># 大文字</button>
+              <button type="button" class="mini-link-btn" data-fmt="h2">## 中</button>
+              <button type="button" class="mini-link-btn" data-fmt="h3">### 小</button>
+              <button type="button" class="mini-link-btn" data-fmt="bold">**太字**</button>
+              <button type="button" class="mini-link-btn" data-fmt="spoiler">||伏せ字||</button>
+              <button type="button" class="mini-link-btn" data-fmt="quote">&gt; 引用</button>
+              <button type="button" class="mini-link-btn" data-fmt="sub">-# 小文字</button>
+            </div>
+          </div>
+
+          <div class="social-composer v6-composer-bar">
+            <button type="button" id="btn-v6-composer-plus" class="v6-composer-plus-btn" aria-label="ファイル・スレッド・書式メニュー" title="写真・ファイル・スレッド・書式">＋</button>
+            <button type="button" id="btn-chat-share-deck" class="mini-link-btn hidden" title="単語帳を送信" style="white-space: nowrap;">単語帳</button>
+            <textarea id="social-chat-input" class="clean-input v6-chat-textarea" rows="1" placeholder="メッセージを入力...（# で大文字・@メンション）"></textarea>
             <button type="button" id="btn-v5-open-gif" class="mini-link-btn v5-gif-open-btn" title="GIFを送る・保存">GIF</button>
-            <input type="text" id="social-chat-input" class="clean-input" placeholder="メッセージを入力...">
-            <button type="button" id="btn-chat-send" class="solid-action-btn primary" style="white-space: nowrap; padding: 9px 14px;">送信</button>
+            <button type="button" id="btn-chat-send" class="solid-action-btn primary" style="white-space: nowrap; padding: 9px 13px;">送信</button>
           </div>
         </div>
 
@@ -2121,6 +2179,65 @@
     </div>
   </div>
 
+  <!-- ==================== v6.2 新規スレッド作成モーダル ==================== -->
+  <div id="v6-new-thread-modal" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <div class="modal-header-row">
+        <div class="modal-title">🧵 新しいスレッドを作成</div>
+        <button type="button" id="btn-v6-nt-close" class="modal-close-btn" aria-label="閉じる">
+          <svg class="ic sm" viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
+      <div class="form-stack">
+        <input type="text" id="input-v6-nt-title" class="clean-input" placeholder="スレッド名（例：問15の解き方、化学の過去問）" maxlength="60">
+        <textarea id="input-v6-nt-first" class="clean-textarea" rows="3" placeholder="最初のメッセージ（任意・空欄でも作成できます）"></textarea>
+        <div class="grid-2">
+          <button type="button" id="btn-v6-nt-cancel" class="solid-action-btn">キャンセル</button>
+          <button type="button" id="btn-v6-nt-create" class="solid-action-btn primary">作成して開く</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== v6.2 チャットから共有ファイルへ飛ばすモーダル ==================== -->
+  <div id="v6-send-shared-modal" class="modal-backdrop hidden">
+    <div class="modal-card wide">
+      <div class="modal-header-row">
+        <div class="modal-title">📁 共有ファイルへ飛ばす</div>
+        <button type="button" id="btn-v6-ss-close" class="modal-close-btn" aria-label="閉じる">
+          <svg class="ic sm" viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
+      <div class="modal-scroll-body">
+        <div class="form-stack">
+          <div id="v6-ss-summary" class="v5-room-info-card" style="font-size: 0.82rem; font-weight: 700;"></div>
+          <div id="v6-ss-title-wrap">
+            <label for="input-v6-ss-title" class="muted-small" style="display:block; margin-bottom:4px;">保存タイトル</label>
+            <input type="text" id="input-v6-ss-title" class="clean-input" placeholder="共有ファイルのタイトル">
+          </div>
+          <div class="v5-file-edit-meta-row">
+            <div>
+              <label for="select-v6-ss-folder" class="muted-small" style="display:block; margin-bottom:4px;">保存先フォルダ</label>
+              <select id="select-v6-ss-folder" class="clean-input"></select>
+            </div>
+            <div>
+              <label for="select-v6-ss-cat" class="muted-small" style="display:block; margin-bottom:4px;">カテゴリ</label>
+              <select id="select-v6-ss-cat" class="clean-input"></select>
+            </div>
+          </div>
+          <div>
+            <label for="input-v6-ss-new-folder" class="muted-small" style="display:block; margin-bottom:4px;">または新しいフォルダを作って入れる（任意）</label>
+            <input type="text" id="input-v6-ss-new-folder" class="clean-input" placeholder="新規フォルダ名（空欄なら上で選んだフォルダへ）" maxlength="36">
+          </div>
+          <div class="grid-2">
+            <button type="button" id="btn-v6-ss-cancel" class="solid-action-btn">キャンセル</button>
+            <button type="button" id="btn-v6-ss-confirm" class="solid-action-btn primary">📁 共有ファイルへ保存</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <!-- ==================== v6.0 スレッドモーダル ==================== -->
   <div id="v6-thread-modal" class="modal-backdrop hidden">
     <div class="modal-card wide">
@@ -2232,8 +2349,8 @@
     <div id="v6-voice-audios" style="display: none;"></div>
   </div>
 
-  <script type="module" src="./js/main.js?v=6.1.0"></script>
-  <script type="module" src="./js/v5-hub.js?v=6.1.0"></script>
-  <script type="module" src="./js/v6-discord.js?v=6.1.0"></script>
+  <script type="module" src="./js/main.js?v=6.2.0"></script>
+  <script type="module" src="./js/v5-hub.js?v=6.2.0"></script>
+  <script type="module" src="./js/v6-discord.js?v=6.2.0"></script>
 </body>
 </html>

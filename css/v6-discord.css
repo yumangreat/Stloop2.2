@@ -1226,3 +1226,433 @@
   text-align: center;
   flex-shrink: 0;
 }
+
+/* ==================== StudyLoop v6.2.0 Read Receipts, Markdown, Composer Tray & In-Chat Files ==================== */
+
+/* Read Receipts (既読 / 既読 N) */
+.v6-read-receipt-btn {
+  border: none;
+  background: transparent;
+  padding: 1px 4px;
+  font-size: 0.7rem;
+  font-weight: 700;
+  color: var(--muted);
+  cursor: pointer;
+  align-self: flex-end;
+  line-height: 1.2;
+}
+
+.v6-read-receipt-btn:hover {
+  color: var(--brand);
+  text-decoration: underline;
+}
+
+/* Discord-style Markdown (# 大文字, ##, ###, -#, >, code, spoiler) */
+.v6-msg-rich-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.v6-md-h1 {
+  font-size: 1.55rem;
+  font-weight: 900;
+  line-height: 1.22;
+  letter-spacing: -0.01em;
+  margin: 2px 0;
+}
+
+.v6-md-h2 {
+  font-size: 1.28rem;
+  font-weight: 800;
+  line-height: 1.28;
+  margin: 2px 0;
+}
+
+.v6-md-h3 {
+  font-size: 1.08rem;
+  font-weight: 800;
+  line-height: 1.32;
+  margin: 1px 0;
+}
+
+.v6-md-sub {
+  font-size: 0.73rem;
+  opacity: 0.76;
+  line-height: 1.35;
+}
+
+.v6-md-quote {
+  border-left: 3px solid currentColor;
+  padding-left: 9px;
+  opacity: 0.88;
+  margin: 2px 0;
+}
+
+.v6-md-spacer {
+  height: 6px;
+}
+
+.v6-md-code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.84em;
+  padding: 1px 5px;
+  border-radius: 6px;
+  background: rgba(0, 0, 0, 0.12);
+}
+
+.v6-msg-row.is-me .v6-md-code {
+  background: rgba(255, 255, 255, 0.2);
+}
+
+.v6-md-spoiler {
+  display: inline-block;
+  padding: 0 5px;
+  border-radius: 6px;
+  background: #1f2937;
+  color: transparent !important;
+  cursor: pointer;
+  user-select: none;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.v6-md-spoiler.revealed {
+  background: rgba(0, 0, 0, 0.14);
+  color: inherit !important;
+  user-select: text;
+}
+
+.v6-msg-row.is-me .v6-md-spoiler {
+  background: rgba(15, 23, 42, 0.85);
+}
+
+.v6-msg-row.is-me .v6-md-spoiler.revealed {
+  background: rgba(255, 255, 255, 0.22);
+}
+
+.v6-thread-starter-tag {
+  font-size: 0.73rem;
+  font-weight: 800;
+  opacity: 0.9;
+  padding: 2px 7px;
+  margin-bottom: 4px;
+  border-radius: 7px;
+  background: rgba(0, 0, 0, 0.12);
+  display: inline-block;
+}
+
+.v6-msg-row.is-me .v6-thread-starter-tag {
+  background: rgba(255, 255, 255, 0.22);
+}
+
+/* Composer Bar + Textarea + Discord `+` Tray */
+.v6-composer-bar {
+  align-items: flex-end !important;
+  gap: 6px !important;
+}
+
+.v6-composer-plus-btn {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  border: 1px solid var(--border);
+  background: var(--surface-tint);
+  color: var(--text);
+  font-size: 1.25rem;
+  font-weight: 800;
+  line-height: 1;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background 0.14s ease, color 0.14s ease, transform 0.14s ease;
+}
+
+.v6-composer-plus-btn.active {
+  background: var(--brand);
+  border-color: var(--brand);
+  color: #fff;
+}
+
+.v6-chat-textarea {
+  flex: 1;
+  min-width: 0;
+  min-height: 38px;
+  max-height: 116px;
+  resize: none;
+  padding: 8px 11px !important;
+  line-height: 1.38;
+  font-family: inherit;
+  overflow-y: auto;
+}
+
+.v6-chat-upload-progress {
+  padding: 8px 10px;
+  margin-bottom: 6px;
+  border-radius: 12px;
+  background: var(--brand-soft);
+  border: 1px solid color-mix(in srgb, var(--brand) 35%, var(--border));
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  flex-shrink: 0;
+}
+
+.v6-composer-tray {
+  padding: 10px;
+  margin-bottom: 7px;
+  border-radius: 16px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-md);
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  flex-shrink: 0;
+  animation: v6SheetSlideUp 0.16s ease;
+}
+
+.v6-tray-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 7px;
+}
+
+@media (min-width: 680px) {
+  .v6-tray-grid {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
+}
+
+.v6-tray-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 10px 6px;
+  border-radius: 13px;
+  border: 1px solid var(--border);
+  background: var(--surface-tint);
+  color: var(--text);
+  cursor: pointer;
+  transition: border-color 0.12s ease, background 0.12s ease, transform 0.1s ease;
+}
+
+.v6-tray-tile:hover:not(:disabled) {
+  border-color: var(--brand);
+  background: var(--brand-soft);
+}
+
+.v6-tray-tile:active:not(:disabled) {
+  transform: scale(0.96);
+}
+
+.v6-tray-tile:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.v6-tray-ic {
+  font-size: 1.35rem;
+  line-height: 1;
+}
+
+.v6-tray-lbl {
+  font-size: 0.72rem;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.v6-tray-fmt-bar {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  padding-top: 4px;
+  border-top: 1px solid var(--border);
+}
+
+.v6-tray-fmt-bar::-webkit-scrollbar {
+  display: none;
+}
+
+.v6-tray-fmt-bar .mini-link-btn {
+  white-space: nowrap;
+  flex-shrink: 0;
+  font-size: 0.73rem !important;
+  padding: 4px 9px !important;
+}
+
+/* In-Chat Images & File Attachment Bubbles */
+.v6-msg-bubble.is-media {
+  background: var(--surface) !important;
+  color: var(--text) !important;
+  border: 1px solid var(--border) !important;
+  padding: 8px !important;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  max-width: 100%;
+}
+
+.v6-msg-row.is-me .v6-msg-bubble.is-media {
+  border-color: color-mix(in srgb, var(--brand) 42%, var(--border)) !important;
+}
+
+.v6-media-caption {
+  padding: 2px 4px;
+  font-size: 0.88rem;
+  color: var(--text);
+}
+
+.v6-chat-img-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 5px;
+  max-width: 320px;
+}
+
+.v6-chat-img-grid.single {
+  grid-template-columns: 1fr;
+}
+
+.v6-chat-img-item {
+  border: none;
+  padding: 0;
+  border-radius: 10px;
+  overflow: hidden;
+  background: var(--surface-muted);
+  cursor: zoom-in;
+}
+
+.v6-chat-img-item img {
+  width: 100%;
+  max-height: 240px;
+  object-fit: cover;
+  display: block;
+}
+
+.v6-media-foot {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.v6-chat-att-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 220px;
+  max-width: 340px;
+}
+
+.v6-chat-att-card {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 9px 10px;
+  border-radius: 11px;
+  background: var(--surface-tint);
+  border: 1px solid var(--border);
+}
+
+.v6-chat-att-top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.v6-chat-att-ic {
+  font-size: 1.4rem;
+  line-height: 1;
+  flex-shrink: 0;
+}
+
+.v6-chat-att-info {
+  flex: 1;
+  min-width: 0;
+}
+
+.v6-chat-att-name {
+  font-size: 0.83rem;
+  font-weight: 800;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.v6-chat-att-sub {
+  font-size: 0.7rem;
+  color: var(--text-sub);
+  margin-top: 1px;
+}
+
+.v6-chat-att-btns {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+
+.v6-to-shared-pill {
+  background: color-mix(in srgb, #10b981 14%, var(--surface)) !important;
+  border-color: color-mix(in srgb, #10b981 45%, var(--border)) !important;
+  color: #059669 !important;
+  font-weight: 800 !important;
+}
+
+[data-theme="dark"] .v6-to-shared-pill {
+  color: #34d399 !important;
+}
+
+/* Multi-select Forward-to-Shared Mode */
+.v6-select-share-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 10px;
+  margin-bottom: 6px;
+  border-radius: 12px;
+  background: color-mix(in srgb, #10b981 12%, var(--surface));
+  border: 1px solid color-mix(in srgb, #10b981 45%, var(--border));
+  flex-shrink: 0;
+}
+
+.v6-select-share-count {
+  font-size: 0.82rem;
+  font-weight: 800;
+  color: var(--text);
+}
+
+.v6-select-share-btns {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.v6-select-check-pill {
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text-sub);
+  border-radius: 999px;
+  padding: 2px 9px;
+  font-size: 0.72rem;
+  font-weight: 800;
+  cursor: pointer;
+  margin-bottom: 2px;
+}
+
+.v6-select-check-pill.checked {
+  background: #10b981;
+  border-color: #10b981;
+  color: #fff;
+}
+
+.v6-msg-row.v6-row-selected {
+  background: color-mix(in srgb, #10b981 11%, transparent);
+  border-radius: 12px;
+}

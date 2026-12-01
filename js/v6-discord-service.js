@@ -231,6 +231,18 @@ function normalizeMessageDoc(d) {
     mentions: Array.isArray(data.mentions) ? data.mentions.map((x) => String(x)) : [],
     reactions,
     threadCount: Math.max(0, Number(data.threadCount || 0)),
+    images: Array.isArray(data.images) ? data.images.filter((u) => typeof u === 'string' && u) : [],
+    attachments: Array.isArray(data.attachments)
+      ? data.attachments.filter((a) => a && a.id && a.name).map((a) => ({
+          id: String(a.id),
+          name: String(a.name),
+          mimeType: String(a.mimeType || 'application/octet-stream'),
+          size: Number(a.size || 0),
+          chunkCount: Math.max(1, Number(a.chunkCount || 1)),
+          createdAt: Number(a.createdAt || 0)
+        }))
+      : [],
+    threadTitle: String(data.threadTitle || ''),
     isBot: Boolean(data.isBot),
     botLabel: String(data.botLabel || (data.isBot ? 'BOT' : ''))
   };
@@ -304,21 +316,34 @@ export async function sendChannelMessage({
   channelName = '一般',
   senderId,
   senderName,
-  text,
+  text = '',
+  type = 'text',
+  images = [],
+  attachments = [],
+  threadTitle = '',
   replyTo = null,
   mentions = [],
   isBot = false,
   botLabel = ''
 }) {
   const cleanText = String(text || '').trim();
-  if (!chatId || !cleanText) return '';
+  const cleanImages = Array.isArray(images) ? images.filter((u) => typeof u === 'string' && u) : [];
+  const cleanAttachments = Array.isArray(attachments) ? attachments.filter((a) => a && a.id && a.name) : [];
+  if (!chatId || (!cleanText && cleanImages.length === 0 && cleanAttachments.length === 0)) return '';
   const colRef = getChannelMessagesColRef(chatId, channelId);
+
+  const resolvedType = type !== 'text'
+    ? type
+    : (cleanAttachments.length > 0 ? 'file' : (cleanImages.length > 0 ? 'image' : 'text'));
 
   const payload = {
     senderId: String(senderId || ''),
     senderName: String(senderName || 'ユーザー'),
     text: cleanText,
-    type: 'text',
+    type: resolvedType,
+    images: cleanImages,
+    attachments: cleanAttachments,
+    threadTitle: String(threadTitle || '').trim().slice(0, 60),
     createdAt: serverTimestamp(),
     createdAtMs: Date.now(),
     replyTo: replyTo ? {
@@ -337,9 +362,19 @@ export async function sendChannelMessage({
   const docRef = await addDoc(colRef, payload);
 
   // Keep parent chat doc metadata updated so chat list & unread counts stay synced
+  let basePreview = cleanText;
+  if (!basePreview) {
+    if (cleanAttachments.length > 0) {
+      basePreview = cleanAttachments.length > 1
+        ? `📎 ${cleanAttachments[0].name} 他${cleanAttachments.length - 1}件`
+        : `📎 ${cleanAttachments[0].name}`;
+    } else if (cleanImages.length > 0) {
+      basePreview = cleanImages.length > 1 ? `📷 写真 (${cleanImages.length}枚)` : '📷 写真を送信しました';
+    }
+  }
   const previewText = channelId && channelId !== 'general'
-    ? `[#${channelName}] ${cleanText}`
-    : cleanText;
+    ? `[#${channelName}] ${basePreview}`
+    : basePreview;
   try {
     await updateDoc(doc(db, 'chats', chatId), {
       lastMessageText: previewText.slice(0, 140),
@@ -654,6 +689,49 @@ export function watchVoiceSignalsForMe(chatId, myUid, onSignal) {
           });
         }
       });
+    },
+    () => {}
+  );
+}
+
+/* ==================== Read Receipts (既読機能) ==================== */
+export async function updateChannelReadReceipt(chatId, channelId, uid, userName, readAtMs = Date.now()) {
+  if (!chatId || !uid) return;
+  const chKey = String(channelId || 'general');
+  const ts = Math.max(Date.now(), Number(readAtMs || 0));
+  const payload = {
+    uid: String(uid),
+    name: String(userName || 'ユーザー'),
+    updatedAtMs: ts,
+    channelReads: {
+      [chKey]: ts
+    }
+  };
+  if (chKey === 'general') {
+    payload.lastReadAtMs = ts;
+  }
+  try {
+    await setDoc(doc(db, 'chats', chatId, 'readReceipts', uid), payload, { merge: true });
+  } catch (_) {}
+}
+
+export function watchChatReadReceipts(chatId, onUpdate) {
+  if (!chatId) return () => {};
+  return onSnapshot(
+    collection(db, 'chats', chatId, 'readReceipts'),
+    (snap) => {
+      const list = [];
+      snap.forEach((d) => {
+        const data = d.data() || {};
+        list.push({
+          uid: d.id,
+          name: String(data.name || 'ユーザー'),
+          lastReadAtMs: Number(data.lastReadAtMs || 0),
+          updatedAtMs: Number(data.updatedAtMs || 0),
+          channelReads: data.channelReads && typeof data.channelReads === 'object' ? data.channelReads : {}
+        });
+      });
+      if (typeof onUpdate === 'function') onUpdate(list);
     },
     () => {}
   );

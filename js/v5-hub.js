@@ -718,6 +718,9 @@ function switchRoomTab(tab) {
     $('v6-reply-bar'),
     $('v6-edit-bar'),
     $('v6-mention-popup'),
+    $('v6-composer-tray'),
+    $('v6-chat-upload-progress'),
+    $('v6-select-share-bar'),
     $('social-deck-picker'),
     $('social-edit-banner'),
     $('v5-gif-picker'),
@@ -2666,5 +2669,13 @@ window.__studyloopV5 = {
   playNotifChime,
   showInAppChatBanner,
   openDirectChatRoom,
-  resyncAllRealtimeStreams
+  resyncAllRealtimeStreams,
+  openAttachmentPreview,
+  triggerAttachmentDownload,
+  switchRoomTab,
+  getFileFolders: () => state.fileFolders || [],
+  createRoomFileFolder: async (name) => {
+    if (!state.activeChatId || !state.user) throw new Error('チャットが選択されていません');
+    return createRoomFileFolder(state.activeChatId, name, state.user, getMyDisplayName());
+  }
 };
