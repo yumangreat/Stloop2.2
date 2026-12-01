@@ -12,18 +12,18 @@
   <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png">
   <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
-  <link rel="stylesheet" href="./css/tokens.css?v=6.0.2">
-  <link rel="stylesheet" href="./css/base.css?v=6.0.2">
-  <link rel="stylesheet" href="./css/home.css?v=6.0.2">
-  <link rel="stylesheet" href="./css/deck.css?v=6.0.2">
-  <link rel="stylesheet" href="./css/study.css?v=6.0.2">
-  <link rel="stylesheet" href="./css/stats.css?v=6.0.2">
-  <link rel="stylesheet" href="./css/cloud.css?v=6.0.2">
-  <link rel="stylesheet" href="./css/social.css?v=6.0.2">
-  <link rel="stylesheet" href="./css/focus.css?v=6.0.2">
-  <link rel="stylesheet" href="./css/responsive.css?v=6.0.2">
-  <link rel="stylesheet" href="./css/v5-hub.css?v=6.0.2">
-  <link rel="stylesheet" href="./css/v6-discord.css?v=6.0.2">
+  <link rel="stylesheet" href="./css/tokens.css?v=6.0.3">
+  <link rel="stylesheet" href="./css/base.css?v=6.0.3">
+  <link rel="stylesheet" href="./css/home.css?v=6.0.3">
+  <link rel="stylesheet" href="./css/deck.css?v=6.0.3">
+  <link rel="stylesheet" href="./css/study.css?v=6.0.3">
+  <link rel="stylesheet" href="./css/stats.css?v=6.0.3">
+  <link rel="stylesheet" href="./css/cloud.css?v=6.0.3">
+  <link rel="stylesheet" href="./css/social.css?v=6.0.3">
+  <link rel="stylesheet" href="./css/focus.css?v=6.0.3">
+  <link rel="stylesheet" href="./css/responsive.css?v=6.0.3">
+  <link rel="stylesheet" href="./css/v5-hub.css?v=6.0.3">
+  <link rel="stylesheet" href="./css/v6-discord.css?v=6.0.3">
   <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js"></script>
 </head>
@@ -1295,8 +1295,19 @@
                 <div class="v5-files-action-row">
                   <button type="button" id="btn-v5-new-folder" class="solid-action-btn v5-files-act-btn">📁＋ フォルダ</button>
                   <button type="button" id="btn-v5-new-note" class="solid-action-btn primary v5-files-act-btn">📝＋ ノート</button>
-                  <button type="button" id="btn-v5-new-asset" class="solid-action-btn v5-files-act-btn">📎＋ 写真・資料</button>
+                  <label class="solid-action-btn v5-files-act-btn v5-upload-trigger-btn" title="PDF・プリント・写真・資料を直接アップロード（15MBまで）">
+                    📤＋ ファイルUP
+                    <input type="file" id="input-v5-quick-upload" multiple accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.csv,.json,.zip,.mp3,.m4a,.wav,application/pdf,image/*" hidden>
+                  </label>
                 </div>
+              </div>
+
+              <div id="v5-upload-progress-box" class="v5-upload-progress-box hidden">
+                <div class="row-between">
+                  <span id="v5-upload-progress-label" class="v5-upload-progress-label">アップロード中...</span>
+                  <span id="v5-upload-progress-pct" class="v5-upload-progress-pct">0%</span>
+                </div>
+                <div class="v5-upload-bar-track"><div id="v5-upload-bar-fill" class="v5-upload-bar-fill"></div></div>
               </div>
 
               <div id="v5-file-folder-nav" class="v5-file-folder-nav hidden">
@@ -1337,6 +1348,7 @@
                   <a id="v5-detail-link" href="#" target="_blank" rel="noopener noreferrer"></a>
                 </div>
                 <div id="v5-detail-body" class="v5-note-body"></div>
+                <div id="v5-detail-attachments" class="v5-detail-attachments hidden"></div>
                 <div id="v5-detail-images" class="v5-detail-images hidden"></div>
               </div>
             </div>
@@ -1364,7 +1376,13 @@
                     📷 写真添付
                     <input type="file" id="input-v5-file-photo" accept="image/*" multiple hidden>
                   </label>
+                  <label class="mini-link-btn primary-pill" style="cursor: pointer;">
+                    📎 PDF・ファイル添付
+                    <input type="file" id="input-v5-file-attach" multiple accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.csv,.json,.zip,.mp3,.m4a,.wav,application/pdf,image/*" hidden>
+                  </label>
                 </div>
+                <div id="v5-edit-upload-status" class="v5-edit-upload-status hidden"></div>
+                <div id="v5-edit-attachments-list" class="v5-edit-attachments-list"></div>
                 <textarea id="input-v5-file-body" class="clean-textarea" rows="8" placeholder="本文を入力（見出しは ## 、チェックリストは - [ ] 、赤文字は【】、数式は $...$ に対応）"></textarea>
                 <div id="v5-edit-images-list" class="v5-edit-images-list"></div>
               </div>
@@ -2032,6 +2050,25 @@
     </div>
   </div>
 
+  <!-- ==================== v6.0.3 添付PDF・ファイル プレビューモーダル ==================== -->
+  <div id="v5-doc-preview-modal" class="modal-backdrop hidden">
+    <div class="modal-card wide v5-doc-preview-card">
+      <div class="modal-header-row">
+        <div id="v5-doc-preview-title" class="modal-title v5-doc-preview-title">ファイルプレビュー</div>
+        <button type="button" id="btn-v5-doc-preview-close" class="modal-close-btn" aria-label="閉じる">
+          <svg class="ic sm" viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
+      <div class="v5-doc-preview-actions">
+        <button type="button" id="btn-v5-doc-open-tab" class="solid-action-btn" disabled>↗ 別タブで開く</button>
+        <button type="button" id="btn-v5-doc-download" class="solid-action-btn primary" disabled>⬇ 端末に保存</button>
+      </div>
+      <div id="v5-doc-preview-body" class="v5-doc-preview-body">
+        <div class="v5-empty-box">読み込み中...</div>
+      </div>
+    </div>
+  </div>
+
   <!-- ==================== v5.0 画像・GIF 拡大ビュー ==================== -->
   <div id="v5-lightbox" class="v5-lightbox hidden">
     <img id="v5-lightbox-img" src="" alt="拡大画像">
@@ -2190,8 +2227,8 @@
     <div id="v6-voice-audios" style="display: none;"></div>
   </div>
 
-  <script type="module" src="./js/main.js?v=6.0.2"></script>
-  <script type="module" src="./js/v5-hub.js?v=6.0.2"></script>
-  <script type="module" src="./js/v6-discord.js?v=6.0.2"></script>
+  <script type="module" src="./js/main.js?v=6.0.3"></script>
+  <script type="module" src="./js/v5-hub.js?v=6.0.3"></script>
+  <script type="module" src="./js/v6-discord.js?v=6.0.3"></script>
 </body>
 </html>

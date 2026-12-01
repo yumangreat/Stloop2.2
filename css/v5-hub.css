@@ -1456,3 +1456,256 @@ body.v5-has-bottom-nav #view-home {
   background: var(--brand);
   color: #fff;
 }
+
+/* ==================== StudyLoop v6.0.3 PDF & Document Upload UI ==================== */
+.v5-upload-trigger-btn {
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+}
+
+.v5-upload-progress-box {
+  padding: 9px 12px;
+  border-radius: 12px;
+  background: var(--brand-soft);
+  border: 1px solid color-mix(in srgb, var(--brand) 38%, var(--border));
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.v5-upload-progress-label {
+  font-size: 0.78rem;
+  font-weight: 800;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.v5-upload-progress-pct {
+  font-size: 0.76rem;
+  font-weight: 800;
+  color: var(--brand);
+  flex-shrink: 0;
+}
+
+.v5-upload-bar-track {
+  width: 100%;
+  height: 6px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--brand) 16%, var(--surface));
+  overflow: hidden;
+}
+
+.v5-upload-bar-fill {
+  height: 100%;
+  width: 0%;
+  border-radius: 999px;
+  background: var(--brand);
+  transition: width 0.16s ease;
+}
+
+.v5-file-att-badge {
+  font-size: 0.67rem;
+  font-weight: 800;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: color-mix(in srgb, #ef4444 14%, var(--surface));
+  color: #dc2626;
+  white-space: nowrap;
+}
+
+[data-theme="dark"] .v5-file-att-badge {
+  color: #f87171;
+}
+
+/* Detail View Attachment Cards */
+.v5-detail-attachments {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.v5-att-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: var(--surface-tint);
+  flex-wrap: wrap;
+}
+
+.v5-att-info {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+  flex: 1;
+}
+
+.v5-att-ic {
+  font-size: 1.45rem;
+  line-height: 1;
+  flex-shrink: 0;
+}
+
+.v5-att-text {
+  min-width: 0;
+  flex: 1;
+}
+
+.v5-att-name {
+  font-size: 0.86rem;
+  font-weight: 800;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.v5-att-sub {
+  font-size: 0.72rem;
+  color: var(--text-sub);
+  margin-top: 2px;
+}
+
+.v5-att-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+/* Editor Attachment Chips */
+.v5-edit-upload-status {
+  padding: 7px 10px;
+  border-radius: 10px;
+  background: var(--brand-soft);
+  color: var(--brand);
+  font-size: 0.78rem;
+  font-weight: 800;
+}
+
+.v5-edit-attachments-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.v5-edit-att-chip {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 7px 10px;
+  border-radius: 10px;
+  background: var(--surface-tint);
+  border: 1px solid var(--border);
+  font-size: 0.8rem;
+}
+
+.v5-edit-att-name {
+  flex: 1;
+  min-width: 0;
+  font-weight: 700;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.v5-edit-att-size {
+  font-size: 0.72rem;
+  color: var(--muted);
+  flex-shrink: 0;
+}
+
+.v5-edit-att-del {
+  border: none;
+  background: var(--wrong-soft);
+  color: var(--wrong);
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  font-size: 0.9rem;
+  font-weight: 800;
+  line-height: 1;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+/* Document / PDF Preview Modal */
+.v5-doc-preview-card {
+  max-height: 90vh;
+  display: flex;
+  flex-direction: column;
+}
+
+.v5-doc-preview-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 0.96rem !important;
+}
+
+.v5-doc-preview-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-bottom: 10px;
+  flex-shrink: 0;
+}
+
+.v5-doc-preview-actions .solid-action-btn {
+  padding: 8px 10px;
+  font-size: 0.82rem;
+}
+
+.v5-doc-preview-body {
+  flex: 1;
+  min-height: 260px;
+  max-height: 68vh;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+}
+
+.v5-doc-preview-iframe {
+  width: 100%;
+  height: 60vh;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: #fff;
+}
+
+.v5-doc-preview-img {
+  max-width: 100%;
+  max-height: 62vh;
+  object-fit: contain;
+  margin: auto;
+  border-radius: 10px;
+}
+
+.v5-doc-preview-audio {
+  width: 100%;
+  margin: 24px auto;
+}
+
+.v5-doc-preview-text {
+  margin: 0;
+  padding: 12px;
+  border-radius: 10px;
+  background: var(--surface-tint);
+  border: 1px solid var(--border);
+  font-size: 0.8rem;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  word-break: break-word;
+  overflow: auto;
+}

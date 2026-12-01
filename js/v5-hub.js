@@ -25,6 +25,12 @@ import {
 } from './v5-gif-service.js';
 import {
   FILE_CATEGORIES,
+  MAX_ATTACHMENT_BYTES,
+  formatFileSize,
+  getAttachmentMetaIcon,
+  uploadRoomFileAttachment,
+  downloadRoomFileAttachment,
+  deleteRoomFileAttachmentBlob,
   watchRoomFiles,
   createRoomFile,
   updateRoomFile,
@@ -81,6 +87,9 @@ const state = {
   activeFileId: '',
   fileMode: 'list',
   editingFileImages: [],
+  editingFileAttachments: [],
+  removedAttachmentIds: [],
+  previewDocEntry: null,
   editingFileKind: 'note',
   personalGifs: loadLocalPersonalGifs(),
   gifTab: 'fav',
@@ -845,8 +854,14 @@ function renderFilesList() {
     card.type = 'button';
     card.className = 'v5-file-card' + (f.pinned ? ' is-pinned' : '');
 
-    const icon = f.kind === 'asset' ? '📎' : '📝';
+    const atts = Array.isArray(f.attachments) ? f.attachments : [];
+    const firstAttMeta = atts.length > 0 ? getAttachmentMetaIcon(atts[0].name, atts[0].mimeType) : null;
+    const icon = firstAttMeta ? firstAttMeta.icon : (f.images.length > 0 && !f.body.trim() ? '🖼' : (f.kind === 'asset' ? '📎' : '📝'));
+    const attSummary = atts.length > 0
+      ? atts.map((a) => `${a.name} (${formatFileSize(a.size)})`).join(' / ').slice(0, 80)
+      : '';
     const preview = f.body.replace(/\s+/g, ' ').trim().slice(0, 72)
+      || attSummary
       || (f.linkUrl ? f.linkUrl.slice(0, 60) : (f.images.length ? `写真 ${f.images.length}枚` : ''));
     const folderLabel = q ? getFileFolderName(f.folderId) : '';
 
@@ -862,6 +877,7 @@ function renderFilesList() {
         <span>更新: ${escapeHtml(f.updatedByName)} ・ ${formatRelativeTime(f.updatedAt)}</span>
         <span class="v5-file-meta-right">
           ${folderLabel ? `<span class="v5-file-folder-pill">📁 ${escapeHtml(folderLabel)}</span>` : ''}
+          ${atts.length > 0 ? `<span class="v5-file-att-badge">${firstAttMeta.badge} ${atts.length > 1 ? `×${atts.length}` : formatFileSize(atts[0].size)}</span>` : ''}
           ${f.images.length > 0 ? `<span class="v5-file-img-badge">🖼 ${f.images.length}</span>` : ''}
         </span>
       </div>
@@ -919,6 +935,34 @@ function renderFileDetail(file) {
     }
   }
 
+  const attsEl = $('v5-detail-attachments');
+  const atts = Array.isArray(file.attachments) ? file.attachments : [];
+  if (attsEl) {
+    attsEl.innerHTML = '';
+    attsEl.classList.toggle('hidden', atts.length === 0);
+    atts.forEach((att) => {
+      const meta = getAttachmentMetaIcon(att.name, att.mimeType);
+      const row = document.createElement('div');
+      row.className = 'v5-att-card';
+      row.innerHTML = `
+        <div class="v5-att-info">
+          <span class="v5-att-ic">${meta.icon}</span>
+          <div class="v5-att-text">
+            <div class="v5-att-name">${escapeHtml(att.name)}</div>
+            <div class="v5-att-sub">${escapeHtml(meta.badge)} ・ ${escapeHtml(formatFileSize(att.size))}</div>
+          </div>
+        </div>
+        <div class="v5-att-actions">
+          <button type="button" class="mini-link-btn primary-pill" data-act="open">👁 開く</button>
+          <button type="button" class="mini-link-btn" data-act="download">⬇ 保存</button>
+        </div>
+      `;
+      row.querySelector('[data-act="open"]')?.addEventListener('click', () => openAttachmentPreview(att));
+      row.querySelector('[data-act="download"]')?.addEventListener('click', () => triggerAttachmentDownload(att));
+      attsEl.appendChild(row);
+    });
+  }
+
   if (imgsEl) {
     imgsEl.innerHTML = '';
     imgsEl.classList.toggle('hidden', file.images.length === 0);
@@ -935,6 +979,127 @@ function renderFileDetail(file) {
       imgsEl.appendChild(btn);
     });
   }
+}
+
+async function triggerAttachmentDownload(att) {
+  if (!state.activeChatId || !att) return;
+  showToast(`「${att.name}」を取得中...`);
+  try {
+    const { url } = await downloadRoomFileAttachment(state.activeChatId, att);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = att.name || 'download';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    showToast(`「${att.name}」を保存しました`);
+  } catch (err) {
+    await showAlert('ダウンロードエラー', err?.message || 'ファイルの読み込みに失敗しました');
+  }
+}
+
+async function openAttachmentPreview(att) {
+  const modal = $('v5-doc-preview-modal');
+  const titleEl = $('v5-doc-preview-title');
+  const bodyEl = $('v5-doc-preview-body');
+  const openTabBtn = $('btn-v5-doc-open-tab');
+  const dlBtn = $('btn-v5-doc-download');
+  if (!modal || !bodyEl || !state.activeChatId || !att) return;
+
+  state.previewDocEntry = null;
+  if (titleEl) titleEl.textContent = att.name;
+  if (openTabBtn) openTabBtn.disabled = true;
+  if (dlBtn) dlBtn.disabled = true;
+  bodyEl.innerHTML = '<div class="v5-empty-box">ファイルを読み込み中...</div>';
+  modal.classList.remove('hidden');
+
+  try {
+    const entry = await downloadRoomFileAttachment(state.activeChatId, att);
+    state.previewDocEntry = { ...entry, att };
+    if (openTabBtn) openTabBtn.disabled = false;
+    if (dlBtn) dlBtn.disabled = false;
+
+    const meta = getAttachmentMetaIcon(att.name, att.mimeType);
+    bodyEl.innerHTML = '';
+
+    if (meta.kind === 'pdf') {
+      const hint = document.createElement('div');
+      hint.className = 'muted-small';
+      hint.style.cssText = 'text-align:center; margin-bottom:6px; line-height:1.45;';
+      hint.textContent = 'スマホでプレビューが表示されない場合は上の「↗ 別タブで開く」または「⬇ 端末に保存」を押してください。';
+      const iframe = document.createElement('iframe');
+      iframe.src = entry.url;
+      iframe.className = 'v5-doc-preview-iframe';
+      iframe.title = att.name;
+      bodyEl.appendChild(hint);
+      bodyEl.appendChild(iframe);
+    } else if (meta.kind === 'image') {
+      const img = document.createElement('img');
+      img.src = entry.url;
+      img.alt = att.name;
+      img.className = 'v5-doc-preview-img';
+      bodyEl.appendChild(img);
+    } else if (meta.kind === 'audio') {
+      const audio = document.createElement('audio');
+      audio.src = entry.url;
+      audio.controls = true;
+      audio.className = 'v5-doc-preview-audio';
+      bodyEl.appendChild(audio);
+    } else if (meta.kind === 'text') {
+      const txt = await entry.blob.text();
+      const pre = document.createElement('pre');
+      pre.className = 'v5-doc-preview-text';
+      pre.textContent = txt.slice(0, 120000);
+      bodyEl.appendChild(pre);
+    } else {
+      bodyEl.innerHTML = `
+        <div class="v5-empty-box">
+          <div style="font-size:2.2rem; margin-bottom:8px;">${meta.icon}</div>
+          <strong style="color:var(--text);">${escapeHtml(att.name)}</strong><br>
+          <span>${escapeHtml(meta.badge)} ・ ${escapeHtml(formatFileSize(att.size))}</span><br><br>
+          上の「⬇ 端末に保存」から開いて閲覧してください。
+        </div>
+      `;
+    }
+  } catch (err) {
+    bodyEl.innerHTML = `<div class="v5-empty-box">${escapeHtml(err?.message || '読み込みに失敗しました')}</div>`;
+  }
+}
+
+function renderEditAttachmentsPreview() {
+  const wrap = $('v5-edit-attachments-list');
+  if (!wrap) return;
+  wrap.innerHTML = '';
+  state.editingFileAttachments.forEach((att, idx) => {
+    const meta = getAttachmentMetaIcon(att.name, att.mimeType);
+    const chip = document.createElement('div');
+    chip.className = 'v5-edit-att-chip';
+    chip.innerHTML = `
+      <span class="v5-edit-att-ic">${meta.icon}</span>
+      <span class="v5-edit-att-name">${escapeHtml(att.name)}</span>
+      <span class="v5-edit-att-size">${escapeHtml(formatFileSize(att.size))}</span>
+      <button type="button" class="v5-edit-att-del" aria-label="添付を削除">×</button>
+    `;
+    chip.querySelector('button')?.addEventListener('click', () => {
+      const removed = state.editingFileAttachments.splice(idx, 1)[0];
+      if (removed?.id) state.removedAttachmentIds.push(removed.id);
+      renderEditAttachmentsPreview();
+    });
+    wrap.appendChild(chip);
+  });
+}
+
+function setQuickUploadProgress(visible, label = '', pct = 0) {
+  const box = $('v5-upload-progress-box');
+  if (!box) return;
+  box.classList.toggle('hidden', !visible);
+  if ($('v5-upload-progress-label')) $('v5-upload-progress-label').textContent = label;
+  if ($('v5-upload-progress-pct')) $('v5-upload-progress-pct').textContent = `${pct}%`;
+  if ($('v5-upload-bar-fill')) $('v5-upload-bar-fill').style.width = `${Math.max(0, Math.min(100, pct))}%`;
+}
+
+function stripFileExtension(filename) {
+  return String(filename || '').replace(/\.[^./\\]{1,8}$/, '').trim() || String(filename || '無題のファイル');
 }
 
 function renderEditImagesPreview() {
@@ -958,6 +1123,8 @@ function openFileEditor(existingFile = null, kind = 'note') {
   state.activeFileId = existingFile ? existingFile.id : '';
   state.editingFileKind = existingFile ? existingFile.kind : kind;
   state.editingFileImages = existingFile ? [...existingFile.images] : [];
+  state.editingFileAttachments = existingFile && Array.isArray(existingFile.attachments) ? [...existingFile.attachments] : [];
+  state.removedAttachmentIds = [];
 
   const heading = $('v5-edit-heading');
   if (heading) {
@@ -976,6 +1143,8 @@ function openFileEditor(existingFile = null, kind = 'note') {
   if ($('input-v5-file-body')) $('input-v5-file-body').value = existingFile ? existingFile.body : '';
 
   renderEditImagesPreview();
+  renderEditAttachmentsPreview();
+  $('v5-edit-upload-status')?.classList.add('hidden');
   renderFilesPanel();
   setTimeout(() => $('input-v5-file-title')?.focus(), 50);
 }
@@ -1735,7 +1904,163 @@ function initV5Hub() {
 
   $('input-v5-files-search')?.addEventListener('input', () => renderFilesList());
   $('btn-v5-new-note')?.addEventListener('click', () => openFileEditor(null, 'note'));
-  $('btn-v5-new-asset')?.addEventListener('click', () => openFileEditor(null, 'asset'));
+    $('input-v5-quick-upload')?.addEventListener('change', async (e) => {
+    const picked = Array.from(e.target.files || []);
+    e.target.value = '';
+    if (picked.length === 0) return;
+    if (!state.activeChatId || !state.user) {
+      showToast('チャットルームを開き直してください');
+      return;
+    }
+
+    const imgFiles = picked.filter((f) => String(f.type || '').startsWith('image/'));
+    const docFiles = picked.filter((f) => !String(f.type || '').startsWith('image/'));
+    const targetFolderId = state.activeFileFolderId || '';
+    let uploadedCount = 0;
+
+    try {
+      // Upload each PDF / document / audio / zip as its own shared file card
+      for (let i = 0; i < docFiles.length; i++) {
+        const f = docFiles[i];
+        if (f.size > MAX_ATTACHMENT_BYTES) {
+          await showAlert('ファイルサイズ上限', `「${f.name}」は 15MB を超えています（${formatFileSize(f.size)}）。大容量ファイルは Google ドライブ等のリンクで共有してください。`);
+          continue;
+        }
+        setQuickUploadProgress(true, `📤 「${f.name}」をアップロード中 (${i + 1}/${docFiles.length})`, 5);
+        const att = await uploadRoomFileAttachment(state.activeChatId, f, state.user, (pct) => {
+          setQuickUploadProgress(true, `📤 「${f.name}」をアップロード中 (${i + 1}/${docFiles.length})`, pct);
+        });
+        await createRoomFile(
+          state.activeChatId,
+          {
+            kind: 'asset',
+            title: stripFileExtension(f.name),
+            category: 'プリント・資料',
+            folderId: targetFolderId,
+            linkUrl: '',
+            body: '',
+            images: [],
+            attachments: [att]
+          },
+          state.user,
+          getMyDisplayName()
+        );
+        uploadedCount += 1;
+      }
+
+      // Upload selected images via Cloudinary into one shared photo card
+      if (imgFiles.length > 0) {
+        const urls = [];
+        for (let i = 0; i < imgFiles.length; i++) {
+          const f = imgFiles[i];
+          const pct = Math.round(((i) / imgFiles.length) * 100);
+          setQuickUploadProgress(true, `📷 写真をアップロード中 (${i + 1}/${imgFiles.length})`, pct);
+          const url = await uploadRawFileToCloudinary(f, { isGif: f.type === 'image/gif' });
+          urls.push(url);
+        }
+        setQuickUploadProgress(true, '📷 共有ファイルを作成中...', 100);
+        const defaultTitle = imgFiles.length === 1
+          ? stripFileExtension(imgFiles[0].name)
+          : `共有写真 (${imgFiles.length}枚)`;
+        await createRoomFile(
+          state.activeChatId,
+          {
+            kind: 'asset',
+            title: defaultTitle,
+            category: 'プリント・資料',
+            folderId: targetFolderId,
+            linkUrl: '',
+            body: '',
+            images: urls,
+            attachments: []
+          },
+          state.user,
+          getMyDisplayName()
+        );
+        uploadedCount += imgFiles.length;
+      }
+
+      if (uploadedCount > 0) {
+        showToast(`${uploadedCount}件のファイルをアップロードしました！`);
+      }
+    } catch (err) {
+      await showAlert('アップロードエラー', err?.message || 'アップロードに失敗しました（Firestoreルールを確認してください）');
+    } finally {
+      setQuickUploadProgress(false);
+    }
+  });
+
+  $('input-v5-file-attach')?.addEventListener('change', async (e) => {
+    const files = Array.from(e.target.files || []);
+    e.target.value = '';
+    if (files.length === 0) return;
+    if (!state.activeChatId || !state.user) {
+      showToast('チャットルームを開き直してください');
+      return;
+    }
+
+    const statusEl = $('v5-edit-upload-status');
+    const setStatus = (msg) => {
+      if (!statusEl) return;
+      statusEl.textContent = msg;
+      statusEl.classList.toggle('hidden', !msg);
+    };
+
+    try {
+      for (let i = 0; i < files.length; i++) {
+        const f = files[i];
+        if (String(f.type || '').startsWith('image/')) {
+          setStatus(`📷 「${f.name}」をアップロード中...`);
+          const url = await uploadRawFileToCloudinary(f, { isGif: f.type === 'image/gif' });
+          state.editingFileImages.push(url);
+          renderEditImagesPreview();
+        } else {
+          setStatus(`📎 「${f.name}」をアップロード中... 0%`);
+          const att = await uploadRoomFileAttachment(state.activeChatId, f, state.user, (pct) => {
+            setStatus(`📎 「${f.name}」をアップロード中... ${pct}%`);
+          });
+          state.editingFileAttachments.push(att);
+          renderEditAttachmentsPreview();
+          const titleInp = $('input-v5-file-title');
+          if (titleInp && !titleInp.value.trim()) {
+            titleInp.value = stripFileExtension(f.name);
+          }
+        }
+      }
+      showToast(`${files.length}件のファイルを添付しました`);
+    } catch (err) {
+      await showAlert('添付エラー', err?.message || 'ファイルの添付に失敗しました');
+    } finally {
+      setStatus('');
+    }
+  });
+
+  $('btn-v5-doc-preview-close')?.addEventListener('click', () => {
+    $('v5-doc-preview-modal')?.classList.add('hidden');
+    if ($('v5-doc-preview-body')) $('v5-doc-preview-body').innerHTML = '';
+  });
+  $('v5-doc-preview-modal')?.addEventListener('click', (e) => {
+    if (e.target === $('v5-doc-preview-modal')) {
+      $('v5-doc-preview-modal')?.classList.add('hidden');
+      if ($('v5-doc-preview-body')) $('v5-doc-preview-body').innerHTML = '';
+    }
+  });
+  $('btn-v5-doc-open-tab')?.addEventListener('click', () => {
+    const entry = state.previewDocEntry;
+    if (!entry?.url) return;
+    window.open(entry.url, '_blank', 'noopener');
+  });
+  $('btn-v5-doc-download')?.addEventListener('click', () => {
+    const entry = state.previewDocEntry;
+    if (!entry?.url) return;
+    const a = document.createElement('a');
+    a.href = entry.url;
+    a.download = entry.att?.name || 'download';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    showToast(`「${entry.att?.name || 'ファイル'}」を保存しました`);
+  });
   $('btn-v5-detail-back')?.addEventListener('click', () => {
     state.fileMode = 'list';
     renderFilesPanel();
@@ -1763,7 +2088,7 @@ function initV5Hub() {
     });
     if (!ok) return;
     try {
-      await deleteRoomFile(state.activeChatId, file.id);
+      await deleteRoomFile(state.activeChatId, file.id, file.attachments || []);
       state.activeFileId = '';
       state.fileMode = 'list';
       renderFilesPanel();
@@ -1818,7 +2143,7 @@ function initV5Hub() {
     const category = $('select-v5-file-cat')?.value || 'まとめ';
     const linkUrl = ($('input-v5-file-link')?.value || '').trim();
     const body = $('input-v5-file-body')?.value || '';
-    if (!title && !body.trim() && !linkUrl && state.editingFileImages.length === 0) {
+    if (!title && !body.trim() && !linkUrl && state.editingFileImages.length === 0 && state.editingFileAttachments.length === 0) {
       showToast('タイトルまたは内容を入力してください');
       return;
     }
@@ -1826,20 +2151,28 @@ function initV5Hub() {
     if (saveBtn) saveBtn.disabled = true;
     try {
       const folderId = String($('select-v5-file-folder')?.value || '');
+      const autoTitle = title
+        || (state.editingFileAttachments[0] ? stripFileExtension(state.editingFileAttachments[0].name) : '無題のファイル');
       const payload = {
         kind: state.editingFileKind,
-        title: title || '無題のファイル',
+        title: autoTitle,
         category,
         folderId,
         linkUrl,
         body,
-        images: state.editingFileImages
+        images: state.editingFileImages,
+        attachments: state.editingFileAttachments
       };
       if (state.activeFileId) {
         await updateRoomFile(state.activeChatId, state.activeFileId, payload, state.user, getMyDisplayName());
       } else {
         const created = await createRoomFile(state.activeChatId, payload, state.user, getMyDisplayName());
         state.activeFileId = created.id;
+      }
+      if (state.removedAttachmentIds.length > 0) {
+        const toClean = [...state.removedAttachmentIds];
+        state.removedAttachmentIds = [];
+        Promise.allSettled(toClean.map((bid) => deleteRoomFileAttachmentBlob(state.activeChatId, bid)));
       }
       state.fileMode = 'view';
       renderFilesPanel();
